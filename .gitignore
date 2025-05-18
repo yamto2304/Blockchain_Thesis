@@ -1,0 +1,30 @@
+# Node.js
+node_modules/
+package-lock.json
+.env
+.DS_Store
+*.log
+*.tmp
+
+# VSCode
+.vscode/
+
+# Test output/coverage
+coverage/
+
+# OS
+Thumbs.db
+
+# Ignore local data
+*.local
+
+# Ignore build artifacts (if any)
+dist/
+build/
+
+# Ignore system files
+*.swp
+*.swo
+
+# Ignore Jupyter notebook checkpoints
+.ipynb_checkpoints/
