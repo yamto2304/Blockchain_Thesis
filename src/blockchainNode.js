@@ -1,7 +1,8 @@
 class BlockchainNode {
-    constructor(url) {
+    constructor(url, type = 'full') {
         this.url = url
+        this.type = type
     }
-} 
+}
 
 module.exports = BlockchainNode

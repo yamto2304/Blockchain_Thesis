@@ -98,5 +98,48 @@
      ```
    - Kết quả: exists (true/false), merkleRoot, proof
 
+10. **Kiểm tra node trùng khi đăng ký**
+   - POST `http://localhost:3000/nodes/register`
+   - Body (JSON):
+     ```json
+     {
+       "urls": [
+         {"url": "http://localhost:3001"},
+         {"url": "http://localhost:3001"}
+       ]
+     }
+     ```
+   - Kết quả: Chỉ thêm 1 node, log ra console nếu có url bị trùng.
+
+11. **Kiểm tra đồng bộ blockchain khi node khác không online**
+   - Đảm bảo có node trong danh sách nhưng node đó không chạy.
+   - GET `http://localhost:3000/resolve`
+   - Kết quả: Không lỗi, chỉ đồng bộ với node online.
+
+12. **Kiểm tra transaction không tồn tại trong block**
+   - POST `http://localhost:3000/block/verifyTx`
+   - Body (JSON):
+     ```json
+     {
+       "blockIndex": 0,
+       "transaction": {
+         "from": "Fake",
+         "to": "Nobody",
+         "amount": 999
+       }
+     }
+     ```
+   - Kết quả: exists = false, trả về merkleRoot.
+
+13. **Kiểm tra lấy Merkle root với index không hợp lệ**
+   - GET `http://localhost:3000/block/merkleRoot/999`
+   - Kết quả: Trả về lỗi 400, error: "Invalid block index"
+
+14. **Kiểm tra thêm transaction, mine, xác thực lại**
+   - POST `/transactions` (thêm giao dịch)
+   - GET `/mine` (đào block)
+   - POST `/block/verifyTx` với transaction vừa thêm, blockIndex là block mới nhất
+   - Kết quả: exists = true
+
 ## Liên hệ
 - Nếu gặp lỗi về import node-fetch, hãy chắc chắn bạn đang dùng node-fetch@2.

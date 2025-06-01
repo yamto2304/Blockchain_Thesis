@@ -2,6 +2,7 @@ const Block = require('./src/block')
 const Blockchain = require('./src/blockchain')
 const Transaction = require('./src/transaction')
 const BlockchainNode = require('./src/blockchainNode')
+const LightNode = require('./src/lightNode')
 
 let fetch = require('node-fetch')
 
@@ -10,6 +11,9 @@ const app = express()
 const bodyParser = require('body-parser')
 
 let port = 3000
+let lightNodePort = 4000
+let blockHeaders = []
+let lightNode = new LightNode('http://localhost:' + lightNodePort)
 
 let genesisBlock = new Block()
 let blockchain = new Blockchain(genesisBlock)
@@ -61,7 +65,7 @@ app.post('/nodes/register', function (req, res) {
     if (nodes.some(n => n.url === nodeUrl)) {
       console.log(`Node url bị trùng: ${nodeUrl}`)
     } else {
-      const node = new BlockchainNode(nodeUrl)
+      const node = new BlockchainNode(nodeUrl, req.body.type || 'full')
       nodes.push(node)
       console.log(`Node đã được thêm: ${nodeUrl}`)
     }
@@ -146,4 +150,61 @@ app.post('/block/verifyTx', function (req, res) {
 
 app.listen(port, function () {
   console.log("server has started at port " + port)
+})
+
+// Light node API
+/**
+ * 
+ * @api {get} /blockchain/headers Lấy danh sách headers của các block
+ */
+app.get('/blockchain/headers', function (req, res) {
+    const headers = blockchain.blocks.map(block => ({
+        index: block.index,
+        previousHash: block.previousHash,
+        hash: block.hash,
+        timestamp: block.timestamp,
+        merkleRoot: block.merkleRoot
+    }))
+    res.json(headers)
+})
+
+/**
+ * Thêm một block header vào light node
+ */
+app.post('/block/header', (req, res) => {
+  const { index, previousHash, merkleRoot, timestamp, hash } = req.body;
+  lightNode.addBlockHeader({ index, previousHash, merkleRoot, timestamp, hash });
+  res.json({ status: 'ok' });
+})
+
+/**
+ * Lấy danh sách headers đã lưu trong light node
+ */
+app.get('/headers', (req, res) => {
+  res.json(lightNode.blockHeaders);
+})
+
+/**
+ * Xác thực một transaction trong block thông qua Merkle proof
+ */
+app.post('/verifyTx', (req, res) => {
+  const { blockIndex, transaction, proof } = req.body;
+  const header = lightNode.blockHeaders[blockIndex];
+  if (!header) return res.status(400).json({ error: 'Invalid block index' });
+
+  const { verifyMerkleProof } = require('./merkle');
+  const valid = verifyMerkleProof(transaction, proof, header.merkleRoot);
+  res.json({ valid });
+});
+
+/**
+ * Đồng bộ headers từ full node
+ */
+app.post('/syncHeaders', async (req, res) => {
+  const { fullNodeUrl } = req.body
+  const fetch = require('node-fetch')
+  const response = await fetch(fullNodeUrl + '/blockchain/headers')
+  const headers = await response.json()
+  headers.forEach(header => lightNode.addBlockHeader(header))
+  res.json({ status: 'synced', count: headers.length })
 })
