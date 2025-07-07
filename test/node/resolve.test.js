@@ -1,15 +1,12 @@
 const request = require('supertest')
 const express = require('express')
 const bodyParser = require('body-parser')
-const BlockchainNode = require('../src/blockchainNode')
 
 // Mock fetch
 jest.mock('node-fetch', () => jest.fn())
 const fetch = require('node-fetch')
 
-const Block = require('../src/block')
-const Blockchain = require('../src/blockchain')
-const Transaction = require('../src/transaction')
+const { Block, Blockchain } = require('../../src/core');
 
 // Tạo app express giống app.js
 function createTestApp() {

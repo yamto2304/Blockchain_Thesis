@@ -1,5 +1,4 @@
-const Block = require('../src/block')
-const { getMerkleProof, verifyMerkleProof } = require('../src/merkle')
+const { Block, getMerkleProof, verifyMerkleProof } = require('../../src/core')
 
 describe('Block Merkle Root', () => {
   test('Merkle root của block rỗng phải là chuỗi rỗng', () => {

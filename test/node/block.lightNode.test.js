@@ -1,7 +1,7 @@
 const request = require('supertest')
 const express = require('express')
 const bodyParser = require('body-parser')
-const { verifyMerkleProof } = require('../src/merkle')
+const { verifyMerkleProof } = require('../../src/core')
 
 // Giả lập light node
 function createLightNodeApp() {
