@@ -141,5 +141,159 @@
    - POST `/block/verifyTx` với transaction vừa thêm, blockIndex là block mới nhất
    - Kết quả: exists = true
 
+## Gossip Service Test Scenarios
+
+### **Khởi động GossipService**
+```bash
+node app.js
+```
+Server sẽ tự động khởi động GossipService và hiển thị status.
+
+### **1. Kiểm tra trạng thái GossipService**
+- **Method**: GET
+- **URL**: `http://localhost:3000/gossip/status`
+- **Kết quả mong đợi**:
+  ```json
+  {
+    "isRunning": true,
+    "nodeId": "node-xxx",
+    "peersCount": 0,
+    "messageHistorySize": 0,
+    "options": {
+      "retryAttempts": 3,
+      "retryDelay": 1000,
+      "messageTTL": 60000,
+      "maxPeers": 50,
+      "heartbeatInterval": 30000
+    }
+  }
+  ```
+
+### **2. Lấy danh sách peers**
+- **Method**: GET
+- **URL**: `http://localhost:3000/gossip/peers`
+- **Kết quả mong đợi**:
+  ```json
+  {
+    "peers": [],
+    "count": 0
+  }
+  ```
+
+### **3. Thêm peer mới**
+- **Method**: POST
+- **URL**: `http://localhost:3000/gossip/peers`
+- **Body (JSON)**:
+  ```json
+  {
+    "url": "http://localhost:3001",
+    "id": "peer-1"
+  }
+  ```
+- **Kết quả mong đợi**:
+  ```json
+  {
+    "success": true,
+    "message": "Peer added successfully",
+    "peer": {
+      "url": "http://localhost:3001",
+      "id": "peer-1"
+    }
+  }
+  ```
+
+### **4. Broadcast transaction**
+- **Method**: POST
+- **URL**: `http://localhost:3000/gossip/transactions`
+- **Body (JSON)**:
+  ```json
+  {
+    "id": "tx-001",
+    "from": "alice",
+    "to": "bob",
+    "amount": 100,
+    "timestamp": "2024-01-01T00:00:00.000Z"
+  }
+  ```
+- **Kết quả mong đợi**:
+  ```json
+  {
+    "success": true,
+    "message": "Transaction broadcasted successfully",
+    "messageId": "msg-xxx",
+    "recipients": 0
+  }
+  ```
+
+### **5. Broadcast block**
+- **Method**: POST
+- **URL**: `http://localhost:3000/gossip/blocks`
+- **Body (JSON)**:
+  ```json
+  {
+    "index": 1,
+    "hash": "000xxx",
+    "transactions": [...],
+    "timestamp": "2024-01-01T00:00:00.000Z"
+  }
+  ```
+- **Kết quả mong đợi**:
+  ```json
+  {
+    "success": true,
+    "message": "Block broadcasted successfully",
+    "messageId": "msg-xxx",
+    "recipients": 0
+  }
+  ```
+
+### **6. Khởi động GossipService**
+- **Method**: POST
+- **URL**: `http://localhost:3000/gossip/start`
+- **Kết quả mong đợi**:
+  ```json
+  {
+    "success": true,
+    "message": "GossipService started successfully"
+  }
+  ```
+
+### **7. Dừng GossipService**
+- **Method**: POST
+- **URL**: `http://localhost:3000/gossip/stop`
+- **Kết quả mong đợi**:
+  ```json
+  {
+    "success": true,
+    "message": "GossipService stopped successfully"
+  }
+  ```
+
+### **Test bằng PowerShell**
+```powershell
+# Test status
+Invoke-WebRequest -Uri "http://localhost:3000/gossip/status"
+
+# Test peers
+Invoke-WebRequest -Uri "http://localhost:3000/gossip/peers"
+
+# Add peer
+Invoke-WebRequest -Uri "http://localhost:3000/gossip/peers" -Method POST -ContentType "application/json" -Body '{"url": "http://localhost:3001", "id": "peer-1"}'
+
+# Broadcast transaction
+Invoke-WebRequest -Uri "http://localhost:3000/gossip/transactions" -Method POST -ContentType "application/json" -Body '{"id": "tx-001", "from": "alice", "to": "bob", "amount": 100}'
+```
+
+### **Test bằng Browser**
+- Mở: `http://localhost:3000/gossip/status`
+- Mở: `http://localhost:3000/gossip/peers`
+
+### **Test bằng curl (nếu có)**
+```bash
+curl http://localhost:3000/gossip/status
+curl http://localhost:3000/gossip/peers
+curl -X POST http://localhost:3000/gossip/peers -H "Content-Type: application/json" -d '{"url": "http://localhost:3001", "id": "peer-1"}'
+```
+
 ## Liên hệ
 - Nếu gặp lỗi về import node-fetch, hãy chắc chắn bạn đang dùng node-fetch@2.
