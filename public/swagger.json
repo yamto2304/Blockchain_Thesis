@@ -1,0 +1,971 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "Blockchain API",
+    "description": "ECDSA Digital Signature & Wallet Management API",
+    "version": "1.0.0",
+    "contact": {
+      "name": "Blockchain Foundation"
+    }
+  },
+  "servers": [
+    {
+      "url": "http://localhost:3000",
+      "description": "Development server"
+    }
+  ],
+  "paths": {
+    "/": {
+      "get": {
+        "summary": "Welcome page",
+        "description": "Welcome to Blockchain API",
+        "tags": ["General"],
+        "responses": {
+          "200": {
+            "description": "Welcome message",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "example": "Welcome Blockchain"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/blockchain": {
+      "get": {
+        "summary": "Get blockchain",
+        "description": "Get the current blockchain state",
+        "tags": ["Blockchain"],
+        "responses": {
+          "200": {
+            "description": "Blockchain data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "blocks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transactions": {
+      "post": {
+        "summary": "Create transaction",
+        "description": "Create a new transaction",
+        "tags": ["Transactions"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "description": "Sender address",
+                    "example": "sender_address"
+                  },
+                  "to": {
+                    "type": "string",
+                    "description": "Receiver address",
+                    "example": "receiver_address"
+                  },
+                  "amount": {
+                    "type": "number",
+                    "description": "Amount to transfer",
+                    "example": 100
+                  }
+                },
+                "required": ["from", "to", "amount"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Transaction created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/mine": {
+      "get": {
+        "summary": "Mine a new block",
+        "description": "Mine a new block with pending transactions",
+        "tags": ["Mining"],
+        "responses": {
+          "200": {
+            "description": "New block mined",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "index": {
+                      "type": "number"
+                    },
+                    "timestamp": {
+                      "type": "number"
+                    },
+                    "transactions": {
+                      "type": "array"
+                    },
+                    "previousHash": {
+                      "type": "string"
+                    },
+                    "hash": {
+                      "type": "string"
+                    },
+                    "nonce": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/nodes": {
+      "get": {
+        "summary": "Get all nodes",
+        "description": "Get list of all registered nodes",
+        "tags": ["Nodes"],
+        "responses": {
+          "200": {
+            "description": "List of nodes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "url": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/nodes/register": {
+      "post": {
+        "summary": "Register nodes",
+        "description": "Register new nodes to the network",
+        "tags": ["Nodes"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "urls": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "description": "Node URL",
+                          "example": "http://localhost:3001"
+                        }
+                      }
+                    }
+                  }
+                },
+                "required": ["urls"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Nodes registered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/resolve": {
+      "get": {
+        "summary": "Resolve conflicts",
+        "description": "Resolve blockchain conflicts with other nodes",
+        "tags": ["Consensus"],
+        "responses": {
+          "200": {
+            "description": "Resolved blockchain",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/gossip/peers": {
+      "get": {
+        "summary": "Get gossip peers",
+        "description": "Get list of all gossip peers",
+        "tags": ["Gossip"],
+        "responses": {
+          "200": {
+            "description": "List of peers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "peers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "url": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "health": {
+                            "type": "object",
+                            "properties": {
+                              "healthy": {
+                                "type": "boolean"
+                              },
+                              "lastSeen": {
+                                "type": "number"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "total": {
+                      "type": "number"
+                    },
+                    "nodeId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Add gossip peer",
+        "description": "Add a new peer to gossip network",
+        "tags": ["Gossip"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "description": "Peer URL",
+                    "example": "http://localhost:3001"
+                  },
+                  "id": {
+                    "type": "string",
+                    "description": "Peer ID",
+                    "example": "peer-1"
+                  }
+                },
+                "required": ["url"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Peer added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "peer": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/gossip/receive": {
+      "post": {
+        "summary": "Receive gossip message",
+        "description": "Receive a message from gossip network",
+        "tags": ["Gossip"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Message received",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "receivedAt": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/gossip/status": {
+      "get": {
+        "summary": "Get gossip status",
+        "description": "Get current gossip service status",
+        "tags": ["Gossip"],
+        "responses": {
+          "200": {
+            "description": "Gossip status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "nodeId": {
+                      "type": "string"
+                    },
+                    "isRunning": {
+                      "type": "boolean"
+                    },
+                    "peers": {
+                      "type": "array"
+                    },
+                    "messages": {
+                      "type": "array"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/wallet/test-signature": {
+      "post": {
+        "summary": "Test ECDSA digital signature",
+        "description": "Create a wallet and test ECDSA signature with a message",
+        "tags": ["ECDSA"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "message": {
+                    "type": "string",
+                    "description": "Message to sign",
+                    "example": "Hello ECDSA Blockchain!"
+                  }
+                },
+                "required": ["message"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signature test successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "signature": {
+                      "type": "string"
+                    },
+                    "isValid": {
+                      "type": "boolean"
+                    },
+                    "cryptoInfo": {
+                      "type": "object",
+                      "properties": {
+                        "algorithm": {
+                          "type": "string"
+                        },
+                        "signatureAlgorithm": {
+                          "type": "string"
+                        },
+                        "curve": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "wallet": {
+                      "type": "object",
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "publicKey": {
+                          "type": "string"
+                        },
+                        "privateKeyLength": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - message is required"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        }
+      }
+    },
+    "/wallet/create": {
+      "post": {
+        "summary": "Create a new wallet",
+        "description": "Create a new wallet with ECDSA key pair",
+        "tags": ["Wallet"],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "userId": {
+                    "type": "string",
+                    "description": "User ID for the wallet",
+                    "example": "test_user"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Wallet created successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "wallet": {
+                      "type": "object",
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "publicKey": {
+                          "type": "string"
+                        },
+                        "privateKey": {
+                          "type": "string"
+                        },
+                        "balance": {
+                          "type": "number"
+                        },
+                        "createdAt": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        }
+      }
+    },
+    "/wallet/list": {
+      "get": {
+        "summary": "Get list of all wallets",
+        "description": "Retrieve all wallets in the system",
+        "tags": ["Wallet"],
+        "responses": {
+          "200": {
+            "description": "List of wallets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "wallets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "address": {
+                            "type": "string"
+                          },
+                          "publicKey": {
+                            "type": "string"
+                          },
+                          "balance": {
+                            "type": "number"
+                          },
+                          "createdAt": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        }
+      }
+    },
+    "/wallet/transaction": {
+      "post": {
+        "summary": "Create a signed transaction",
+        "description": "Create a signed transaction between wallets using ECDSA",
+        "tags": ["Transaction"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "fromAddress": {
+                    "type": "string",
+                    "description": "Sender wallet address",
+                    "example": "abc123..."
+                  },
+                  "toAddress": {
+                    "type": "string",
+                    "description": "Receiver wallet address",
+                    "example": "def456..."
+                  },
+                  "amount": {
+                    "type": "number",
+                    "description": "Amount to transfer",
+                    "example": 100
+                  }
+                },
+                "required": ["fromAddress", "toAddress", "amount"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Transaction created successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "transaction": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number"
+                        },
+                        "timestamp": {
+                          "type": "number"
+                        },
+                        "signature": {
+                          "type": "string"
+                        },
+                        "hash": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - missing required fields"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        }
+      }
+    },
+    "/wallet/verify": {
+      "post": {
+        "summary": "Verify transaction signature",
+        "description": "Verify ECDSA signature of a transaction",
+        "tags": ["Transaction"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "transaction": {
+                    "type": "object",
+                    "properties": {
+                      "from": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "timestamp": {
+                        "type": "number"
+                      },
+                      "signature": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["from", "to", "amount", "timestamp", "signature"]
+                  }
+                },
+                "required": ["transaction"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Verification result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "isValid": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - transaction is required"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        }
+      }
+    },
+    "/wallet/{address}": {
+      "get": {
+        "summary": "Get wallet information",
+        "description": "Get wallet information by address",
+        "tags": ["Wallet"],
+        "parameters": [
+          {
+            "name": "address",
+            "in": "path",
+            "required": true,
+            "description": "Wallet address",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Wallet information",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "wallet": {
+                      "type": "object",
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "publicKey": {
+                          "type": "string"
+                        },
+                        "balance": {
+                          "type": "number"
+                        },
+                        "createdAt": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Wallet not found"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        }
+      }
+    },
+    "/wallet/{address}/balance": {
+      "get": {
+        "summary": "Get wallet balance",
+        "description": "Get wallet balance by address",
+        "tags": ["Wallet"],
+        "parameters": [
+          {
+            "name": "address",
+            "in": "path",
+            "required": true,
+            "description": "Wallet address",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Wallet balance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "balance": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        }
+      }
+    },
+    "/wallet/user/{userId}": {
+      "get": {
+        "summary": "Find wallet by user ID",
+        "description": "Find wallet information by user ID",
+        "tags": ["Wallet"],
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "description": "User ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Wallet found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "wallet": {
+                      "type": "object",
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "publicKey": {
+                          "type": "string"
+                        },
+                        "balance": {
+                          "type": "number"
+                        },
+                        "createdAt": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Wallet not found"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "General",
+      "description": "General API endpoints"
+    },
+    {
+      "name": "Blockchain",
+      "description": "Blockchain operations"
+    },
+    {
+      "name": "Transactions",
+      "description": "Transaction operations"
+    },
+    {
+      "name": "Mining",
+      "description": "Block mining operations"
+    },
+    {
+      "name": "Nodes",
+      "description": "Node management operations"
+    },
+    {
+      "name": "Consensus",
+      "description": "Consensus and conflict resolution"
+    },
+    {
+      "name": "Gossip",
+      "description": "Gossip protocol operations"
+    },
+    {
+      "name": "ECDSA",
+      "description": "ECDSA digital signature operations"
+    },
+    {
+      "name": "Wallet",
+      "description": "Wallet management operations"
+    },
+    {
+      "name": "Transaction",
+      "description": "Transaction operations"
+    }
+  ]
+} 

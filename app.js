@@ -25,6 +25,9 @@ let port = Number(process.argv[2]) || PORT
 
 app.use(bodyParser.json())
 
+// Serve static files
+app.use(express.static('public'))
+
 // Import routes
 app.use('/', require('./src/routes/index'))
 app.use(require('./src/routes/mine')(blockchain, transactions))
@@ -38,7 +41,10 @@ const { router: gossipRouter, setGossipService } = require('./src/routes/gossip'
 setGossipService(gossipService)
 app.use('/gossip', gossipRouter)
 
-app.listen(port, function () {
+// Wallet routes
+app.use('/wallet', require('./src/routes/wallet'))
+
+const server = app.listen(port, function () {
   console.log(`server has started on port ${port}`)
   
   // Khởi động GossipService

@@ -172,6 +172,8 @@ class GossipService extends BroadcastService {
         
         if (attempts >= this.options.retryAttempts) {
           console.error(`Gossip tới ${peer.url} thất bại sau ${attempts} lần thử:`, error.message);
+          console.error('Chi tiết lỗi:', error);
+          console.error('Stack trace:', error.stack);
           this.eventEmitter.emit('peer_failed', peer, error);
         } else {
           await this.delay(this.options.retryDelay * attempts);
