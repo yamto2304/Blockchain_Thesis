@@ -3,9 +3,9 @@ const { getMerkleProof, verifyMerkleProof } = require('./merkle')
 
 class Block {
 
-  constructor() {
-    this.index = 0
-    this.previousHash = ""
+  constructor(previousHash = "0000000000000000", index = 0) {
+    this.index = index
+    this.previousHash = previousHash
     this.hash = ""
     this.nonce = 0
     this.transactions = []

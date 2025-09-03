@@ -2,166 +2,230 @@ const express = require('express');
 const router = express.Router();
 const WalletService = require('../service/walletService');
 
-// Create a single instance to share across all requests
-const walletService = new WalletService();
+module.exports = (blockchain, mempool, nodeId, gossipService = null) => {
+  // Create a single instance to share across all requests
+  const walletService = new WalletService(nodeId, gossipService, mempool);
 
-console.log('🔧 WalletService initialized with ID:', walletService.constructor.name);
+  console.log(`🔧 Node ${nodeId}: WalletService initialized with Gossip Service: ${gossipService ? 'Yes' : 'No'}`);
 
-// Tạo ví mới
-router.post('/create', (req, res) => {
-  try {
-    console.log('Request body:', req.body);
-    console.log('🔍 WalletService instance (create):', walletService);
-    console.log('📊 Wallets before creation:', walletService.wallets.size);
-    
-    const userId = req.body?.userId || 'user_' + Date.now();
-    
-    const result = walletService.createWallet(userId);
-    console.log('📊 Wallets after creation:', walletService.wallets.size);
-    
-    res.json(result);
-  } catch (error) {
-    console.error('Lỗi tạo ví:', error);
-    res.status(500).json({ success: false, error: error.message });
+  // Kết nối wallet service với gossip service nếu có
+  if (gossipService) {
+    gossipService.setWalletService(walletService);
+    console.log(`🔗 Node ${nodeId}: WalletService connected to GossipService for cross-node transactions`);
   }
-});
 
-// Lấy danh sách ví - PHẢI ĐẶT TRƯỚC /:address
-router.get('/list', (req, res) => {
-  try {
-    const result = walletService.getWallets();
-    console.log('📦 Wallet list result:', result);
-    
-    // Set cache control headers
-    res.set({
-      'Cache-Control': 'no-cache, no-store, must-revalidate',
-      'Pragma': 'no-cache',
-      'Expires': '0'
-    });
-    
-    res.json(result);
-  } catch (error) {
-    console.error('❌ Lỗi lấy danh sách ví:', error);
-    res.status(500).json({ success: false, error: error.message });
-  }
-});
-
-// Tìm ví theo userId - PHẢI ĐẶT TRƯỚC /:address
-router.get('/user/:userId', (req, res) => {
-  try {
-    const { userId } = req.params;
-    const result = walletService.findWalletByUserId(userId);
-    res.json(result);
-  } catch (error) {
-    console.error('Lỗi tìm ví:', error);
-    res.status(500).json({ success: false, error: error.message });
-  }
-});
-
-// Test ECDSA signature
-router.post('/test-signature', (req, res) => {
-  try {
-    const { message } = req.body;
-    if (!message) {
-      return res.status(400).json({ success: false, error: 'message is required' });
-    }
-
-    // Tạo wallet mới để test
-    const wallet = walletService.createWallet('test_user');
-    if (!wallet.success) {
-      return res.status(500).json(wallet);
-    }
-
-    console.log('🔑 Private key length:', wallet.wallet.privateKey.length);
-    console.log('🔑 Public key length:', wallet.wallet.publicKey.length);
-
-    // Ký message
-    const signature = walletService.cryptoService.signMessage(message, wallet.wallet.privateKey);
-    console.log('✍️ Signature created:', signature ? 'YES' : 'NO');
-    
-    // Xác thực signature
-    const isValid = walletService.cryptoService.verifyMessage(message, signature, wallet.wallet.publicKey);
-    console.log('✅ Verification result:', isValid);
-    
-    // Lấy thông tin crypto
-    const cryptoInfo = walletService.cryptoService.getCryptoInfo();
-
-    res.json({
-      success: true,
-      message,
-      signature,
-      isValid,
-      cryptoInfo,
-      wallet: {
-        address: wallet.wallet.address,
-        publicKey: wallet.wallet.publicKey.substring(0, 50) + '...',
-        privateKeyLength: wallet.wallet.privateKey.length
+  // Tạo ví mới
+  router.post('/create', async (req, res) => {
+    try {
+      console.log(`🔍 Node ${nodeId}: Creating wallet...`);
+      console.log('Request body:', req.body);
+      
+      const walletName = req.body?.walletName || 'wallet_' + Date.now();
+      
+      const result = await walletService.createWallet(walletName);
+      
+      if (result.success) {
+        console.log(`✅ Node ${nodeId}: Wallet created successfully`);
+      } else {
+        console.log(`❌ Node ${nodeId}: Failed to create wallet:`, result.error);
       }
-    });
-  } catch (error) {
-    console.error('❌ Lỗi test signature:', error);
-    res.status(500).json({ success: false, error: error.message });
-  }
-});
+      
+      res.json(result);
+    } catch (error) {
+      console.error(`❌ Node ${nodeId}: Error creating wallet:`, error);
+      res.status(500).json({ success: false, error: error.message });
+    }
+  });
 
-// Lấy thông tin ví - PHẢI ĐẶT SAU /list và /user/:userId
-router.get('/:address', (req, res) => {
-  try {
-    const { address } = req.params;
-    const result = walletService.getWallet(address);
-    res.json(result);
-  } catch (error) {
-    console.error('Lỗi lấy ví:', error);
-    res.status(500).json({ success: false, error: error.message });
-  }
-});
-
-// Lấy balance
-router.get('/:address/balance', (req, res) => {
-  try {
-    const { address } = req.params;
-    const balance = walletService.getBalance(address);
-    res.json({ success: true, balance });
-  } catch (error) {
-    console.error('Lỗi lấy balance:', error);
-    res.status(500).json({ success: false, error: error.message });
-  }
-});
-
-// Tạo giao dịch
-router.post('/transaction', (req, res) => {
-  try {
-    const { fromAddress, toAddress, amount } = req.body;
-    
-    if (!fromAddress || !toAddress || !amount) {
-      return res.status(400).json({ 
-        success: false, 
-        error: 'fromAddress, toAddress, and amount are required' 
+  // Lấy danh sách ví - PHẢI ĐẶT TRƯỚC /:address
+  router.get('/list', async (req, res) => {
+    try {
+      const result = await walletService.getWallets();
+      console.log('📦 Wallet list result:', result);
+      
+      // Set cache control headers
+      res.set({
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        'Pragma': 'no-cache',
+        'Expires': '0'
       });
+      
+      res.json(result);
+    } catch (error) {
+      console.error('❌ Lỗi lấy danh sách ví:', error);
+      res.status(500).json({ success: false, error: error.message });
     }
+  });
 
-    const result = walletService.createTransaction(fromAddress, toAddress, parseInt(amount));
-    res.json(result);
-  } catch (error) {
-    console.error('Lỗi tạo giao dịch:', error);
-    res.status(500).json({ success: false, error: error.message });
-  }
-});
-
-// Xác thực giao dịch
-router.post('/verify', (req, res) => {
-  try {
-    const { transaction } = req.body;
-    if (!transaction) {
-      return res.status(400).json({ success: false, error: 'transaction is required' });
+  // Đăng nhập vào wallet
+  router.post('/login', async (req, res) => {
+    try {
+      console.log(`🔍 Node ${nodeId}: Logging into wallet...`);
+      const { walletName } = req.body;
+      
+      if (!walletName) {
+        return res.status(400).json({ 
+          success: false, 
+          error: 'walletName is required' 
+        });
+      }
+      
+      const result = await walletService.loginWallet(walletName);
+      res.json(result);
+    } catch (error) {
+      console.error(`❌ Node ${nodeId}: Error logging into wallet:`, error);
+      res.status(500).json({ success: false, error: error.message });
     }
+  });
 
-    const result = walletService.verifyTransaction(transaction);
-    res.json(result);
-  } catch (error) {
-    console.error('Lỗi xác thực giao dịch:', error);
-    res.status(500).json({ success: false, error: error.message });
-  }
-});
+  // Đăng xuất khỏi wallet
+  router.post('/logout', async (req, res) => {
+    try {
+      console.log(`🔍 Node ${nodeId}: Logging out of wallet...`);
+      walletService.logoutWallet();
+      
+      res.json({
+        success: true,
+        message: 'Logged out successfully'
+      });
+    } catch (error) {
+      console.error(`❌ Node ${nodeId}: Error logging out:`, error);
+      res.status(500).json({ success: false, error: error.message });
+    }
+  });
 
-module.exports = router; 
+  // Lấy wallet đang active
+  router.get('/active', async (req, res) => {
+    try {
+      const activeWallet = walletService.getActiveWallet();
+      
+      if (!activeWallet) {
+        return res.json({
+          success: false,
+          message: 'No active wallet'
+        });
+      }
+      
+      res.json({
+        success: true,
+        wallet: {
+          name: activeWallet.name,
+          address: activeWallet.address,
+          publicKey: activeWallet.publicKey,
+          balance: activeWallet.balance,
+          createdAt: activeWallet.createdAt
+        }
+      });
+    } catch (error) {
+      console.error(`❌ Node ${nodeId}: Error getting active wallet:`, error);
+      res.status(500).json({ success: false, error: error.message });
+    }
+  });
+
+  // Lấy balance của wallet theo address
+  router.get('/:address/balance', async (req, res) => {
+    try {
+      const { address } = req.params;
+      console.log(`🔍 Node ${nodeId}: Getting balance for address: ${address.substring(0, 10)}...`);
+      
+      const balance = await walletService.getBalance(address);
+      
+      res.json({
+        success: true,
+        address: address,
+        balance: balance
+      });
+    } catch (error) {
+      console.error(`❌ Node ${nodeId}: Error getting balance:`, error);
+      res.status(500).json({ success: false, error: error.message });
+    }
+  });
+
+  // Tạo giao dịch mới (BƯỚC 1: Initiation and Signing) - Hỗ trợ cross-node
+  router.post('/transaction', async (req, res) => {
+    try {
+      console.log(`🔍 Node ${nodeId}: Creating transaction...`);
+      const { fromAddress, toAddress, amount } = req.body;
+      
+      if (!fromAddress || !toAddress || !amount) {
+        return res.status(400).json({
+          success: false,
+          error: 'fromAddress, toAddress, and amount are required'
+        });
+      }
+      
+      console.log(`📤 Transaction: ${fromAddress.substring(0, 10)}... -> ${toAddress.substring(0, 10)}... (${amount})`);
+      
+      // Tạo giao dịch đã ký (hỗ trợ cross-node)
+      const result = await walletService.createSignedTransaction(fromAddress, toAddress, amount);
+      
+      if (result.success) {
+        console.log(`✅ Node ${nodeId}: Transaction created successfully`);
+        
+        // Thêm vào mempool
+        try {
+          const mempool = req.app.locals.mempool;
+          if (mempool) {
+            mempool.addTransaction(result.transaction);
+            console.log(`📦 Transaction added to mempool`);
+            
+            res.json({
+              success: true,
+              transaction: result.transaction,
+              mempool: { status: 'added' },
+              message: result.message || 'Transaction created and added to mempool'
+            });
+          } else {
+            res.json({
+              success: true,
+              transaction: result.transaction,
+              message: result.message || 'Transaction created but mempool not available'
+            });
+          }
+        } catch (mempoolError) {
+          console.error(`❌ Node ${nodeId}: Error adding to mempool:`, mempoolError);
+          res.json({
+            success: true,
+            transaction: result.transaction,
+            message: result.message || 'Transaction created but failed to add to mempool'
+          });
+        }
+      } else {
+        console.log(`❌ Node ${nodeId}: Failed to create transaction:`, result.error);
+        res.status(400).json(result);
+      }
+    } catch (error) {
+      console.error(`❌ Node ${nodeId}: Error creating transaction:`, error);
+      res.status(500).json({ success: false, error: error.message });
+    }
+  });
+
+  // Gửi giao dịch cross-node (convenience endpoint)
+  router.post('/send-cross-node', async (req, res) => {
+    try {
+      const { fromAddress, toAddress, amount } = req.body;
+      
+      if (!fromAddress || !toAddress || !amount) {
+        return res.status(400).json({
+          success: false,
+          error: 'fromAddress, toAddress, and amount are required'
+        });
+      }
+
+      const result = await walletService.createCrossNodeTransaction(fromAddress, toAddress, amount);
+      
+      if (result.success) {
+        console.log(`✅ Node ${nodeId}: Cross-node transaction created successfully`);
+      } else {
+        console.log(`❌ Node ${nodeId}: Failed to create cross-node transaction:`, result.error);
+      }
+      
+      res.json(result);
+    } catch (error) {
+      console.error(`❌ Node ${nodeId}: Error creating cross-node transaction:`, error);
+      res.status(500).json({ success: false, error: error.message });
+    }
+  });
+
+  return router;
+}; 
