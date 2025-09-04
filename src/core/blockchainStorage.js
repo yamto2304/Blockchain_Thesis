@@ -1,6 +1,6 @@
 const fs = require('fs').promises
 const path = require('path')
-const { MINING } = require('../config/global')
+const { MINING, NODE } = require('../config/global')
 
 /**
  * Blockchain Storage: Quản lý dữ liệu blockchain dựa trên file
@@ -9,7 +9,7 @@ const { MINING } = require('../config/global')
 class BlockchainStorage {
   constructor(nodeId) {
     this.nodeId = nodeId
-    this.dataPath = path.join(__dirname, `../../data/${nodeId}/`)
+    this.dataPath = path.join(__dirname, `../../${NODE.STORAGE_PATH}/${nodeId}/`)
     this.blocksFile = path.join(this.dataPath, 'blocks.json')
     this.mempoolFile = path.join(this.dataPath, 'mempool.json')
     this.stateFile = path.join(this.dataPath, 'state.json')
@@ -113,7 +113,6 @@ class BlockchainStorage {
       return {
         difficulty: MINING.DEFAULT_DIFFICULTY,
         currentNonce: 0,
-        blockTimeTarget: MINING.TARGET_BLOCK_TIME,
         totalBlocks: 0,
         totalTransactions: 0,
         lastBlockHash: '',

@@ -8,7 +8,7 @@ const { MINING_PORT } = require('./src/config/global');
 const { Block, Blockchain, Transaction } = require('./src/core')
 const BlockchainNode = require('./src/node/blockchainNode')
 const GossipService = require('./src/network/broadcast/protocols/gossip/gossipService')
-const Mempool = require('./src/core/mempool')
+const SortedMempool = require('./src/core/sortedMempool')
 const BlockchainStorage = require('./src/core/blockchainStorage')
 const fetch = require('node-fetch')
 const { PORT, GENESIS_PREVIOUS_HASH } = require('./src/config/global')
@@ -52,7 +52,7 @@ const blockchainStorage = new BlockchainStorage(nodeId)
 console.log(`🗄️  Blockchain storage initialized for ${nodeId} (Port: ${port})`)
 
 // Khởi tạo Mempool với file storage
-const mempool = new Mempool()
+const mempool = new SortedMempool()
 mempool.setStorage(blockchainStorage, nodeId)
 console.log(`📦 Mempool initialized with file storage for ${nodeId}`)
 

@@ -1,8 +1,6 @@
 const Blockchain = require('../core/blockchain');
-const Mempool = require('../core/mempool');
-const { Block } = require('../core/block');
-const Transaction = require('../core/transaction');
 const BlockchainStorage = require('../core/blockchainStorage');
+const SortedMempool = require('../core/sortedMempool');
 const GossipService = require('../network/broadcast/protocols/gossip/gossipService');
 const sha256 = require('js-sha256');
 const { MINING, NODE } = require('../config/global');
@@ -25,7 +23,7 @@ class MiningNode {
         
         // Khởi tạo blockchain và mempool
         this.blockchain = new Blockchain();
-        this.mempool = new Mempool();
+        this.mempool = new SortedMempool();
         this.storage = new BlockchainStorage(nodeId);
         
         // Khởi tạo Gossip Service để nhận transactions từ các node khác

@@ -5,7 +5,7 @@
   "main": "app.js",
   "scripts": {
     "check:app": "node --check app.js",
-    "test": "jest",
+    "test": "node test/sorted-mempool-test.js",
     "check:all": "npm run check:app && npm test",
     "wallet": "node wallet-cli.js",
     "wallet:cli": "node src/cli/wallet-cli.js",

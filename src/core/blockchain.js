@@ -144,7 +144,6 @@ class Blockchain {
         return {
             difficulty: 3,
             currentNonce: this.blocks.length > 0 ? this.blocks[this.blocks.length - 1].nonce : 0,
-            blockTimeTarget: 60000,
             totalBlocks: this.blocks.length,
             totalTransactions: this.blocks.reduce((total, block) => total + (block.transactions ? block.transactions.length : 0), 0),
             lastBlockHash: this.blocks.length > 0 ? this.blocks[this.blocks.length - 1].hash : '',
