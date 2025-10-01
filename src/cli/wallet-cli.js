@@ -88,12 +88,11 @@ class WalletCLI {
     console.log('4. 💰 Check balance');
     console.log('5. 📤 Send transaction');
     console.log('6. 📊 View mempool');
-    console.log('7. ⛏️  Mine block');
-    console.log('8. 🔗 View network nodes');
-    console.log('9. 🔄 Switch node');
-    console.log('10. 🚪 Exit');
+    console.log('7. 🔗 View network nodes');
+    console.log('8. 🔄 Switch node');
+    console.log('9. 🚪 Exit');
     
-    this.rl.question('\n👉 Select option (1-10): ', (answer) => {
+    this.rl.question('\n👉 Select option (1-9): ', (answer) => {
       this.handleMainMenuChoice(answer.trim());
     });
   }
@@ -122,19 +121,16 @@ class WalletCLI {
         await this.viewMempool();
         break;
       case '7':
-        await this.mineBlock();
-        break;
-      case '8':
         await this.viewNetworkNodes();
         break;
-      case '9':
+      case '8':
         await this.switchNode();
         break;
-      case '10':
+      case '9':
         this.exit();
         break;
       default:
-        console.log('❌ Invalid option. Please select 1-10.');
+        console.log('❌ Invalid option. Please select 1-9.');
         this.showMainMenu();
     }
   }
@@ -314,13 +310,27 @@ class WalletCLI {
       
       if (response.data.success) {
         const mempool = response.data.mempool;
-        console.log(`📦 Total Transactions: ${mempool.totalTransactions}`);
-        console.log(`⏳ Pending: ${mempool.pendingTransactions}`);
-        console.log(`📏 Max Size: ${mempool.maxSize}`);
-        console.log(`📊 Utilization: ${mempool.utilization}%`);
+        const totalTransactions = mempool.size || 0;
+        const pendingTransactions = mempool.sortedSize || 0;
+        const maxSize = mempool.maxSize || 10000;
+        const utilization = maxSize > 0 ? Math.round((totalTransactions / maxSize) * 100) : 0;
         
-        if (mempool.totalTransactions > 0) {
+        console.log(`📦 Total Transactions: ${totalTransactions}`);
+        console.log(`⏳ Pending: ${pendingTransactions}`);
+        console.log(`📏 Max Size: ${maxSize}`);
+        console.log(`📊 Utilization: ${utilization}%`);
+        
+        if (totalTransactions > 0) {
           console.log('\n💡 Transactions are waiting to be mined!');
+          console.log('⛏️  Use mining node to mine blocks: npm run mining:cli');
+          
+          // Hiển thị danh sách transactions
+          if (mempool.transactions && Object.keys(mempool.transactions).length > 0) {
+            console.log('\n📋 === TRANSACTIONS IN MEMPOOL ===');
+            Object.entries(mempool.transactions).forEach(([hash, tx], index) => {
+              console.log(`${index + 1}. ${hash.substring(0, 20)}... - ${tx.from?.substring(0, 10)}... -> ${tx.to?.substring(0, 10)}... (${tx.amount})`);
+            });
+          }
         } else {
           console.log('\n📭 No transactions in mempool');
         }
@@ -334,41 +344,6 @@ class WalletCLI {
     this.showMainMenu();
   }
 
-  /**
-   * Mining block
-   */
-  async mineBlock() {
-    console.log('\n⛏️  === MINE BLOCK ===');
-    
-    try {
-      console.log('⛏️  Mining in progress...');
-      console.log('💡 This will process all pending transactions in mempool');
-      
-      const response = await axios.get(`${this.baseUrl}/mine`);
-      
-      if (response.data.success) {
-        const block = response.data.block;
-        console.log('✅ Block mined successfully!');
-        console.log(`   Block Index: ${block.index}`);
-        console.log(`   Block Hash: ${block.hash.substring(0, 20)}...`);
-        console.log(`   Transactions: ${response.data.transactionsMined}`);
-        console.log(`   Previous Hash: ${block.previousHash.substring(0, 20)}...`);
-        
-        if (response.data.mempoolStatus) {
-          console.log(`   📊 Mempool: ${response.data.mempoolStatus.pendingTransactions} pending`);
-        }
-        
-        console.log('\n💰 Transaction balances will be updated after mining!');
-        console.log('💡 Check balance again to see the changes');
-      } else {
-        console.log('❌ Mining failed:', response.data.error);
-      }
-    } catch (error) {
-      console.error('❌ Error during mining:', error.message);
-    }
-    
-    this.showMainMenu();
-  }
 
   /**
    * Xem network nodes
@@ -463,7 +438,21 @@ class WalletCLI {
 
 // Khởi động CLI nếu file được chạy trực tiếp
 if (require.main === module) {
-  const cli = new WalletCLI();
+  // Lấy URL từ tham số dòng lệnh
+  let nodeUrl = process.argv[2] || 'http://localhost:3000';
+  
+  // Nếu chỉ có port (số), chuyển thành URL đầy đủ
+  if (/^\d+$/.test(nodeUrl)) {
+    nodeUrl = `http://localhost:${nodeUrl}`;
+  } else if (!nodeUrl.startsWith('http://') && !nodeUrl.startsWith('https://')) {
+    if (nodeUrl.includes(':')) {
+      nodeUrl = `http://${nodeUrl}`;
+    } else {
+      nodeUrl = `http://localhost:${nodeUrl}`;
+    }
+  }
+  
+  const cli = new WalletCLI(nodeUrl);
   cli.start();
 }
 

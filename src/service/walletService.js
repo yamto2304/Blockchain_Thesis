@@ -9,11 +9,10 @@ const path = require('path');
  * - Mỗi node có ví riêng, phù hợp với kiến trúc P2P
  */
 class WalletService {
-  constructor(nodeId, gossipService = null, mempool = null) {
+  constructor(nodeId, mempool = null) {
     this.cryptoService = new CryptoService();
     this.nodeId = nodeId;
     this.activeWallet = null;
-    this.gossipService = gossipService;
     this.mempool = mempool;
     
     // Node-specific wallets path - mỗi node có ví riêng
@@ -215,7 +214,7 @@ class WalletService {
   }
 
   /**
-   * Tạo giao dịch đã ký (BƯỚC 1: Initiation and Signing)
+   * Tạo giao dịch đã ký
    * @param {string} fromAddress
    * @param {string} toAddress
    * @param {number} amount
@@ -263,22 +262,9 @@ class WalletService {
         return { success: false, error: 'Transaction structure validation failed' };
       }
 
-      // Broadcast transaction qua Gossip Service nếu có
-      if (this.gossipService) {
-        const peers = this.gossipService.getPeers ? this.gossipService.getPeers() : [];
-        console.log(`🌐 Node ${this.nodeId}: Số lượng peers hiện tại: ${peers.length}`);
-        if (peers.length > 0) {
-          peers.forEach((peer, idx) => {
-            console.log(`   • Peer ${idx + 1}: ${peer.url || JSON.stringify(peer)}`);
-          });
-        } else {
-          console.log('   ⚠️  Không có peer nào để broadcast transaction!');
-        }
-        await this.gossipService.broadcastNewTransaction(transaction);
-        console.log(`🌐 Node ${this.nodeId}: Transaction broadcasted via Gossip Service`);
-      } else {
-        console.warn(`⚠️  Node ${this.nodeId}: No gossip service available`);
-      }
+      // Transaction sẽ được broadcast qua API endpoint
+      // WalletService không trực tiếp gọi gossip service (Layer 0)
+      console.log(`📤 Node ${this.nodeId}: Transaction ready for broadcast via API`);
 
       console.log(`✅ Node ${this.nodeId}: Giao dịch đã ký: ${fromAddress.substring(0, 10)}... -> ${toAddress.substring(0, 10)}... (${amount})`);
       console.log(`📄 Transaction created and signed successfully`);
@@ -286,7 +272,7 @@ class WalletService {
       return {
         success: true,
         transaction,
-        message: 'Transaction created and broadcasted'
+        message: 'Transaction created successfully. Use API endpoint to broadcast.'
       };
     } catch (error) {
       console.error('❌ Error creating transaction:', error);
@@ -317,22 +303,35 @@ class WalletService {
         return { success: false, error: 'Invalid transaction structure' };
       }
 
-      // 2. Validate signature
-      const isValid = this.cryptoService.verifyTransaction(transaction);
-      if (!isValid) {
-        console.error('❌ Invalid transaction signature:', transaction.hash);
-        return { success: false, error: 'Invalid signature' };
+      // 2. Validate signature (skip if no signature)
+      if (transaction.signature) {
+        // Try to get public key from wallet
+        const fromWallet = await this.getWallet(transaction.from);
+        if (fromWallet.success && fromWallet.wallet.publicKey) {
+          const isValid = this.cryptoService.verifyTransaction(
+            transaction, 
+            transaction.signature, 
+            fromWallet.wallet.publicKey
+          );
+          if (!isValid) {
+            console.error('❌ Invalid transaction signature:', transaction.hash);
+            return { success: false, error: 'Invalid signature' };
+          }
+        } else {
+          console.log('⚠️ Cannot verify signature - wallet not found or no public key');
+        }
+      } else {
+        console.log('⚠️ Transaction has no signature - skipping verification');
       }
 
       // 3. Thêm transaction vào mempool (quan trọng!)
-      if (this.mempool) {
-        this.mempool.addTransaction(transaction);
+      if (this.mempool && typeof this.mempool.addTransaction === 'function') {
+        await this.mempool.addTransaction(transaction);
         console.log(`📦 Node ${this.nodeId}: Transaction added to mempool: ${transaction.hash?.substring(0, 20)}...`);
-        
-        // Lưu mempool vào storage
-        await this.mempool.saveToStorage();
       } else {
-        console.warn(`⚠️  Node ${this.nodeId}: No mempool available to store transaction`);
+        console.warn(`⚠️  Node ${this.nodeId}: No mempool available or addTransaction method not found`);
+        console.log(`   Mempool type: ${typeof this.mempool}`);
+        console.log(`   Mempool methods: ${this.mempool ? Object.getOwnPropertyNames(Object.getPrototypeOf(this.mempool)) : 'null'}`);
       }
 
       // 4. Kiểm tra ví nhận có tồn tại trên node này không

@@ -20,45 +20,6 @@ module.exports = {
     STORAGE_PATH: "data"         // Đường dẫn lưu trữ dữ liệu blockchain
   },
   
-  // === VANET MEMPOOL CONFIGURATION ===
-  VANET: {
-    // Transaction Types và Priority
-    TRANSACTION_TYPES: {
-      EMERGENCY: 'emergency',     // Khẩn cấp (accident, breakdown)
-      TRAFFIC: 'traffic',         // Thông tin giao thông
-      PAYMENT: 'payment',         // Thanh toán
-      DATA: 'data',              // Dữ liệu thông thường
-      SYSTEM: 'system'           // Hệ thống
-    },
-    
-    // Priority Weights cho Time-Critical Transactions
-    PRIORITY_WEIGHTS: {
-      EMERGENCY: 1000,           // Ưu tiên cao nhất
-      TRAFFIC: 500,              // Thông tin giao thông
-      PAYMENT: 200,              // Thanh toán
-      DATA: 100,                 // Dữ liệu thông thường
-      SYSTEM: 50                 // Hệ thống
-    },
-    
-    // Deadline Configuration (milliseconds)
-    DEADLINES: {
-      EMERGENCY: 5000,           // 5 giây cho khẩn cấp
-      TRAFFIC: 30000,            // 30 giây cho giao thông
-      PAYMENT: 60000,            // 1 phút cho thanh toán
-      DATA: 300000,              // 5 phút cho dữ liệu
-      SYSTEM: 600000             // 10 phút cho hệ thống
-    },
-    
-    // Mempool Configuration
-    MEMPOOL: {
-      MAX_SIZE: 10000,           // Số lượng transactions tối đa
-      MAX_EMERGENCY_SIZE: 100,   // Số lượng emergency transactions tối đa
-      CLEANUP_INTERVAL: 60000,   // Dọn dẹp mỗi 1 phút
-      MAX_AGE: 3600000,         // Tuổi tối đa 1 giờ
-      PRIORITY_QUEUE_ENABLED: true // Bật priority queue
-    }
-  },
-  
   // === VALIDATION ===
   VALIDATION: {
     MIN_DIFFICULTY: 1,

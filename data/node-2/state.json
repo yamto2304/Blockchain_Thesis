@@ -1,0 +1,10 @@
+{
+  "difficulty": 3,
+  "currentNonce": 2207,
+  "totalBlocks": 1,
+  "totalTransactions": 0,
+  "lastBlockHash": "000ad8ee6f9227020665d78f1b90bddcb5bd881cf6b1af6bc7a579707af7e10b",
+  "lastBlockTimestamp": 1640995200000,
+  "networkVersion": "1.0.0",
+  "consensusMechanism": "PoW"
+}

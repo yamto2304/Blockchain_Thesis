@@ -1,0 +1,9 @@
+{
+  "name": "mining-node-miner",
+  "address": "a35597aceda067688562a57d472ef4face313e055d6ca2fd9f62a9cf6f03b148",
+  "publicKey": "-----BEGIN PUBLIC KEY-----\nMFYwEAYHKoZIzj0CAQYFK4EEAAoDQgAEuT3gl1SnQID7vGV3/4QZkYu7Ay9aEgQc\n7Lds8b2Nzy0kC81TxjttW7jZGK795s+HdGANwj70xtFSdl2AOnTy4w==\n-----END PUBLIC KEY-----\n",
+  "privateKey": "-----BEGIN EC PRIVATE KEY-----\nMHQCAQEEIEUj99Egy4O3K3eCnLTBhVWz4/76D5cgxh0INiIsjoAVoAcGBSuBBAAK\noUQDQgAEuT3gl1SnQID7vGV3/4QZkYu7Ay9aEgQc7Lds8b2Nzy0kC81TxjttW7jZ\nGK795s+HdGANwj70xtFSdl2AOnTy4w==\n-----END EC PRIVATE KEY-----\n",
+  "balance": 100,
+  "createdAt": "2025-10-01T17:44:21.051Z",
+  "lastUsed": "2025-10-01T17:44:21.051Z"
+}

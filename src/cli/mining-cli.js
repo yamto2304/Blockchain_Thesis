@@ -73,9 +73,10 @@ class MiningCLI {
     console.log('5. ⚙️  Set mining difficulty');
     console.log('6. 🎁 Set mining reward');
     console.log('7. 📈 View mining stats');
-    console.log('8. 🚪 Exit');
+    console.log('8. 🔑 View mining wallet');
+    console.log('9. 🚪 Exit');
     
-    this.rl.question('\n👉 Select option (1-8): ', (answer) => {
+    this.rl.question('\n👉 Select option (1-9): ', (answer) => {
       this.handleMainMenuChoice(answer.trim());
     });
   }
@@ -107,10 +108,13 @@ class MiningCLI {
         await this.viewMiningStats();
         break;
       case '8':
+        await this.viewMiningWallet();
+        break;
+      case '9':
         this.exit();
         break;
       default:
-        console.log('❌ Invalid option. Please select 1-8.');
+        console.log('❌ Invalid option. Please select 1-9.');
         this.showMainMenu();
     }
   }
@@ -134,6 +138,17 @@ class MiningCLI {
       console.log(`Mempool Size: ${status.mempoolSize}`);
       console.log(`Last Block Hash: ${status.lastBlockHash ? status.lastBlockHash.substring(0, 20) + '...' : 'None'}`);
       
+      // Hiển thị thông tin wallet nếu có
+      if (status.minerAddress) {
+        try {
+          const walletResponse = await axios.get(`${this.baseUrl}/mining/balance`);
+          const walletData = walletResponse.data.data;
+          console.log(`Miner Balance: ${walletData.balance} coins`);
+        } catch (error) {
+          console.log(`Miner Balance: Unable to retrieve`);
+        }
+      }
+      
     } catch (error) {
       console.error('❌ Error getting mining status:', error.response?.data?.error || error.message);
     }
@@ -146,7 +161,7 @@ class MiningCLI {
    */
   async startMining() {
     try {
-      this.rl.question('Enter miner address (optional, press Enter to use current): ', async (address) => {
+      this.rl.question('Enter miner address (optional, press Enter to use auto-created wallet): ', async (address) => {
         try {
           const requestData = address.trim() ? { minerAddress: address.trim() } : {};
           const response = await axios.post(`${this.baseUrl}/mining/start`, requestData);
@@ -155,6 +170,10 @@ class MiningCLI {
           console.log(`Mining: ${response.data.data.isMining ? '🟢 Active' : '🔴 Inactive'}`);
           console.log(`Miner Address: ${response.data.data.minerAddress}`);
           console.log(`Difficulty: ${response.data.data.difficulty}`);
+          
+          if (!address.trim()) {
+            console.log('💡 Using auto-created mining wallet');
+          }
           
         } catch (error) {
           console.error('❌ Error starting mining:', error.response?.data?.error || error.message);
@@ -304,9 +323,40 @@ class MiningCLI {
       console.log(`Difficulty: ${stats.difficulty}`);
       console.log(`Mining Reward: ${stats.miningReward} coins`);
       console.log(`Miner Address: ${stats.minerAddress || 'Not set'}`);
+      console.log(`Miner Balance: ${stats.minerBalance || 0} coins`);
+      console.log(`Has Wallet: ${stats.hasWallet ? '✅ Yes' : '❌ No'}`);
       
     } catch (error) {
       console.error('❌ Error getting mining stats:', error.response?.data?.error || error.message);
+    }
+    
+    this.showMainMenu();
+  }
+
+  /**
+   * Xem thông tin wallet của mining node
+   */
+  async viewMiningWallet() {
+    try {
+      const response = await axios.get(`${this.baseUrl}/mining/wallet`);
+      const walletData = response.data.data;
+      
+      if (walletData.success) {
+        const wallet = walletData.wallet;
+        console.log('\n🔑 === MINING WALLET INFO ===');
+        console.log(`Wallet Name: ${wallet.name}`);
+        console.log(`Address: ${wallet.address}`);
+        console.log(`Public Key: ${wallet.publicKey.substring(0, 20)}...`);
+        console.log(`Balance: ${wallet.balance} coins`);
+        console.log(`Created At: ${wallet.createdAt}`);
+        console.log(`Node ID: ${walletData.nodeId}`);
+      } else {
+        console.log('\n❌ No mining wallet found');
+        console.log('💡 The mining node will automatically create a wallet when needed');
+      }
+      
+    } catch (error) {
+      console.error('❌ Error getting mining wallet:', error.response?.data?.error || error.message);
     }
     
     this.showMainMenu();

@@ -473,12 +473,15 @@ class GossipService extends BroadcastService {
         console.log(`✅ GossipService: Added new peer: ${peer.nodeId} (${peer.type})`);
         console.log(`📊 GossipService: Total peers: ${this.nodes.length}`);
         
-        // **QUAN TRỌNG: Gửi lại PEER_ANNOUNCEMENT của chính mình cho peer mới**
-        // Điều này đảm bảo peer mới biết tất cả các node khác (Full Mesh)
-        await this.announceSelfToPeer(peer);
-        
         // Emit event để các component khác có thể xử lý
         this.eventEmitter.emit('peer_announced', peer);
+        
+        // **QUAN TRỌNG: Gửi lại PEER_ANNOUNCEMENT của chính mình cho peer mới**
+        // Điều này đảm bảo peer mới biết tất cả các node khác (Full Mesh)
+        // Chỉ gửi nếu không phải là mining node (để tránh vòng lặp)
+        if (peer.type !== 'mining') {
+          await this.announceSelfToPeer(peer);
+        }
       } else {
         console.log(`ℹ️  GossipService: Peer ${peer.nodeId} already exists`);
       }

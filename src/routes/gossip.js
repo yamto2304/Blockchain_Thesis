@@ -294,4 +294,7 @@ router.post('/stop', async (req, res) => {
   }
 });
 
-module.exports = { router, setGossipService }; 
+module.exports = (gossipService) => {
+  setGossipService(gossipService);
+  return router;
+}; 

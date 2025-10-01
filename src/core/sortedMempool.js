@@ -5,25 +5,23 @@
 
 class SortedMempool {
   constructor() {
-    this.transactions = new Map()        // O(1) lookup theo hash
-    this.sortedTransactions = []        // Array được sắp xếp theo timestamp
-    this.storage = null
-    this.nodeId = null
+    this.transactions = new Map()        // Map để tra cứu nhanh O(1) theo transaction hash
+    this.sortedTransactions = []         // Array được sắp xếp theo timestamp để duy trì thứ tự FIFO
+    this.storage = null                  // BlockchainStorage instance để lưu/đọc dữ liệu từ file
+    this.nodeId = null                   // ID của node sở hữu mempool này
     
-    // Cấu hình đơn giản
-    this.maxSize = 10000
-    this.cleanupInterval = 60000 // 1 phút
-    this.maxAge = 3600000 // 1 giờ
+    this.maxSize = 10000                 // Số lượng transaction tối đa trong mempool
+    this.cleanupInterval = 60000         // Khoảng thời gian tự động dọn dẹp (60 giây)
+    this.maxAge = 3600000                // Tuổi tối đa của transaction trước khi bị xóa (1 giờ)
+    this.autoCleanupEnabled = false       // Tắt auto cleanup mặc định để tránh vòng lặp
     
-    // Statistics đơn giản
     this.stats = {
-      totalAdded: 0,
-      totalRemoved: 0,
-      expiredCount: 0
+      totalAdded: 0,                     // Tổng số transaction đã thêm vào mempool
+      totalRemoved: 0,                    // Tổng số transaction đã xóa khỏi mempool
+      expiredCount: 0                    // Số transaction bị xóa do hết hạn
     }
-    
-    // Auto cleanup
-    this.setupAutoCleanup()
+
+    this.setupAutoCleanup()              // Thiết lập timer tự động dọn dẹp transactions cũ
   }
 
   /**
@@ -318,9 +316,11 @@ class SortedMempool {
    * Setup auto cleanup
    */
   setupAutoCleanup() {
-    setInterval(async () => {
-      await this.cleanup()
-    }, this.cleanupInterval)
+    if (this.autoCleanupEnabled) {
+      setInterval(async () => {
+        await this.cleanup()
+      }, this.cleanupInterval)
+    }
   }
 
   /**

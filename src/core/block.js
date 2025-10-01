@@ -2,7 +2,6 @@ const sha256 = require('js-sha256')
 const { getMerkleProof, verifyMerkleProof } = require('./merkle')
 
 class Block {
-
   constructor(previousHash = "0000000000000000", index = 0) {
     this.index = index
     this.previousHash = previousHash

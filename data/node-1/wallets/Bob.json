@@ -1,0 +1,9 @@
+{
+  "name": "Bob",
+  "address": "5c6399ab8236dfbeeeeb2c311404c4f2f9817c68df8dc6abf96c5e96f111c29f",
+  "publicKey": "-----BEGIN PUBLIC KEY-----\nMFYwEAYHKoZIzj0CAQYFK4EEAAoDQgAEJpF3OSsnFlerKB+ZcssNaYDQjgNcPAuo\nCYKxrV6F7sijqt3GqWBdqu4u7sLRH9kYnXxHSC1FSGug7QHG8IR9iA==\n-----END PUBLIC KEY-----\n",
+  "privateKey": "-----BEGIN EC PRIVATE KEY-----\nMHQCAQEEIIYWWfGa0ObcCq54T0aFDZfOld3y0H9OCwIKml7k+hpKoAcGBSuBBAAK\noUQDQgAEJpF3OSsnFlerKB+ZcssNaYDQjgNcPAuoCYKxrV6F7sijqt3GqWBdqu4u\n7sLRH9kYnXxHSC1FSGug7QHG8IR9iA==\n-----END EC PRIVATE KEY-----\n",
+  "balance": 100,
+  "createdAt": "2025-10-01T17:44:23.097Z",
+  "lastUsed": "2025-10-01T17:44:23.097Z"
+}

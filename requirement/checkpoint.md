@@ -259,3 +259,7 @@ Got: 000936bf3f302d64b9f67ec41484e3520413e7d67a991f804963d394990ab469
 - Documentation đầy đủ cho development và deployment
 - **Full Mesh Network** đã được implement cho automatic peer discovery
 - **⚠️ CRITICAL**: Blockchain synchronization issues cần được resolve trước khi deploy production
+
+## 🔧 **ARCHITECTURE IMPROVEMENTS**
+- **WalletService**: Loại bỏ GossipService dependency - gossip nên là trách nhiệm của Node
+- **Separation of Concerns**: WalletService chỉ quản lý ví, Node xử lý network communication

@@ -1,0 +1,9 @@
+{
+  "name": "Alice",
+  "address": "74071fb58969c7dd0906ad65d8894d57a64b816bdccb6bcefc181fc75246b71e",
+  "publicKey": "-----BEGIN PUBLIC KEY-----\nMFYwEAYHKoZIzj0CAQYFK4EEAAoDQgAErwCddzGWDUnili+BeWDG9M2WRfdmPeUy\nJsU9w1pXzP8t+MlcUT8ZnecPCCI1nIaiuOgHlh7qAFx1aDIqWJ20Jw==\n-----END PUBLIC KEY-----\n",
+  "privateKey": "-----BEGIN EC PRIVATE KEY-----\nMHQCAQEEIL4ioZS/leC92X3CTH54N7iQs1+dlKSsIUDikgyPR4QEoAcGBSuBBAAK\noUQDQgAErwCddzGWDUnili+BeWDG9M2WRfdmPeUyJsU9w1pXzP8t+MlcUT8ZnecP\nCCI1nIaiuOgHlh7qAFx1aDIqWJ20Jw==\n-----END EC PRIVATE KEY-----\n",
+  "balance": 100,
+  "createdAt": "2025-10-01T17:44:23.096Z",
+  "lastUsed": "2025-10-01T17:44:23.096Z"
+}
