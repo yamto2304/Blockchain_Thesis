@@ -6,6 +6,7 @@ const GossipService = require('../network/broadcast/protocols/gossip/gossipServi
 const WalletService = require('../service/walletService');
 const { getMerkleProof, verifyMerkleProof } = require('../core/merkle');
 const { PORT, GENESIS_PREVIOUS_HASH, MINING_PORT } = require('../config/global');
+const { logInfo, logError, logWarning } = require('../utils/logger');
 
 /**
  * LightNode: Lightweight node cho VANET blockchain
@@ -47,7 +48,7 @@ class LightNode {
         this.setupGossipListeners();
         this.setupApiRoutes();
         
-        console.log(`🔧 LightNode ${nodeId} initialized on port ${port}`);
+        logInfo(`🔧 LightNode ${nodeId} initialized on port ${port}`);
     }
 
     /**
@@ -55,7 +56,7 @@ class LightNode {
      */
     async initializeFromFullNodes() {
         try {
-            console.log(`🔄 Initializing LightNode ${this.nodeId} from full nodes...`);
+            logInfo(`🔄 Initializing LightNode ${this.nodeId} from full nodes...`);
             
             // Kết nối với full nodes
             await this.connectToFullNodes();
@@ -66,12 +67,12 @@ class LightNode {
             // Sync UTXOs cho ví local
             await this.syncUTXOs();
             
-            console.log(`✅ LightNode ${this.nodeId} initialized successfully`);
-            console.log(`   📊 Block Headers: ${this.blockHeaders.length}`);
-            console.log(`   💰 UTXOs: ${this.utxos.size}`);
+            logInfo(`✅ LightNode ${this.nodeId} initialized successfully`);
+            logInfo(`   📊 Block Headers: ${this.blockHeaders.length}`);
+            logInfo(`   💰 UTXOs: ${this.utxos.size}`);
             
         } catch (error) {
-            console.error(`❌ Error initializing LightNode ${this.nodeId}:`, error);
+            logError(`❌ Error initializing LightNode ${this.nodeId}:`, error);
             throw error;
         }
     }
@@ -85,10 +86,10 @@ class LightNode {
                 const response = await fetch(`${peer.url}/health`);
                 if (response.ok) {
                     this.connectedFullNodes.set(peer.url, peer);
-                    console.log(`✅ Connected to full node: ${peer.url}`);
+                    logInfo(`✅ Connected to full node: ${peer.url}`);
                 }
             } catch (error) {
-                console.warn(`⚠️  Failed to connect to full node ${peer.url}:`, error.message);
+                logWarning(`⚠️  Failed to connect to full node ${peer.url}:`, error.message);
             }
         }
     }
@@ -104,7 +105,7 @@ class LightNode {
                 
                 if (data.success && data.blockchain) {
                     const blockchainInfo = data.blockchain;
-                    console.log(`📥 Syncing headers from ${url}: ${blockchainInfo.totalBlocks} blocks`);
+                    logInfo(`📥 Syncing headers from ${url}: ${blockchainInfo.totalBlocks} blocks`);
                     
                     // Fetch block headers (chỉ headers, không phải full blocks)
                     const blocksResponse = await fetch(`${url}/blockchain`);
@@ -133,11 +134,11 @@ class LightNode {
                         
                         // Sắp xếp theo index
                         this.blockHeaders.sort((a, b) => a.index - b.index);
-                        console.log(`✅ Synced ${this.blockHeaders.length} block headers from ${url}`);
+                        logInfo(`✅ Synced ${this.blockHeaders.length} block headers from ${url}`);
                     }
                 }
             } catch (error) {
-                console.error(`❌ Error syncing headers from ${url}:`, error.message);
+                logError(`❌ Error syncing headers from ${url}:`, error.message);
             }
         }
     }
@@ -152,7 +153,7 @@ class LightNode {
             
             for (const wallet of wallets) {
                 const address = wallet.address;
-                console.log(`🔄 Syncing UTXOs for wallet ${address.substring(0, 10)}...`);
+                logInfo(`🔄 Syncing UTXOs for wallet ${address.substring(0, 10)}...`);
                 
                 // Tìm UTXOs cho địa chỉ này từ full nodes
                 for (const [url, peer] of this.connectedFullNodes) {
@@ -166,16 +167,16 @@ class LightNode {
                                 balance: data.balance,
                                 lastUpdated: Date.now()
                             });
-                            console.log(`✅ Wallet ${address}: ${data.balance} coins`);
+                            logInfo(`✅ Wallet ${address}: ${data.balance} coins`);
                             break; // Chỉ cần một full node trả lời
                         }
                     } catch (error) {
-                        console.warn(`⚠️  Error getting balance from ${url}:`, error.message);
+                        logWarning(`⚠️  Error getting balance from ${url}:`, error.message);
                     }
                 }
             }
         } catch (error) {
-            console.error(`❌ Error syncing UTXOs:`, error.message);
+            logError(`❌ Error syncing UTXOs:`, error.message);
         }
     }
 
@@ -207,7 +208,7 @@ class LightNode {
      */
     async handleNewBlockHeader(blockData) {
         try {
-            console.log(`🆕 LightNode ${this.nodeId}: Received new block header ${blockData.hash?.substring(0, 20)}... (height: ${blockData.index})`);
+            logInfo(`🆕 LightNode ${this.nodeId}: Received new block header ${blockData.hash?.substring(0, 20)}... (height: ${blockData.index})`);
             
             // Tạo header object
             const header = {
@@ -224,11 +225,11 @@ class LightNode {
             if (!existingHeader) {
                 this.blockHeaders.push(header);
                 this.blockHeaders.sort((a, b) => a.index - b.index);
-                console.log(`✅ LightNode ${this.nodeId}: New block header added`);
+                logInfo(`✅ LightNode ${this.nodeId}: New block header added`);
             }
             
         } catch (error) {
-            console.error(`❌ LightNode ${this.nodeId}: Error processing new block header:`, error);
+            logError(`❌ LightNode ${this.nodeId}: Error processing new block header:`, error);
         }
     }
 
@@ -237,19 +238,19 @@ class LightNode {
      */
     async handleNewTransaction(transactionData) {
         try {
-            console.log(`🌐 LightNode ${this.nodeId}: Received transaction from network: ${transactionData.hash?.substring(0, 20)}...`);
+            logInfo(`🌐 LightNode ${this.nodeId}: Received transaction from network: ${transactionData.hash?.substring(0, 20)}...`);
             
             // Kiểm tra xem transaction có liên quan đến ví local không
             const isRelevant = await this.isTransactionRelevant(transactionData);
             
             if (isRelevant) {
-                console.log(`📱 LightNode ${this.nodeId}: Transaction is relevant to local wallets`);
+                logInfo(`📱 LightNode ${this.nodeId}: Transaction is relevant to local wallets`);
                 // Cập nhật UTXOs nếu cần
                 await this.updateLocalUTXOs(transactionData);
             }
             
         } catch (error) {
-            console.error(`❌ LightNode ${this.nodeId}: Error processing transaction:`, error);
+            logError(`❌ LightNode ${this.nodeId}: Error processing transaction:`, error);
         }
     }
 
@@ -263,7 +264,7 @@ class LightNode {
             
             return localAddresses.includes(transaction.from) || localAddresses.includes(transaction.to);
         } catch (error) {
-            console.error(`❌ Error checking transaction relevance:`, error);
+            logError(`❌ Error checking transaction relevance:`, error);
             return false;
         }
     }
@@ -281,7 +282,7 @@ class LightNode {
                 await this.syncUTXOs();
             }
         } catch (error) {
-            console.error(`❌ Error updating local UTXOs:`, error);
+            logError(`❌ Error updating local UTXOs:`, error);
         }
     }
 
@@ -290,16 +291,16 @@ class LightNode {
      */
     async handlePeerAnnouncement(peer) {
         try {
-            console.log(`🌐 LightNode ${this.nodeId}: New peer announced: ${peer.nodeId} (${peer.type})`);
+            logInfo(`🌐 LightNode ${this.nodeId}: New peer announced: ${peer.nodeId} (${peer.type})`);
             
             if (peer.type === 'regular' || peer.type === 'mining') {
-                console.log(`🔗 LightNode ${this.nodeId}: Connecting to ${peer.type} node ${peer.nodeId}`);
+                logInfo(`🔗 LightNode ${this.nodeId}: Connecting to ${peer.type} node ${peer.nodeId}`);
                 this.gossipService.addPeer(peer);
                 this.connectedFullNodes.set(peer.url, peer);
-                console.log(`✅ LightNode ${this.nodeId}: Connected to ${peer.type} node ${peer.nodeId}`);
+                logInfo(`✅ LightNode ${this.nodeId}: Connected to ${peer.type} node ${peer.nodeId}`);
             }
         } catch (error) {
-            console.error(`❌ LightNode ${this.nodeId}: Error connecting to peer:`, error);
+            logError(`❌ LightNode ${this.nodeId}: Error connecting to peer:`, error);
         }
     }
 
@@ -308,7 +309,7 @@ class LightNode {
      */
     async broadcastTransaction(transaction) {
         try {
-            console.log(`📤 LightNode ${this.nodeId}: Broadcasting transaction to full nodes...`);
+            logInfo(`📤 LightNode ${this.nodeId}: Broadcasting transaction to full nodes...`);
             
             const message = {
                 type: 'NEW_TRANSACTION',
@@ -318,10 +319,10 @@ class LightNode {
             };
             
             await this.gossipService.broadcast(message);
-            console.log(`✅ LightNode ${this.nodeId}: Transaction broadcasted successfully`);
+            logInfo(`✅ LightNode ${this.nodeId}: Transaction broadcasted successfully`);
             
         } catch (error) {
-            console.error(`❌ LightNode ${this.nodeId}: Error broadcasting transaction:`, error);
+            logError(`❌ LightNode ${this.nodeId}: Error broadcasting transaction:`, error);
             throw error;
         }
     }
@@ -353,13 +354,13 @@ class LightNode {
                         return isValid;
                     }
                 } catch (error) {
-                    console.warn(`⚠️  Error getting Merkle proof from ${url}:`, error.message);
+                    logWarning(`⚠️  Error getting Merkle proof from ${url}:`, error.message);
                 }
             }
             
             return false;
         } catch (error) {
-            console.error(`❌ Error verifying transaction with Merkle proof:`, error);
+            logError(`❌ Error verifying transaction with Merkle proof:`, error);
             return false;
         }
     }
@@ -445,7 +446,7 @@ class LightNode {
                 });
                 
             } catch (error) {
-                console.error(`❌ Error broadcasting transaction:`, error);
+                logError(`❌ Error broadcasting transaction:`, error);
                 res.status(500).json({
                     success: false,
                     error: error.message
@@ -475,7 +476,7 @@ class LightNode {
                 });
                 
             } catch (error) {
-                console.error(`❌ Error verifying Merkle proof:`, error);
+                logError(`❌ Error verifying Merkle proof:`, error);
                 res.status(500).json({
                     success: false,
                     error: error.message
@@ -504,7 +505,7 @@ class LightNode {
      */
     async start() {
         if (this.isRunning) {
-            console.log(`⚠️  LightNode ${this.nodeId} is already running`);
+            logInfo(`⚠️  LightNode ${this.nodeId} is already running`);
             return;
         }
 
@@ -517,19 +518,19 @@ class LightNode {
 
             // Khởi động Express server
             this.server = this.app.listen(this.port, async () => {
-                console.log(`🚀 LightNode started successfully!`);
-                console.log(`   📍 Port: ${this.port}`);
-                console.log(`   🆔 Node ID: ${this.nodeId}`);
-                console.log(`   🌐 URL: http://localhost:${this.port}`);
-                console.log(`   📊 Block Headers: ${this.blockHeaders.length}`);
-                console.log(`   💰 UTXOs: ${this.utxos.size}`);
-                console.log(`   🔗 Connected Full Nodes: ${this.connectedFullNodes.size}`);
+                logInfo(`🚀 LightNode started successfully!`);
+                logInfo(`   📍 Port: ${this.port}`);
+                logInfo(`   🆔 Node ID: ${this.nodeId}`);
+                logInfo(`   🌐 URL: http://localhost:${this.port}`);
+                logInfo(`   📊 Block Headers: ${this.blockHeaders.length}`);
+                logInfo(`   💰 UTXOs: ${this.utxos.size}`);
+                logInfo(`   🔗 Connected Full Nodes: ${this.connectedFullNodes.size}`);
                 
                 this.isRunning = true;
             });
 
         } catch (error) {
-            console.error(`❌ Error starting LightNode ${this.nodeId}:`, error);
+            logError(`❌ Error starting LightNode ${this.nodeId}:`, error);
             throw error;
         }
     }
@@ -539,7 +540,7 @@ class LightNode {
      */
     async stop() {
         if (!this.isRunning) {
-            console.log(`⚠️  LightNode ${this.nodeId} is not running`);
+            logInfo(`⚠️  LightNode ${this.nodeId} is not running`);
             return;
         }
 
@@ -547,18 +548,18 @@ class LightNode {
             // Dừng Express server
             if (this.server) {
                 this.server.close();
-                console.log(`🛑 Express server stopped for ${this.nodeId}`);
+                logInfo(`🛑 Express server stopped for ${this.nodeId}`);
             }
 
             // Dừng GossipService
             await this.gossipService.stop();
-            console.log(`🛑 GossipService stopped for ${this.nodeId}`);
+            logInfo(`🛑 GossipService stopped for ${this.nodeId}`);
 
             this.isRunning = false;
-            console.log(`✅ LightNode ${this.nodeId} stopped successfully`);
+            logInfo(`✅ LightNode ${this.nodeId} stopped successfully`);
 
         } catch (error) {
-            console.error(`❌ Error stopping LightNode ${this.nodeId}:`, error);
+            logError(`❌ Error stopping LightNode ${this.nodeId}:`, error);
             throw error;
         }
     }

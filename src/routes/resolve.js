@@ -19,7 +19,7 @@ module.exports = (blockchain, nodes, fetch) => {
           }
         })
         .catch(function(e) {
-          console.error(`Lỗi khi fetch từ node ${node.url}:`, e);
+          logError(`Lỗi khi fetch từ node ${node.url}:`, e);
           if (--pending === 0 && !resolved) {
             resolved = true;
             res.send(blockchain);

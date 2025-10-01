@@ -3,6 +3,8 @@
  * Đơn giản, chỉ dựa trên thời gian
  */
 
+const { logInfo, logError } = require('../utils/logger');
+
 class SortedMempool {
   constructor() {
     this.transactions = new Map()        // Map để tra cứu nhanh O(1) theo transaction hash
@@ -51,10 +53,10 @@ class SortedMempool {
         await this.addTransactionInternal(transaction, false) // Không save lại
       }
       
-      console.log(`✅ Node ${this.nodeId}: Sorted Mempool restored with ${this.transactions.size} transactions`)
+      logInfo(`✅ Node ${this.nodeId}: Sorted Mempool restored with ${this.transactions.size} transactions`)
       this.logStats()
     } catch (error) {
-      console.error(`❌ Error restoring sorted mempool for node ${this.nodeId}:`, error)
+      logError(`❌ Error restoring sorted mempool for node ${this.nodeId}:`, error)
       this.transactions = new Map()
       this.sortedTransactions = []
     }
@@ -72,7 +74,7 @@ class SortedMempool {
       await this.storage.saveMempool(this.transactions)
       return true
     } catch (error) {
-      console.error(`❌ Error saving sorted mempool for node ${this.nodeId}:`, error)
+      logError(`❌ Error saving sorted mempool for node ${this.nodeId}:`, error)
       return false
     }
   }
@@ -183,10 +185,10 @@ class SortedMempool {
         await this.saveToStorage()
       }
       
-      console.log(`✅ Node ${this.nodeId}: Removed ${removedCount} mined transactions from sorted mempool`)
+      logInfo(`✅ Node ${this.nodeId}: Removed ${removedCount} mined transactions from sorted mempool`)
       return removedCount
     } catch (error) {
-      console.error(`❌ Error removing mined transactions for node ${this.nodeId}:`, error)
+      logError(`❌ Error removing mined transactions for node ${this.nodeId}:`, error)
       return 0
     }
   }
@@ -221,10 +223,10 @@ class SortedMempool {
         await this.saveToStorage()
       }
       
-      console.log(`✅ Node ${this.nodeId}: Cleaned up ${removedCount} old transactions`)
+      logInfo(`✅ Node ${this.nodeId}: Cleaned up ${removedCount} old transactions`)
       return removedCount
     } catch (error) {
-      console.error(`❌ Error cleaning up sorted mempool for node ${this.nodeId}:`, error)
+      logError(`❌ Error cleaning up sorted mempool for node ${this.nodeId}:`, error)
       return 0
     }
   }
@@ -275,10 +277,10 @@ class SortedMempool {
         await this.saveToStorage()
       }
       
-      console.log(`✅ Node ${this.nodeId}: Sorted Mempool reset`)
+      logInfo(`✅ Node ${this.nodeId}: Sorted Mempool reset`)
       return true
     } catch (error) {
-      console.error(`❌ Error resetting sorted mempool for node ${this.nodeId}:`, error)
+      logError(`❌ Error resetting sorted mempool for node ${this.nodeId}:`, error)
       return false
     }
   }
@@ -306,10 +308,10 @@ class SortedMempool {
    * Log statistics
    */
   logStats() {
-    console.log(`📊 Sorted Mempool Stats for Node ${this.nodeId}:`)
-    console.log(`   Total: ${this.transactions.size}/${this.maxSize}`)
-    console.log(`   Sorted Array: ${this.sortedTransactions.length}`)
-    console.log(`   Added: ${this.stats.totalAdded}, Removed: ${this.stats.totalRemoved}`)
+    logInfo(`📊 Sorted Mempool Stats for Node ${this.nodeId}:`)
+    logInfo(`   Total: ${this.transactions.size}/${this.maxSize}`)
+    logInfo(`   Sorted Array: ${this.sortedTransactions.length}`)
+    logInfo(`   Added: ${this.stats.totalAdded}, Removed: ${this.stats.totalRemoved}`)
   }
 
   /**
@@ -327,7 +329,7 @@ class SortedMempool {
    * Close mempool
    */
   close() {
-    console.log(`🗄️  Sorted Mempool storage closed for node ${this.nodeId}`)
+    logInfo(`🗄️  Sorted Mempool storage closed for node ${this.nodeId}`)
   }
 }
 

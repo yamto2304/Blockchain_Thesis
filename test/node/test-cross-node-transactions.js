@@ -6,46 +6,15 @@
  */
 
 const fetch = require('node-fetch');
+const { logInfo, logError, logSuccess, logWarning } = require('../../src/utils/logger');
 
 // Configuration
 const NODE_A_URL = 'http://localhost:3000';
 const NODE_B_URL = 'http://localhost:3001';
 const MINING_NODE_URL = 'http://localhost:1000';
 
-// Colors for console output
-const colors = {
-  reset: '\x1b[0m',
-  bright: '\x1b[1m',
-  red: '\x1b[31m',
-  green: '\x1b[32m',
-  yellow: '\x1b[33m',
-  blue: '\x1b[34m',
-  magenta: '\x1b[35m',
-  cyan: '\x1b[36m'
-};
-
-function log(message, color = 'reset') {
-  console.log(`${colors[color]}${message}${colors.reset}`);
-}
-
 function logStep(step, message) {
-  log(`\n${step}. ${message}`, 'cyan');
-}
-
-function logSuccess(message) {
-  log(`✅ ${message}`, 'green');
-}
-
-function logError(message) {
-  log(`❌ ${message}`, 'red');
-}
-
-function logInfo(message) {
-  log(`ℹ️  ${message}`, 'blue');
-}
-
-function logWarning(message) {
-  log(`⚠️  ${message}`, 'yellow');
+  logInfo(`${step}. ${message}`);
 }
 
 // Helper function to make HTTP requests
@@ -284,8 +253,8 @@ async function testReverseTransaction(wallets) {
 
 // Main test function
 async function runTests() {
-  log('🧪 === CROSS-NODE TRANSACTIONS TEST ===', 'bright');
-  log('Testing wallet transactions between different nodes', 'cyan');
+  logInfo('🧪 === CROSS-NODE TRANSACTIONS TEST ===');
+  logInfo('Testing wallet transactions between different nodes');
   
   try {
     // Test 1: Node health
@@ -332,7 +301,7 @@ async function runTests() {
     }
     
     // Summary
-    log('\n📊 === TEST SUMMARY ===', 'bright');
+    logInfo('📊 === TEST SUMMARY ===');
     logSuccess('Cross-node transactions are working!');
     logInfo(`Initial Alice balance: ${initialBalances.alice} coins`);
     logInfo(`Initial Bob balance: ${initialBalances.bob} coins`);
@@ -347,7 +316,7 @@ async function runTests() {
     
   } catch (error) {
     logError(`Test failed with error: ${error.message}`);
-    console.error(error);
+    logError(error);
   }
 }
 

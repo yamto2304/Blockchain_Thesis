@@ -2,6 +2,7 @@ const minimist = require('minimist');
 const argv = minimist(process.argv.slice(2));
 const { MINING_PORT } = require('./src/config/global');
 const BlockchainNode = require('./src/node/blockchainNode');
+const { logError } = require('./src/utils/logger');
 
 // Lấy port từ tham số dòng lệnh nếu có, nếu không thì lấy từ config
 let port = Number(argv.port) || Number(argv._[0]) || 3000;
@@ -15,19 +16,19 @@ if (argv.peer) {
 
 // Kiểm tra port mining conflict
 if (port === MINING_PORT) {
-  console.error('❌ === PORT CONFLICT ERROR ===')
-  console.error(`🚫 Port ${MINING_PORT} is reserved for mining nodes only!`)
-  console.error('')
-  console.error('📋 Available options:')
-  console.error(`   • Use different port: node app.js [PORT] (e.g., node app.js 3000)`)
-  console.error(`   • Use mining node instead: node mining-node.js`)
-  console.error(`   • Use npm scripts: npm run start:3000`)
-  console.error('')
-  console.error('💡 Mining port configuration:')
-  console.error(`   • Mining port: ${MINING_PORT} (reserved)`)
-  console.error(`   • Regular node ports: 3000, 3001, 3002, etc.`)
-  console.error('')
-  console.error('🔧 To change mining port, edit src/config/global.js')
+  logError('❌ === PORT CONFLICT ERROR ===')
+  logError(`🚫 Port ${MINING_PORT} is reserved for mining nodes only!`)
+  logError('')
+  logError('📋 Available options:')
+  logError(`   • Use different port: node app.js [PORT] (e.g., node app.js 3000)`)
+  logError(`   • Use mining node instead: node mining-node.js`)
+  logError(`   • Use npm scripts: npm run start:3000`)
+  logError('')
+  logError('💡 Mining port configuration:')
+  logError(`   • Mining port: ${MINING_PORT} (reserved)`)
+  logError(`   • Regular node ports: 3000, 3001, 3002, etc.`)
+  logError('')
+  logError('🔧 To change mining port, edit src/config/global.js')
   process.exit(1)
 }
 
@@ -44,19 +45,19 @@ async function startNode() {
     
     // Graceful shutdown
     process.on('SIGINT', async () => {
-      console.log('\n🛑 Shutting down gracefully...');
+      logInfo('\n🛑 Shutting down gracefully...');
       await blockchainNode.stop();
       process.exit(0);
     });
 
     process.on('SIGTERM', async () => {
-      console.log('\n🛑 Shutting down gracefully...');
+      logInfo('\n🛑 Shutting down gracefully...');
       await blockchainNode.stop();
       process.exit(0);
     });
 
   } catch (error) {
-    console.error('❌ Failed to start BlockchainNode:', error);
+    logError('❌ Failed to start BlockchainNode:', error);
     process.exit(1);
   }
 }

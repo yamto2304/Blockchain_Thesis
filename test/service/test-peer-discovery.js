@@ -6,33 +6,7 @@
  */
 
 const fetch = require('node-fetch');
-
-// Colors for console output
-const colors = {
-  reset: '\x1b[0m',
-  bright: '\x1b[1m',
-  red: '\x1b[31m',
-  green: '\x1b[32m',
-  yellow: '\x1b[33m',
-  blue: '\x1b[34m',
-  cyan: '\x1b[36m'
-};
-
-function log(message, color = 'reset') {
-  console.log(`${colors[color]}${message}${colors.reset}`);
-}
-
-function logSuccess(message) {
-  log(`✅ ${message}`, 'green');
-}
-
-function logError(message) {
-  log(`❌ ${message}`, 'red');
-}
-
-function logInfo(message) {
-  log(`ℹ️  ${message}`, 'blue');
-}
+const { logInfo, logError, logSuccess } = require('../../src/utils/logger');
 
 // Helper function to make HTTP requests
 async function makeRequest(url, options = {}) {
@@ -53,7 +27,7 @@ async function makeRequest(url, options = {}) {
 }
 
 async function testNodeStatus(port, nodeType) {
-  log(`\n🔍 Checking ${nodeType} Node (Port ${port})...`, 'cyan');
+  logInfo(`🔍 Checking ${nodeType} Node (Port ${port})...`);
   
   const statusResult = await makeRequest(`http://localhost:${port}/`);
   
@@ -67,7 +41,7 @@ async function testNodeStatus(port, nodeType) {
 }
 
 async function testCreateTransaction() {
-  log('\n💸 Creating Transaction on Node 3001...', 'cyan');
+  logInfo('💸 Creating Transaction on Node 3001...');
   
   const transactionResult = await makeRequest('http://localhost:3001/wallet/send-cross-node', {
     method: 'POST',
@@ -90,7 +64,7 @@ async function testCreateTransaction() {
 }
 
 async function waitForTransactionInMiningNode(timeout = 15000) {
-  log('\n⏳ Waiting for transaction to appear in mining node...', 'cyan');
+  logInfo('⏳ Waiting for transaction to appear in mining node...');
   
   const start = Date.now();
   while (Date.now() - start < timeout) {
@@ -118,8 +92,8 @@ async function waitForTransactionInMiningNode(timeout = 15000) {
 
 // Main test function
 async function runTests() {
-  log('🧪 === PEER DISCOVERY TEST ===', 'bright');
-  log('Testing if nodes can discover each other automatically', 'cyan');
+  logInfo('🧪 === PEER DISCOVERY TEST ===');
+  logInfo('Testing if nodes can discover each other automatically');
   
   try {
     // Test 1: Check all nodes are running
@@ -148,17 +122,17 @@ async function runTests() {
     }
     
     // Summary
-    log('\n📊 === TEST SUMMARY ===', 'bright');
+    logInfo('📊 === TEST SUMMARY ===');
     logSuccess('Peer discovery is working!');
     logInfo('✅ All nodes are running');
     logInfo('✅ Nodes can discover each other automatically');
     logInfo('✅ Mining node receives transactions from other nodes');
     
-    log('\n🎉 Peer discovery test completed successfully!', 'green');
+    logSuccess('🎉 Peer discovery test completed successfully!');
     
   } catch (error) {
     logError(`Test failed with error: ${error.message}`);
-    console.error(error);
+    logError(error);
   }
 }
 

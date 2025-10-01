@@ -8,6 +8,7 @@ const GossipService = require('../network/broadcast/protocols/gossip/gossipServi
 const WalletService = require('../service/walletService');
 const sha256 = require('js-sha256');
 const { MINING, NODE } = require('../config/global');
+const { logInfo, logError, logWarning } = require('../utils/logger');
 
 /**
  * MiningNode: Node chuyên dụng cho mining trong VANET blockchain
@@ -55,7 +56,7 @@ class MiningNode {
         // Thiết lập API routes
         this.setupApiRoutes();
         
-        console.log(`⛏️  MiningNode ${nodeId} initialized on port ${port}`);
+        logInfo(`⛏️  MiningNode ${nodeId} initialized on port ${port}`);
     }
 
     /**
@@ -65,17 +66,17 @@ class MiningNode {
         // Lắng nghe transactions mới từ các node khác
         this.gossipService.on('new_transaction', async (transactionData) => {
             try {
-                console.log(`🌐 MiningNode ${this.nodeId}: Received transaction from network: ${transactionData.hash?.substring(0, 20)}...`);
+                logInfo(`🌐 MiningNode ${this.nodeId}: Received transaction from network: ${transactionData.hash?.substring(0, 20)}...`);
                 
                 // Thêm transaction vào mempool
                 this.mempool.addTransaction(transactionData);
-                console.log(`📦 MiningNode ${this.nodeId}: Transaction added to mempool`);
+                logInfo(`📦 MiningNode ${this.nodeId}: Transaction added to mempool`);
                 
                 // Lưu mempool vào storage
                 await this.mempool.saveToStorage();
                 
             } catch (error) {
-                console.error(`❌ MiningNode ${this.nodeId}: Error processing incoming transaction:`, error);
+                logError(`❌ MiningNode ${this.nodeId}: Error processing incoming transaction:`, error);
             }
         });
         
@@ -83,37 +84,37 @@ class MiningNode {
         this.gossipService.on('message_received', async (message) => {
             try {
                 if (message.type === 'NEW_TRANSACTION') {
-                    console.log(`🌐 MiningNode ${this.nodeId}: Processing NEW_TRANSACTION message`);
+                    logInfo(`🌐 MiningNode ${this.nodeId}: Processing NEW_TRANSACTION message`);
                     
                     // Thêm transaction vào mempool
                     this.mempool.addTransaction(message.data);
-                    console.log(`📦 MiningNode ${this.nodeId}: Transaction added to mempool from message`);
+                    logInfo(`📦 MiningNode ${this.nodeId}: Transaction added to mempool from message`);
                     
                     // Lưu mempool vào storage
                     await this.mempool.saveToStorage();
                 }
             } catch (error) {
-                console.error(`❌ MiningNode ${this.nodeId}: Error processing message:`, error);
+                logError(`❌ MiningNode ${this.nodeId}: Error processing message:`, error);
             }
         });
         
         // Lắng nghe blocks mới từ các node khác
         this.gossipService.on('new_block', async (blockData) => {
             try {
-                console.log(`🌐 MiningNode ${this.nodeId}: Received new block from network: ${blockData.hash?.substring(0, 20)}...`);
+                logInfo(`🌐 MiningNode ${this.nodeId}: Received new block from network: ${blockData.hash?.substring(0, 20)}...`);
                 
                 // Validate và thêm block vào blockchain
                 const isValid = this.blockchain.validatePeerBlocks([blockData]);
                 if (isValid) {
                     this.blockchain.addBlock(blockData);
                     await this.blockchain.saveToStorage();
-                    console.log(`✅ MiningNode ${this.nodeId}: New block added to blockchain`);
+                    logInfo(`✅ MiningNode ${this.nodeId}: New block added to blockchain`);
                 } else {
-                    console.log(`❌ MiningNode ${this.nodeId}: Invalid block received, rejecting`);
+                    logInfo(`❌ MiningNode ${this.nodeId}: Invalid block received, rejecting`);
                 }
                 
             } catch (error) {
-                console.error(`❌ MiningNode ${this.nodeId}: Error processing incoming block:`, error);
+                logError(`❌ MiningNode ${this.nodeId}: Error processing incoming block:`, error);
             }
         });
         
@@ -121,11 +122,11 @@ class MiningNode {
         // Lắng nghe peer announcement để tự động kết nối với regular nodes
         this.gossipService.on('peer_announced', async (peer) => {
             try {
-                console.log(`🌐 MiningNode ${this.nodeId}: New peer announced: ${peer.nodeId} (${peer.type})`);
+                logInfo(`🌐 MiningNode ${this.nodeId}: New peer announced: ${peer.nodeId} (${peer.type})`);
                 
                 // Nếu là regular node, tự động kết nối ngược lại
                 if (peer.type === 'regular') {
-                    console.log(`🔗 MiningNode ${this.nodeId}: Auto-connecting to regular node ${peer.nodeId}`);
+                    logInfo(`🔗 MiningNode ${this.nodeId}: Auto-connecting to regular node ${peer.nodeId}`);
                     
                     // Thêm peer vào danh sách peers của mining node
                     this.gossipService.addPeer(peer);
@@ -133,10 +134,10 @@ class MiningNode {
                     // Gửi lại PEER_ANNOUNCEMENT của mining node cho regular node
                     await this.announceMiningNode();
                     
-                    console.log(`✅ MiningNode ${this.nodeId}: Successfully connected to regular node ${peer.nodeId}`);
+                    logInfo(`✅ MiningNode ${this.nodeId}: Successfully connected to regular node ${peer.nodeId}`);
                 }
             } catch (error) {
-                console.error(`❌ MiningNode ${this.nodeId}: Error connecting to new peer:`, error);
+                logError(`❌ MiningNode ${this.nodeId}: Error connecting to new peer:`, error);
             }
         });
     }
@@ -412,7 +413,7 @@ class MiningNode {
                     message: 'Message received successfully'
                 });
             } catch (error) {
-                console.error(`❌ MiningNode ${this.nodeId}: Error processing gossip message:`, error);
+                logError(`❌ MiningNode ${this.nodeId}: Error processing gossip message:`, error);
                 res.status(500).json({
                     success: false,
                     error: error.message
@@ -473,21 +474,21 @@ class MiningNode {
     async createMiningWallet() {
         try {
             const walletName = `${this.nodeId}-miner`;
-            console.log(`🔑 MiningNode ${this.nodeId}: Creating mining wallet '${walletName}'...`);
+            logInfo(`🔑 MiningNode ${this.nodeId}: Creating mining wallet '${walletName}'...`);
             
             const result = await this.walletService.createWallet(walletName);
             if (result.success) {
                 this.minerAddress = result.wallet.address;
-                console.log(`✅ MiningNode ${this.nodeId}: Mining wallet created successfully`);
-                console.log(`📍 Miner Address: ${this.minerAddress.substring(0, 20)}...`);
-                console.log(`💰 Initial Balance: ${result.wallet.balance} coins`);
+                logInfo(`✅ MiningNode ${this.nodeId}: Mining wallet created successfully`);
+                logInfo(`📍 Miner Address: ${this.minerAddress.substring(0, 20)}...`);
+                logInfo(`💰 Initial Balance: ${result.wallet.balance} coins`);
                 return true;
             } else {
-                console.error(`❌ MiningNode ${this.nodeId}: Failed to create mining wallet:`, result.error);
+                logError(`❌ MiningNode ${this.nodeId}: Failed to create mining wallet:`, result.error);
                 return false;
             }
         } catch (error) {
-            console.error(`❌ MiningNode ${this.nodeId}: Error creating mining wallet:`, error);
+            logError(`❌ MiningNode ${this.nodeId}: Error creating mining wallet:`, error);
             return false;
         }
     }
@@ -507,34 +508,34 @@ class MiningNode {
             const state = await this.storage.loadState();
             if (state && state.difficulty) {
                 this.difficulty = state.difficulty;
-                console.log(`⚙️  MiningNode ${this.nodeId}: Difficulty restored from storage: ${this.difficulty}`);
+                logInfo(`⚙️  MiningNode ${this.nodeId}: Difficulty restored from storage: ${this.difficulty}`);
             } else {
-                console.log(`⚙️  MiningNode ${this.nodeId}: Using default difficulty: ${this.difficulty}`);
+                logInfo(`⚙️  MiningNode ${this.nodeId}: Using default difficulty: ${this.difficulty}`);
             }
             
             // Tự động tạo wallet cho mining node nếu chưa có
             if (!this.minerAddress) {
                 const walletCreated = await this.createMiningWallet();
                 if (!walletCreated) {
-                    console.warn(`⚠️  MiningNode ${this.nodeId}: Failed to create mining wallet, mining will not work properly`);
+                    logWarning(`⚠️  MiningNode ${this.nodeId}: Failed to create mining wallet, mining will not work properly`);
                 }
             }
             
             // Khởi động HTTP server
             this.server = this.app.listen(this.port, () => {
-                console.log(`🌐 MiningNode ${this.nodeId}: HTTP server started on port ${this.port}`);
+                logInfo(`🌐 MiningNode ${this.nodeId}: HTTP server started on port ${this.port}`);
             });
             
             // Khởi động Gossip Service
             await this.gossipService.start();
-            console.log(`🌐 MiningNode ${this.nodeId}: Gossip Service started`);
+            logInfo(`🌐 MiningNode ${this.nodeId}: Gossip Service started`);
             
             // Thông báo sự tồn tại của mining node đến các peers
             await this.announceMiningNode();
             
             // Kiểm tra và tạo genesis block nếu cần
             if (this.blockchain.blocks.length === 0) {
-                console.log(`🆕 Creating genesis block for ${this.nodeId}...`);
+                logInfo(`🆕 Creating genesis block for ${this.nodeId}...`);
                 // Tạo genesis block với timestamp cố định để đảm bảo tất cả nodes có cùng hash
                 const genesisBlock = new Block();
                 genesisBlock.timestamp = 1640995200000; // 2022-01-01 00:00:00 UTC
@@ -548,19 +549,19 @@ class MiningNode {
                 }));
                 this.blockchain.addBlock(genesisBlock);
                 await this.blockchain.saveToStorage();
-                console.log(`✅ Genesis block created and saved for ${this.nodeId}`);
+                logInfo(`✅ Genesis block created and saved for ${this.nodeId}`);
             }
             
-            console.log(`🚀 MiningNode ${this.nodeId} started successfully`);
-            console.log(`📊 Blockchain height: ${this.blockchain.blocks.length}`);
-            console.log(`📦 Mempool size: ${await this.mempool.getMempoolSize()}`);
-            console.log(`⚙️  Difficulty: ${this.difficulty}`);
-            console.log(`💰 Mining reward: ${this.miningReward} coins`);
-            console.log(`🔑 Miner address: ${this.minerAddress ? this.minerAddress.substring(0, 20) + '...' : 'Not set'}`);
+            logInfo(`🚀 MiningNode ${this.nodeId} started successfully`);
+            logInfo(`📊 Blockchain height: ${this.blockchain.blocks.length}`);
+            logInfo(`📦 Mempool size: ${await this.mempool.getMempoolSize()}`);
+            logInfo(`⚙️  Difficulty: ${this.difficulty}`);
+            logInfo(`💰 Mining reward: ${this.miningReward} coins`);
+            logInfo(`🔑 Miner address: ${this.minerAddress ? this.minerAddress.substring(0, 20) + '...' : 'Not set'}`);
             
             return true;
         } catch (error) {
-            console.error(`❌ Error starting MiningNode ${this.nodeId}:`, error);
+            logError(`❌ Error starting MiningNode ${this.nodeId}:`, error);
             throw error;
         }
     }
@@ -575,23 +576,23 @@ class MiningNode {
             // Dừng HTTP server
             if (this.server) {
                 this.server.close();
-                console.log(`🌐 MiningNode ${this.nodeId}: HTTP server stopped`);
+                logInfo(`🌐 MiningNode ${this.nodeId}: HTTP server stopped`);
             }
             
             // Dừng Gossip Service
             if (this.gossipService) {
                 await this.gossipService.stop();
-                console.log(`🌐 MiningNode ${this.nodeId}: Gossip Service stopped`);
+                logInfo(`🌐 MiningNode ${this.nodeId}: Gossip Service stopped`);
             }
             
             // Lưu trạng thái cuối cùng
             await this.blockchain.saveToStorage();
             await this.mempool.saveToStorage();
             
-            console.log(`🛑 MiningNode ${this.nodeId} stopped successfully`);
+            logInfo(`🛑 MiningNode ${this.nodeId} stopped successfully`);
             return true;
         } catch (error) {
-            console.error(`❌ Error stopping MiningNode ${this.nodeId}:`, error);
+            logError(`❌ Error stopping MiningNode ${this.nodeId}:`, error);
             throw error;
         }
     }
@@ -602,7 +603,7 @@ class MiningNode {
      */
     setMinerAddress(address) {
         this.minerAddress = address;
-        console.log(`💰 MiningNode ${this.nodeId}: Miner address set to ${address.substring(0, 20)}...`);
+        logInfo(`💰 MiningNode ${this.nodeId}: Miner address set to ${address.substring(0, 20)}...`);
     }
 
     /**
@@ -614,7 +615,7 @@ class MiningNode {
             peerNodes.forEach(peer => {
                 this.gossipService.addPeer(peer);
             });
-            console.log(`🌐 MiningNode ${this.nodeId}: Connected to ${peerNodes.length} peer nodes`);
+            logInfo(`🌐 MiningNode ${this.nodeId}: Connected to ${peerNodes.length} peer nodes`);
         }
     }
 
@@ -652,10 +653,10 @@ class MiningNode {
 
             // Broadcast message đến tất cả peers
             await this.gossipService.broadcast(message);
-            console.log(`📢 MiningNode ${this.nodeId}: Announced presence to network`);
+            logInfo(`📢 MiningNode ${this.nodeId}: Announced presence to network`);
             
         } catch (error) {
-            console.error(`❌ MiningNode ${this.nodeId}: Error announcing presence:`, error);
+            logError(`❌ MiningNode ${this.nodeId}: Error announcing presence:`, error);
         }
     }
 
@@ -664,23 +665,23 @@ class MiningNode {
      */
     async startMining() {
         if (this.isMining) {
-            console.log(`⚠️  MiningNode ${this.nodeId}: Already mining`);
+            logInfo(`⚠️  MiningNode ${this.nodeId}: Already mining`);
             return;
         }
 
         // Tự động tạo wallet nếu chưa có
         if (!this.minerAddress) {
-            console.log(`🔑 MiningNode ${this.nodeId}: No miner address, creating wallet...`);
+            logInfo(`🔑 MiningNode ${this.nodeId}: No miner address, creating wallet...`);
             const walletCreated = await this.createMiningWallet();
             if (!walletCreated) {
-                console.log(`❌ MiningNode ${this.nodeId}: Failed to create mining wallet`);
+                logInfo(`❌ MiningNode ${this.nodeId}: Failed to create mining wallet`);
                 return;
             }
         }
 
         this.isMining = true;
-        console.log(`⛏️  MiningNode ${this.nodeId}: Starting mining with difficulty ${this.difficulty}`);
-        console.log(`🔑 Using miner address: ${this.minerAddress.substring(0, 20)}...`);
+        logInfo(`⛏️  MiningNode ${this.nodeId}: Starting mining with difficulty ${this.difficulty}`);
+        logInfo(`🔑 Using miner address: ${this.minerAddress.substring(0, 20)}...`);
         
         // Mining một lần duy nhất
         this.mineBlock();
@@ -700,7 +701,7 @@ class MiningNode {
             this.miningInterval = null;
         }
         
-        console.log(`⛏️  MiningNode ${this.nodeId}: Mining stopped`);
+        logInfo(`⛏️  MiningNode ${this.nodeId}: Mining stopped`);
     }
 
     /**
@@ -719,9 +720,9 @@ class MiningNode {
                     this.miningReward // Số tiền thưởng
                 );
                 transactions.unshift(rewardTransaction);
-                console.log(`💰 MiningNode ${this.nodeId}: Adding mining reward transaction (${this.miningReward} coins)`);
+                logInfo(`💰 MiningNode ${this.nodeId}: Adding mining reward transaction (${this.miningReward} coins)`);
             } else {
-                console.log(`⚠️  MiningNode ${this.nodeId}: No mining reward set, skipping reward transaction`);
+                logInfo(`⚠️  MiningNode ${this.nodeId}: No mining reward set, skipping reward transaction`);
             }
 
             // Tạo block mới
@@ -729,7 +730,7 @@ class MiningNode {
             
             // Validate block structure trước khi mine
             if (!this.blockchain.validateBlock(newBlock)) {
-                console.log(`❌ MiningNode ${this.nodeId}: Block structure validation failed, skipping mining`);
+                logInfo(`❌ MiningNode ${this.nodeId}: Block structure validation failed, skipping mining`);
                 return;
             }
             
@@ -743,17 +744,17 @@ class MiningNode {
                 // Xóa các transactions đã được mine khỏi mempool
                 const transactionHashes = transactions.map(tx => tx.hash).filter(hash => hash);
                 await this.mempool.removeMinedTransactions(transactionHashes);
-                console.log(`🧹 MiningNode ${this.nodeId}: Cleared ${transactionHashes.length} transactions from mempool`);
+                logInfo(`🧹 MiningNode ${this.nodeId}: Cleared ${transactionHashes.length} transactions from mempool`);
                 
-                console.log(`🎉 MiningNode ${this.nodeId}: Block ${minedBlock.index} mined successfully!`);
-                console.log(`🔗 Hash: ${minedBlock.hash}`);
-                console.log(`⛏️  Nonce: ${minedBlock.nonce}`);
-                console.log(`📊 Transactions: ${minedBlock.transactions.length}`);
+                logInfo(`🎉 MiningNode ${this.nodeId}: Block ${minedBlock.index} mined successfully!`);
+                logInfo(`🔗 Hash: ${minedBlock.hash}`);
+                logInfo(`⛏️  Nonce: ${minedBlock.nonce}`);
+                logInfo(`📊 Transactions: ${minedBlock.transactions.length}`);
                 
                 // **QUAN TRỌNG: Broadcast block mới đến toàn mạng**
-                console.log(`📊 MiningNode ${this.nodeId}: Current peers: ${this.gossipService.getPeers().length}`);
+                logInfo(`📊 MiningNode ${this.nodeId}: Current peers: ${this.gossipService.getPeers().length}`);
                 await this.gossipService.broadcastNewBlock(minedBlock);
-                console.log(`🌐 MiningNode ${this.nodeId}: New block broadcasted to network`);
+                logInfo(`🌐 MiningNode ${this.nodeId}: New block broadcasted to network`);
                 
                 // Lưu trạng thái
                 await this.blockchain.saveToStorage();
@@ -761,15 +762,15 @@ class MiningNode {
                 
                 // Dừng mining sau khi mine xong một block
                 this.isMining = false;
-                console.log(`✅ MiningNode ${this.nodeId}: Mining completed, ready for next mining session`);
+                logInfo(`✅ MiningNode ${this.nodeId}: Mining completed, ready for next mining session`);
             } else {
                 // Dừng mining nếu không mine được
                 this.isMining = false;
-                console.log(`⚠️  MiningNode ${this.nodeId}: Mining failed, stopped`);
+                logInfo(`⚠️  MiningNode ${this.nodeId}: Mining failed, stopped`);
             }
             
         } catch (error) {
-            console.error(`❌ MiningNode ${this.nodeId}: Error mining block:`, error);
+            logError(`❌ MiningNode ${this.nodeId}: Error mining block:`, error);
         }
     }
 
@@ -783,7 +784,7 @@ class MiningNode {
         let nonce = 0;
         const maxNonce = MINING.MAX_NONCE; // Giới hạn nonce từ config
         
-        console.log(`⛏️  MiningNode ${this.nodeId}: Starting PoW with difficulty ${this.difficulty}`);
+        logInfo(`⛏️  MiningNode ${this.nodeId}: Starting PoW with difficulty ${this.difficulty}`);
         
         while (nonce < maxNonce && this.isMining) {
             block.nonce = nonce;
@@ -791,7 +792,7 @@ class MiningNode {
             block.hash = this.generateHash(block);
             
             if (block.hash.startsWith(target)) {
-                console.log(`✅ MiningNode ${this.nodeId}: Valid hash found after ${nonce} attempts`);
+                logInfo(`✅ MiningNode ${this.nodeId}: Valid hash found after ${nonce} attempts`);
                 return block;
             }
             
@@ -799,12 +800,12 @@ class MiningNode {
             
             // Log tiến độ theo interval từ config
             if (nonce % MINING.NONCE_LOG_INTERVAL === 0) {
-                console.log(`⛏️  MiningNode ${this.nodeId}: Tried ${nonce} nonces...`);
+                logInfo(`⛏️  MiningNode ${this.nodeId}: Tried ${nonce} nonces...`);
             }
         }
         
         if (nonce >= maxNonce) {
-            console.log(`⚠️  MiningNode ${this.nodeId}: Max nonce reached, block not mined`);
+            logInfo(`⚠️  MiningNode ${this.nodeId}: Max nonce reached, block not mined`);
         }
         
         return null;
@@ -825,7 +826,7 @@ class MiningNode {
      */
     addTransaction(transaction) {
         this.mempool.addTransaction(transaction);
-        console.log(`📝 MiningNode ${this.nodeId}: Transaction added to mempool`);
+        logInfo(`📝 MiningNode ${this.nodeId}: Transaction added to mempool`);
     }
 
     /**
@@ -869,7 +870,7 @@ class MiningNode {
      */
     setDifficulty(difficulty) {
         this.difficulty = difficulty;
-        console.log(`⚙️  MiningNode ${this.nodeId}: Difficulty set to ${difficulty}`);
+        logInfo(`⚙️  MiningNode ${this.nodeId}: Difficulty set to ${difficulty}`);
     }
 
     /**
@@ -878,7 +879,7 @@ class MiningNode {
      */
     setMiningReward(reward) {
         this.miningReward = reward;
-        console.log(`💰 MiningNode ${this.nodeId}: Mining reward set to ${reward}`);
+        logInfo(`💰 MiningNode ${this.nodeId}: Mining reward set to ${reward}`);
     }
 
     /**
@@ -902,7 +903,7 @@ class MiningNode {
                 return { success: false, error: 'Mining wallet not found' };
             }
         } catch (error) {
-            console.error(`❌ MiningNode ${this.nodeId}: Error getting mining wallet:`, error);
+            logError(`❌ MiningNode ${this.nodeId}: Error getting mining wallet:`, error);
             return { success: false, error: error.message };
         }
     }
@@ -918,7 +919,7 @@ class MiningNode {
             }
             return await this.walletService.getBalance(this.minerAddress);
         } catch (error) {
-            console.error(`❌ MiningNode ${this.nodeId}: Error getting mining balance:`, error);
+            logError(`❌ MiningNode ${this.nodeId}: Error getting mining balance:`, error);
             return 0;
         }
     }
@@ -930,8 +931,8 @@ if (require.main === module) {
     
     async function startMiningNode() {
         try {
-            console.log('⛏️  === VANET MINING NODE ===');
-            console.log(`🚀 Starting mining node on port ${MINING_PORT}...`);
+            logInfo('⛏️  === VANET MINING NODE ===');
+            logInfo(`🚀 Starting mining node on port ${MINING_PORT}...`);
             
             // Khởi tạo mining node với nodeId và port
             const nodeId = NODE.DEFAULT_MINING_NODE_ID || 'mining-node-1';
@@ -940,25 +941,25 @@ if (require.main === module) {
             // Khởi động mining node
             await miningNode.start();
             
-            console.log(`✅ Mining node started successfully on port ${MINING_PORT}`);
-            console.log(`🔗 Access mining CLI: npm run mining:cli`);
-            console.log(`📊 View status: http://localhost:${MINING_PORT}/mining/status`);
+            logInfo(`✅ Mining node started successfully on port ${MINING_PORT}`);
+            logInfo(`🔗 Access mining CLI: npm run mining:cli`);
+            logInfo(`📊 View status: http://localhost:${MINING_PORT}/mining/status`);
             
             // Xử lý tín hiệu dừng
             process.on('SIGINT', async () => {
-                console.log('\n🛑 Shutting down mining node...');
+                logInfo('\n🛑 Shutting down mining node...');
                 await miningNode.stop();
                 process.exit(0);
             });
             
             process.on('SIGTERM', async () => {
-                console.log('\n🛑 Shutting down mining node...');
+                logInfo('\n🛑 Shutting down mining node...');
                 await miningNode.stop();
                 process.exit(0);
             });
             
         } catch (error) {
-            console.error('❌ Failed to start mining node:', error);
+            logError('❌ Failed to start mining node:', error);
             process.exit(1);
         }
     }

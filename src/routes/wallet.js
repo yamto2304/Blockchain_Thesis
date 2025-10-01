@@ -6,33 +6,33 @@ module.exports = (blockchain, mempool, nodeId, gossipService = null) => {
   // Create a single instance to share across all requests
   const walletService = new WalletService(nodeId, gossipService, mempool);
 
-  console.log(`🔧 Node ${nodeId}: WalletService initialized with Gossip Service: ${gossipService ? 'Yes' : 'No'}`);
+  logInfo(`🔧 Node ${nodeId}: WalletService initialized with Gossip Service: ${gossipService ? 'Yes' : 'No'}`);
 
   // Kết nối wallet service với gossip service nếu có
   if (gossipService) {
     gossipService.setWalletService(walletService);
-    console.log(`🔗 Node ${nodeId}: WalletService connected to GossipService for cross-node transactions`);
+    logInfo(`🔗 Node ${nodeId}: WalletService connected to GossipService for cross-node transactions`);
   }
 
   // Tạo ví mới
   router.post('/create', async (req, res) => {
     try {
-      console.log(`🔍 Node ${nodeId}: Creating wallet...`);
-      console.log('Request body:', req.body);
+      logInfo(`🔍 Node ${nodeId}: Creating wallet...`);
+      logInfo('Request body:', req.body);
       
       const walletName = req.body?.walletName || 'wallet_' + Date.now();
       
       const result = await walletService.createWallet(walletName);
       
       if (result.success) {
-        console.log(`✅ Node ${nodeId}: Wallet created successfully`);
+        logInfo(`✅ Node ${nodeId}: Wallet created successfully`);
       } else {
-        console.log(`❌ Node ${nodeId}: Failed to create wallet:`, result.error);
+        logInfo(`❌ Node ${nodeId}: Failed to create wallet:`, result.error);
       }
       
       res.json(result);
     } catch (error) {
-      console.error(`❌ Node ${nodeId}: Error creating wallet:`, error);
+      logError(`❌ Node ${nodeId}: Error creating wallet:`, error);
       res.status(500).json({ success: false, error: error.message });
     }
   });
@@ -41,7 +41,7 @@ module.exports = (blockchain, mempool, nodeId, gossipService = null) => {
   router.get('/list', async (req, res) => {
     try {
       const result = await walletService.getWallets();
-      console.log('📦 Wallet list result:', result);
+      logInfo('📦 Wallet list result:', result);
       
       // Set cache control headers
       res.set({
@@ -52,7 +52,7 @@ module.exports = (blockchain, mempool, nodeId, gossipService = null) => {
       
       res.json(result);
     } catch (error) {
-      console.error('❌ Lỗi lấy danh sách ví:', error);
+      logError('❌ Lỗi lấy danh sách ví:', error);
       res.status(500).json({ success: false, error: error.message });
     }
   });
@@ -60,7 +60,7 @@ module.exports = (blockchain, mempool, nodeId, gossipService = null) => {
   // Đăng nhập vào wallet
   router.post('/login', async (req, res) => {
     try {
-      console.log(`🔍 Node ${nodeId}: Logging into wallet...`);
+      logInfo(`🔍 Node ${nodeId}: Logging into wallet...`);
       const { walletName } = req.body;
       
       if (!walletName) {
@@ -73,7 +73,7 @@ module.exports = (blockchain, mempool, nodeId, gossipService = null) => {
       const result = await walletService.loginWallet(walletName);
       res.json(result);
     } catch (error) {
-      console.error(`❌ Node ${nodeId}: Error logging into wallet:`, error);
+      logError(`❌ Node ${nodeId}: Error logging into wallet:`, error);
       res.status(500).json({ success: false, error: error.message });
     }
   });
@@ -81,7 +81,7 @@ module.exports = (blockchain, mempool, nodeId, gossipService = null) => {
   // Đăng xuất khỏi wallet
   router.post('/logout', async (req, res) => {
     try {
-      console.log(`🔍 Node ${nodeId}: Logging out of wallet...`);
+      logInfo(`🔍 Node ${nodeId}: Logging out of wallet...`);
       walletService.logoutWallet();
       
       res.json({
@@ -89,7 +89,7 @@ module.exports = (blockchain, mempool, nodeId, gossipService = null) => {
         message: 'Logged out successfully'
       });
     } catch (error) {
-      console.error(`❌ Node ${nodeId}: Error logging out:`, error);
+      logError(`❌ Node ${nodeId}: Error logging out:`, error);
       res.status(500).json({ success: false, error: error.message });
     }
   });
@@ -117,7 +117,7 @@ module.exports = (blockchain, mempool, nodeId, gossipService = null) => {
         }
       });
     } catch (error) {
-      console.error(`❌ Node ${nodeId}: Error getting active wallet:`, error);
+      logError(`❌ Node ${nodeId}: Error getting active wallet:`, error);
       res.status(500).json({ success: false, error: error.message });
     }
   });
@@ -126,7 +126,7 @@ module.exports = (blockchain, mempool, nodeId, gossipService = null) => {
   router.get('/:address/balance', async (req, res) => {
     try {
       const { address } = req.params;
-      console.log(`🔍 Node ${nodeId}: Getting balance for address: ${address.substring(0, 10)}...`);
+      logInfo(`🔍 Node ${nodeId}: Getting balance for address: ${address.substring(0, 10)}...`);
       
       const balance = await walletService.getBalance(address);
       
@@ -136,7 +136,7 @@ module.exports = (blockchain, mempool, nodeId, gossipService = null) => {
         balance: balance
       });
     } catch (error) {
-      console.error(`❌ Node ${nodeId}: Error getting balance:`, error);
+      logError(`❌ Node ${nodeId}: Error getting balance:`, error);
       res.status(500).json({ success: false, error: error.message });
     }
   });
@@ -144,7 +144,7 @@ module.exports = (blockchain, mempool, nodeId, gossipService = null) => {
   // Tạo giao dịch mới (BƯỚC 1: Initiation and Signing) - Hỗ trợ cross-node
   router.post('/transaction', async (req, res) => {
     try {
-      console.log(`🔍 Node ${nodeId}: Creating transaction...`);
+      logInfo(`🔍 Node ${nodeId}: Creating transaction...`);
       const { fromAddress, toAddress, amount } = req.body;
       
       if (!fromAddress || !toAddress || !amount) {
@@ -154,20 +154,20 @@ module.exports = (blockchain, mempool, nodeId, gossipService = null) => {
         });
       }
       
-      console.log(`📤 Transaction: ${fromAddress.substring(0, 10)}... -> ${toAddress.substring(0, 10)}... (${amount})`);
+      logInfo(`📤 Transaction: ${fromAddress.substring(0, 10)}... -> ${toAddress.substring(0, 10)}... (${amount})`);
       
       // Tạo giao dịch đã ký (hỗ trợ cross-node)
       const result = await walletService.createSignedTransaction(fromAddress, toAddress, amount);
       
       if (result.success) {
-        console.log(`✅ Node ${nodeId}: Transaction created successfully`);
+        logInfo(`✅ Node ${nodeId}: Transaction created successfully`);
         
         // Thêm vào mempool
         try {
           const mempool = req.app.locals.mempool;
           if (mempool) {
             mempool.addTransaction(result.transaction);
-            console.log(`📦 Transaction added to mempool`);
+            logInfo(`📦 Transaction added to mempool`);
             
             res.json({
               success: true,
@@ -183,7 +183,7 @@ module.exports = (blockchain, mempool, nodeId, gossipService = null) => {
             });
           }
         } catch (mempoolError) {
-          console.error(`❌ Node ${nodeId}: Error adding to mempool:`, mempoolError);
+          logError(`❌ Node ${nodeId}: Error adding to mempool:`, mempoolError);
           res.json({
             success: true,
             transaction: result.transaction,
@@ -191,11 +191,11 @@ module.exports = (blockchain, mempool, nodeId, gossipService = null) => {
           });
         }
       } else {
-        console.log(`❌ Node ${nodeId}: Failed to create transaction:`, result.error);
+        logInfo(`❌ Node ${nodeId}: Failed to create transaction:`, result.error);
         res.status(400).json(result);
       }
     } catch (error) {
-      console.error(`❌ Node ${nodeId}: Error creating transaction:`, error);
+      logError(`❌ Node ${nodeId}: Error creating transaction:`, error);
       res.status(500).json({ success: false, error: error.message });
     }
   });
@@ -215,14 +215,14 @@ module.exports = (blockchain, mempool, nodeId, gossipService = null) => {
       const result = await walletService.createCrossNodeTransaction(fromAddress, toAddress, amount);
       
       if (result.success) {
-        console.log(`✅ Node ${nodeId}: Cross-node transaction created successfully`);
+        logInfo(`✅ Node ${nodeId}: Cross-node transaction created successfully`);
       } else {
-        console.log(`❌ Node ${nodeId}: Failed to create cross-node transaction:`, result.error);
+        logInfo(`❌ Node ${nodeId}: Failed to create cross-node transaction:`, result.error);
       }
       
       res.json(result);
     } catch (error) {
-      console.error(`❌ Node ${nodeId}: Error creating cross-node transaction:`, error);
+      logError(`❌ Node ${nodeId}: Error creating cross-node transaction:`, error);
       res.status(500).json({ success: false, error: error.message });
     }
   });

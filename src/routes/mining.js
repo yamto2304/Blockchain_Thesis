@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 
 module.exports = (miningNode) => {
-  console.log(`🔧 Mining routes initialized for node ${miningNode.nodeId}`);
+  logInfo(`🔧 Mining routes initialized for node ${miningNode.nodeId}`);
 
   // Lấy trạng thái mining node
   router.get('/status', (req, res) => {
@@ -13,7 +13,7 @@ module.exports = (miningNode) => {
         data: status
       });
     } catch (error) {
-      console.error(`❌ Error getting mining status:`, error);
+      logError(`❌ Error getting mining status:`, error);
       res.status(500).json({ success: false, error: error.message });
     }
   });
@@ -46,7 +46,7 @@ module.exports = (miningNode) => {
         }
       });
     } catch (error) {
-      console.error(`❌ Error starting mining:`, error);
+      logError(`❌ Error starting mining:`, error);
       res.status(500).json({ success: false, error: error.message });
     }
   });
@@ -64,7 +64,7 @@ module.exports = (miningNode) => {
         }
       });
     } catch (error) {
-      console.error(`❌ Error stopping mining:`, error);
+      logError(`❌ Error stopping mining:`, error);
       res.status(500).json({ success: false, error: error.message });
     }
   });
@@ -91,7 +91,7 @@ module.exports = (miningNode) => {
         }
       });
     } catch (error) {
-      console.error(`❌ Error setting miner address:`, error);
+      logError(`❌ Error setting miner address:`, error);
       res.status(500).json({ success: false, error: error.message });
     }
   });
@@ -118,7 +118,7 @@ module.exports = (miningNode) => {
         }
       });
     } catch (error) {
-      console.error(`❌ Error setting difficulty:`, error);
+      logError(`❌ Error setting difficulty:`, error);
       res.status(500).json({ success: false, error: error.message });
     }
   });
@@ -145,7 +145,7 @@ module.exports = (miningNode) => {
         }
       });
     } catch (error) {
-      console.error(`❌ Error setting reward:`, error);
+      logError(`❌ Error setting reward:`, error);
       res.status(500).json({ success: false, error: error.message });
     }
   });
@@ -163,7 +163,7 @@ module.exports = (miningNode) => {
         }
       });
     } catch (error) {
-      console.error(`❌ Error getting blockchain:`, error);
+      logError(`❌ Error getting blockchain:`, error);
       res.status(500).json({ success: false, error: error.message });
     }
   });
@@ -181,7 +181,7 @@ module.exports = (miningNode) => {
         }
       });
     } catch (error) {
-      console.error(`❌ Error getting mempool:`, error);
+      logError(`❌ Error getting mempool:`, error);
       res.status(500).json({ success: false, error: error.message });
     }
   });
@@ -212,7 +212,7 @@ module.exports = (miningNode) => {
         }
       });
     } catch (error) {
-      console.error(`❌ Error adding transaction:`, error);
+      logError(`❌ Error adding transaction:`, error);
       res.status(500).json({ success: false, error: error.message });
     }
   });
@@ -238,7 +238,7 @@ module.exports = (miningNode) => {
         }
       });
     } catch (error) {
-      console.error(`❌ Error getting block:`, error);
+      logError(`❌ Error getting block:`, error);
       res.status(500).json({ success: false, error: error.message });
     }
   });
@@ -265,7 +265,7 @@ module.exports = (miningNode) => {
         }
       });
     } catch (error) {
-      console.error(`❌ Error getting latest block:`, error);
+      logError(`❌ Error getting latest block:`, error);
       res.status(500).json({ success: false, error: error.message });
     }
   });
@@ -296,7 +296,7 @@ module.exports = (miningNode) => {
         }
       });
     } catch (error) {
-      console.error(`❌ Error getting mining stats:`, error);
+      logError(`❌ Error getting mining stats:`, error);
       res.status(500).json({ success: false, error: error.message });
     }
   });

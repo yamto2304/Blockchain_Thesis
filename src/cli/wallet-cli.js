@@ -9,6 +9,7 @@
 
 const readline = require('readline');
 const axios = require('axios');
+const { logInfo, logError } = require('../utils/logger');
 
 class WalletCLI {
   constructor(nodeUrl = 'http://localhost:3000') {
@@ -26,13 +27,13 @@ class WalletCLI {
    * Khởi động CLI
    */
   async start() {
-    console.log('🏦 === VANET BLOCKCHAIN WALLET CLI ===');
-    console.log(`🔗 Connecting to blockchain node: ${this.baseUrl}`);
+    logInfo('🏦 === VANET BLOCKCHAIN WALLET CLI ===');
+    logInfo(`🔗 Connecting to blockchain node: ${this.baseUrl}`);
     
     try {
       // Test connection
       await this.testConnection();
-      console.log('✅ Connected to blockchain node successfully!');
+      logInfo('✅ Connected to blockchain node successfully!');
       
       // Load existing wallets
       await this.loadWallets();
@@ -41,8 +42,8 @@ class WalletCLI {
       this.showMainMenu();
       
     } catch (error) {
-      console.error('❌ Failed to connect to blockchain node:', error.message);
-      console.log(`💡 Make sure blockchain node is running on ${this.baseUrl}`);
+      logError('❌ Failed to connect to blockchain node:', error.message);
+      logInfo(`💡 Make sure blockchain node is running on ${this.baseUrl}`);
       process.exit(1);
     }
   }
@@ -69,10 +70,10 @@ class WalletCLI {
       const response = await axios.get(`${this.baseUrl}/wallet/list`);
       if (response.data.success) {
         this.wallets = response.data.wallets;
-        console.log(`📚 Loaded ${this.wallets.length} existing wallets`);
+        logInfo(`📚 Loaded ${this.wallets.length} existing wallets`);
       }
     } catch (error) {
-      console.log('⚠️  No existing wallets found');
+      logInfo('⚠️  No existing wallets found');
     }
   }
 
@@ -80,17 +81,17 @@ class WalletCLI {
    * Hiển thị menu chính
    */
   showMainMenu() {
-    console.log('\n📋 === MAIN MENU ===');
-    console.log(`🔗 Connected to: ${this.baseUrl}`);
-    console.log('1. 🆕 Create new wallet');
-    console.log('2. 📚 List all wallets');
-    console.log('3. 🔍 Select wallet');
-    console.log('4. 💰 Check balance');
-    console.log('5. 📤 Send transaction');
-    console.log('6. 📊 View mempool');
-    console.log('7. 🔗 View network nodes');
-    console.log('8. 🔄 Switch node');
-    console.log('9. 🚪 Exit');
+    logInfo('\n📋 === MAIN MENU ===');
+    logInfo(`🔗 Connected to: ${this.baseUrl}`);
+    logInfo('1. 🆕 Create new wallet');
+    logInfo('2. 📚 List all wallets');
+    logInfo('3. 🔍 Select wallet');
+    logInfo('4. 💰 Check balance');
+    logInfo('5. 📤 Send transaction');
+    logInfo('6. 📊 View mempool');
+    logInfo('7. 🔗 View network nodes');
+    logInfo('8. 🔄 Switch node');
+    logInfo('9. 🚪 Exit');
     
     this.rl.question('\n👉 Select option (1-9): ', (answer) => {
       this.handleMainMenuChoice(answer.trim());
@@ -130,7 +131,7 @@ class WalletCLI {
         this.exit();
         break;
       default:
-        console.log('❌ Invalid option. Please select 1-9.');
+        logInfo('❌ Invalid option. Please select 1-9.');
         this.showMainMenu();
     }
   }
@@ -139,7 +140,7 @@ class WalletCLI {
    * Tạo wallet mới
    */
   async createWallet() {
-    console.log('\n🆕 === CREATE NEW WALLET ===');
+    logInfo('\n🆕 === CREATE NEW WALLET ===');
     
     this.rl.question('Enter wallet name (or press Enter for auto-generate): ', async (walletName) => {
       try {
@@ -149,23 +150,23 @@ class WalletCLI {
 
         if (response.data.success) {
           const wallet = response.data.wallet;
-          console.log('✅ Wallet created successfully!');
-          console.log(`   Name: ${wallet.name}`);
-          console.log(`   Address: ${wallet.address}`);
-          console.log(`   Balance: ${wallet.balance} coins`);
-          console.log(`   Public Key: ${wallet.publicKey.substring(0, 50)}...`);
-          console.log(`   Private Key: ${wallet.privateKey.substring(0, 50)}...`);
+          logInfo('✅ Wallet created successfully!');
+          logInfo(`   Name: ${wallet.name}`);
+          logInfo(`   Address: ${wallet.address}`);
+          logInfo(`   Balance: ${wallet.balance} coins`);
+          logInfo(`   Public Key: ${wallet.publicKey.substring(0, 50)}...`);
+          logInfo(`   Private Key: ${wallet.privateKey.substring(0, 50)}...`);
           
           // Auto-select new wallet
           this.currentWallet = wallet;
           this.wallets.push(wallet);
           
-          console.log('🎯 New wallet auto-selected!');
+          logInfo('🎯 New wallet auto-selected!');
         } else {
-          console.log('❌ Failed to create wallet:', response.data.error);
+          logInfo('❌ Failed to create wallet:', response.data.error);
         }
       } catch (error) {
-        console.error('❌ Error creating wallet:', error.message);
+        logError('❌ Error creating wallet:', error.message);
       }
       
       this.showMainMenu();
@@ -176,16 +177,16 @@ class WalletCLI {
    * Liệt kê tất cả wallets
    */
   async listWallets() {
-    console.log('\n📚 === ALL WALLETS ===');
+    logInfo('\n📚 === ALL WALLETS ===');
     
     if (this.wallets.length === 0) {
-      console.log('📭 No wallets found. Create one first!');
+      logInfo('📭 No wallets found. Create one first!');
     } else {
       this.wallets.forEach((wallet, index) => {
         const isSelected = this.currentWallet && this.currentWallet.address === wallet.address;
         const balance = wallet.balance || 0;
         const walletName = wallet.name || 'Unknown';
-        console.log(`${index + 1}. 🏦 ${walletName} - ${wallet.address.substring(0, 20)}... - 💰 ${balance} coins ${isSelected ? '✅ (SELECTED)' : ''}`);
+        logInfo(`${index + 1}. 🏦 ${walletName} - ${wallet.address.substring(0, 20)}... - 💰 ${balance} coins ${isSelected ? '✅ (SELECTED)' : ''}`);
       });
     }
     
@@ -196,17 +197,17 @@ class WalletCLI {
    * Chọn wallet để sử dụng
    */
   async selectWallet() {
-    console.log('\n🔍 === SELECT WALLET ===');
+    logInfo('\n🔍 === SELECT WALLET ===');
     
     if (this.wallets.length === 0) {
-      console.log('📭 No wallets available. Create one first!');
+      logInfo('📭 No wallets available. Create one first!');
       this.showMainMenu();
       return;
     }
 
     this.wallets.forEach((wallet, index) => {
       const walletName = wallet.name || 'Unknown';
-      console.log(`${index + 1}. 🏦 ${walletName} - ${wallet.address.substring(0, 20)}...`);
+      logInfo(`${index + 1}. 🏦 ${walletName} - ${wallet.address.substring(0, 20)}...`);
     });
 
     this.rl.question('\n👉 Select wallet number: ', (answer) => {
@@ -215,9 +216,9 @@ class WalletCLI {
       if (index >= 0 && index < this.wallets.length) {
         this.currentWallet = this.wallets[index];
         const walletName = this.currentWallet.name || 'Unknown';
-        console.log(`✅ Selected wallet: 🏦 ${walletName} - ${this.currentWallet.address.substring(0, 20)}...`);
+        logInfo(`✅ Selected wallet: 🏦 ${walletName} - ${this.currentWallet.address.substring(0, 20)}...`);
       } else {
-        console.log('❌ Invalid wallet number');
+        logInfo('❌ Invalid wallet number');
       }
       
       this.showMainMenu();
@@ -228,10 +229,10 @@ class WalletCLI {
    * Kiểm tra balance
    */
   async checkBalance() {
-    console.log('\n💰 === CHECK BALANCE ===');
+    logInfo('\n💰 === CHECK BALANCE ===');
     
     if (!this.currentWallet) {
-      console.log('❌ No wallet selected. Please select a wallet first.');
+      logInfo('❌ No wallet selected. Please select a wallet first.');
       this.showMainMenu();
       return;
     }
@@ -240,14 +241,14 @@ class WalletCLI {
       const response = await axios.get(`${this.baseUrl}/wallet/${this.currentWallet.address}/balance`);
       
       if (response.data.success) {
-        console.log(`📊 Wallet: ${this.currentWallet.address.substring(0, 20)}...`);
-        console.log(`💰 Balance: ${response.data.balance}`);
+        logInfo(`📊 Wallet: ${this.currentWallet.address.substring(0, 20)}...`);
+        logInfo(`💰 Balance: ${response.data.balance}`);
       } else {
-        console.log('❌ Failed to get balance:', response.data.error);
+        logInfo('❌ Failed to get balance:', response.data.error);
       }
     } catch (error) {
-      console.log('⚠️  Balance service not available (will be implemented with blockchain state)');
-      console.log('💡 For now, balance is managed by blockchain state, not wallet service');
+      logInfo('⚠️  Balance service not available (will be implemented with blockchain state)');
+      logInfo('💡 For now, balance is managed by blockchain state, not wallet service');
     }
     
     this.showMainMenu();
@@ -257,10 +258,10 @@ class WalletCLI {
    * Gửi giao dịch
    */
   async sendTransaction() {
-    console.log('\n📤 === SEND TRANSACTION ===');
+    logInfo('\n📤 === SEND TRANSACTION ===');
     
     if (!this.currentWallet) {
-      console.log('❌ No wallet selected. Please select a wallet first.');
+      logInfo('❌ No wallet selected. Please select a wallet first.');
       this.showMainMenu();
       return;
     }
@@ -275,23 +276,23 @@ class WalletCLI {
           });
 
           if (response.data.success) {
-            console.log('✅ Transaction created and signed successfully!');
-            console.log(`   Hash: ${response.data.transaction.hash.substring(0, 20)}...`);
-            console.log(`   From: ${response.data.transaction.from.substring(0, 20)}...`);
-            console.log(`   To: ${response.data.transaction.to.substring(0, 20)}...`);
-            console.log(`   Amount: ${response.data.transaction.amount}`);
+            logInfo('✅ Transaction created and signed successfully!');
+            logInfo(`   Hash: ${response.data.transaction.hash.substring(0, 20)}...`);
+            logInfo(`   From: ${response.data.transaction.from.substring(0, 20)}...`);
+            logInfo(`   To: ${response.data.transaction.to.substring(0, 20)}...`);
+            logInfo(`   Amount: ${response.data.transaction.amount}`);
             
             if (response.data.mempool) {
-              console.log(`   Mempool: ${response.data.mempool.status}`);
+              logInfo(`   Mempool: ${response.data.mempool.status}`);
               if (response.data.mempool.status === 'added') {
-                console.log('   📦 Transaction added to mempool - waiting for mining');
+                logInfo('   📦 Transaction added to mempool - waiting for mining');
               }
             }
           } else {
-            console.log('❌ Failed to create transaction:', response.data.error);
+            logInfo('❌ Failed to create transaction:', response.data.error);
           }
         } catch (error) {
-          console.error('❌ Error creating transaction:', error.message);
+          logError('❌ Error creating transaction:', error.message);
         }
         
         this.showMainMenu();
@@ -303,7 +304,7 @@ class WalletCLI {
    * Xem mempool
    */
   async viewMempool() {
-    console.log('\n📊 === MEMPOOL STATUS ===');
+    logInfo('\n📊 === MEMPOOL STATUS ===');
     
     try {
       const response = await axios.get(`${this.baseUrl}/mempool`);
@@ -315,30 +316,30 @@ class WalletCLI {
         const maxSize = mempool.maxSize || 10000;
         const utilization = maxSize > 0 ? Math.round((totalTransactions / maxSize) * 100) : 0;
         
-        console.log(`📦 Total Transactions: ${totalTransactions}`);
-        console.log(`⏳ Pending: ${pendingTransactions}`);
-        console.log(`📏 Max Size: ${maxSize}`);
-        console.log(`📊 Utilization: ${utilization}%`);
+        logInfo(`📦 Total Transactions: ${totalTransactions}`);
+        logInfo(`⏳ Pending: ${pendingTransactions}`);
+        logInfo(`📏 Max Size: ${maxSize}`);
+        logInfo(`📊 Utilization: ${utilization}%`);
         
         if (totalTransactions > 0) {
-          console.log('\n💡 Transactions are waiting to be mined!');
-          console.log('⛏️  Use mining node to mine blocks: npm run mining:cli');
+          logInfo('\n💡 Transactions are waiting to be mined!');
+          logInfo('⛏️  Use mining node to mine blocks: npm run mining:cli');
           
           // Hiển thị danh sách transactions
           if (mempool.transactions && Object.keys(mempool.transactions).length > 0) {
-            console.log('\n📋 === TRANSACTIONS IN MEMPOOL ===');
+            logInfo('\n📋 === TRANSACTIONS IN MEMPOOL ===');
             Object.entries(mempool.transactions).forEach(([hash, tx], index) => {
-              console.log(`${index + 1}. ${hash.substring(0, 20)}... - ${tx.from?.substring(0, 10)}... -> ${tx.to?.substring(0, 10)}... (${tx.amount})`);
+              logInfo(`${index + 1}. ${hash.substring(0, 20)}... - ${tx.from?.substring(0, 10)}... -> ${tx.to?.substring(0, 10)}... (${tx.amount})`);
             });
           }
         } else {
-          console.log('\n📭 No transactions in mempool');
+          logInfo('\n📭 No transactions in mempool');
         }
       } else {
-        console.log('❌ Failed to get mempool info');
+        logInfo('❌ Failed to get mempool info');
       }
     } catch (error) {
-      console.error('❌ Error getting mempool info:', error.message);
+      logError('❌ Error getting mempool info:', error.message);
     }
     
     this.showMainMenu();
@@ -349,22 +350,22 @@ class WalletCLI {
    * Xem network nodes
    */
   async viewNetworkNodes() {
-    console.log('\n🔗 === NETWORK NODES ===');
+    logInfo('\n🔗 === NETWORK NODES ===');
     
     try {
       const response = await axios.get(`${this.baseUrl}/nodes`);
       
       if (response.data && response.data.length > 0) {
-        console.log(`🌐 Total Nodes: ${response.data.length}`);
+        logInfo(`🌐 Total Nodes: ${response.data.length}`);
         response.data.forEach((node, index) => {
-          console.log(`${index + 1}. ${node.url} (${node.type})`);
+          logInfo(`${index + 1}. ${node.url} (${node.type})`);
         });
       } else {
-        console.log('📭 No network nodes found');
-        console.log('💡 Use /nodes/register to add nodes');
+        logInfo('📭 No network nodes found');
+        logInfo('💡 Use /nodes/register to add nodes');
       }
     } catch (error) {
-      console.error('❌ Error getting network nodes:', error.message);
+      logError('❌ Error getting network nodes:', error.message);
     }
     
     this.showMainMenu();
@@ -374,8 +375,8 @@ class WalletCLI {
    * Chuyển đổi node
    */
   async switchNode() {
-    console.log('\n🔄 === SWITCH NODE ===');
-    console.log(`Current node: ${this.baseUrl}`);
+    logInfo('\n🔄 === SWITCH NODE ===');
+    logInfo(`Current node: ${this.baseUrl}`);
     
     this.rl.question('Enter new node URL or port (e.g., 3001, http://localhost:3002): ', async (input) => {
       try {
@@ -392,7 +393,7 @@ class WalletCLI {
           }
         }
         
-        console.log(`🔄 Switching to: ${newUrl}`);
+        logInfo(`🔄 Switching to: ${newUrl}`);
         
         // Test connection to new node
         const oldUrl = this.baseUrl;
@@ -400,7 +401,7 @@ class WalletCLI {
         
         try {
           await this.testConnection();
-          console.log('✅ Successfully connected to new node!');
+          logInfo('✅ Successfully connected to new node!');
           
           // Reload wallets from new node
           await this.loadWallets();
@@ -408,19 +409,19 @@ class WalletCLI {
           // Clear current wallet selection
           this.currentWallet = null;
           
-          console.log('🔄 Node switched successfully!');
+          logInfo('🔄 Node switched successfully!');
           this.showMainMenu();
           
         } catch (error) {
           // Revert to old URL if connection failed
           this.baseUrl = oldUrl;
-          console.error('❌ Failed to connect to new node:', error.message);
-          console.log(`🔄 Reverted to: ${this.baseUrl}`);
+          logError('❌ Failed to connect to new node:', error.message);
+          logInfo(`🔄 Reverted to: ${this.baseUrl}`);
           this.showMainMenu();
         }
         
       } catch (error) {
-        console.error('❌ Error switching node:', error.message);
+        logError('❌ Error switching node:', error.message);
         this.showMainMenu();
       }
     });
@@ -430,7 +431,7 @@ class WalletCLI {
    * Thoát CLI
    */
   exit() {
-    console.log('\n👋 Goodbye! Thanks for using VANET Blockchain Wallet CLI');
+    logInfo('\n👋 Goodbye! Thanks for using VANET Blockchain Wallet CLI');
     this.rl.close();
     process.exit(0);
   }

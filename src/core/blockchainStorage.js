@@ -1,6 +1,7 @@
 const fs = require('fs').promises
 const path = require('path')
 const { MINING, NODE } = require('../config/global')
+const { logInfo, logError } = require('../utils/logger');
 
 /**
  * Blockchain Storage: Quản lý dữ liệu blockchain dựa trên file
@@ -26,9 +27,9 @@ class BlockchainStorage {
   async ensureDataDirectory() {
     try {
       await fs.mkdir(this.dataPath, { recursive: true })
-      console.log(`📁 Data directory created: ${this.dataPath}`)
+      logInfo(`📁 Data directory created: ${this.dataPath}`)
     } catch (error) {
-      console.error('❌ Error creating data directory:', error)
+      logError('❌ Error creating data directory:', error)
     }
   }
 
@@ -41,7 +42,7 @@ class BlockchainStorage {
       await fs.writeFile(this.blocksFile, data, 'utf8')
       return true
     } catch (error) {
-      console.error('❌ Error saving blocks:', error)
+      logError('❌ Error saving blocks:', error)
       return false
     }
   }
@@ -68,7 +69,7 @@ class BlockchainStorage {
       await fs.writeFile(this.mempoolFile, data, 'utf8')
       return true
     } catch (error) {
-      console.error('❌ Error saving mempool:', error)
+      logError('❌ Error saving mempool:', error)
       return false
     }
   }
@@ -96,7 +97,7 @@ class BlockchainStorage {
       await fs.writeFile(this.stateFile, data, 'utf8')
       return true
     } catch (error) {
-      console.error('❌ Error saving state:', error)
+      logError('❌ Error saving state:', error)
       return false
     }
   }
@@ -132,7 +133,7 @@ class BlockchainStorage {
       await fs.writeFile(this.walletsFile, data, 'utf8')
       return true
     } catch (error) {
-      console.error('❌ Error saving wallets:', error)
+      logError('❌ Error saving wallets:', error)
       return false
     }
   }
@@ -158,7 +159,7 @@ class BlockchainStorage {
       await fs.writeFile(this.nodesFile, data, 'utf8')
       return true
     } catch (error) {
-      console.error('❌ Error saving nodes:', error)
+      logError('❌ Error saving nodes:', error)
       return false
     }
   }
@@ -189,10 +190,10 @@ class BlockchainStorage {
     
     try {
       await Promise.all(promises)
-      console.log('✅ All blockchain data saved to files')
+      logInfo('✅ All blockchain data saved to files')
       return true
     } catch (error) {
-      console.error('❌ Error saving all data:', error)
+      logError('❌ Error saving all data:', error)
       return false
     }
   }
@@ -222,10 +223,10 @@ class BlockchainStorage {
         }
       }
       
-      console.log(`✅ Backup created: ${backupDir}`)
+      logInfo(`✅ Backup created: ${backupDir}`)
       return backupDir
     } catch (error) {
-      console.error('❌ Error creating backup:', error)
+      logError('❌ Error creating backup:', error)
       throw error
     }
   }
@@ -245,10 +246,10 @@ class BlockchainStorage {
         }
       }
       
-      console.log('🗑️  All blockchain data cleared')
+      logInfo('🗑️  All blockchain data cleared')
       return true
     } catch (error) {
-      console.error('❌ Error clearing data:', error)
+      logError('❌ Error clearing data:', error)
       return false
     }
   }
@@ -278,7 +279,7 @@ class BlockchainStorage {
       const wallets = await this.loadWallets();
       return wallets.find(wallet => wallet.address === address) || null;
     } catch (error) {
-      console.error('❌ Error getting wallet by address:', error);
+      logError('❌ Error getting wallet by address:', error);
       return null;
     }
   }
@@ -292,7 +293,7 @@ class BlockchainStorage {
       const wallet = wallets.find(w => w.address === address);
       return wallet ? wallet.balance : 0;
     } catch (error) {
-      console.error('❌ Error getting balance:', error);
+      logError('❌ Error getting balance:', error);
       return 0;
     }
   }
@@ -312,7 +313,7 @@ class BlockchainStorage {
       }
       return false;
     } catch (error) {
-      console.error('❌ Error updating balance:', error);
+      logError('❌ Error updating balance:', error);
       return false;
     }
   }
@@ -328,7 +329,7 @@ class BlockchainStorage {
       await this.saveMempool(mempool);
       return true;
     } catch (error) {
-      console.error('❌ Error saving to mempool:', error);
+      logError('❌ Error saving to mempool:', error);
       return false;
     }
   }

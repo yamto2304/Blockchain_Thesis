@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const GossipService = require('../network/broadcast/protocols/gossip/gossipService');
+const { logInfo, logError } = require('../utils/logger');
 
 // Khởi tạo GossipService (sẽ được inject từ app chính)
 let gossipService = null;
@@ -27,7 +28,7 @@ router.post('/receive', async (req, res) => {
     const nodeId = req.headers['x-node-id'];
     const messageType = req.headers['x-message-type'];
 
-    console.log(`Nhận message từ ${nodeId}:`, messageType);
+    logInfo(`Nhận message từ ${nodeId}:`, messageType);
 
     // Xử lý message
     await gossipService.receive(message);
@@ -39,7 +40,7 @@ router.post('/receive', async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Lỗi xử lý gossip message:', error);
+    logError('Lỗi xử lý gossip message:', error);
     res.status(500).json({ 
       error: 'Lỗi xử lý message',
       details: error.message 
@@ -73,7 +74,7 @@ router.get('/peers', (req, res) => {
     });
 
   } catch (error) {
-    console.error('Lỗi lấy danh sách peers:', error);
+    logError('Lỗi lấy danh sách peers:', error);
     res.status(500).json({ error: 'Lỗi lấy danh sách peers' });
   }
 });
@@ -104,7 +105,7 @@ router.post('/peers', (req, res) => {
     });
 
   } catch (error) {
-    console.error('Lỗi thêm peer:', error);
+    logError('Lỗi thêm peer:', error);
     res.status(500).json({ error: 'Lỗi thêm peer' });
   }
 });
@@ -136,7 +137,7 @@ router.delete('/peers/:url', (req, res) => {
     });
 
   } catch (error) {
-    console.error('Lỗi xoá peer:', error);
+    logError('Lỗi xoá peer:', error);
     res.status(500).json({ error: 'Lỗi xoá peer' });
   }
 });
@@ -167,7 +168,7 @@ router.post('/broadcast', async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Lỗi broadcast message:', error);
+    logError('Lỗi broadcast message:', error);
     res.status(500).json({ error: 'Lỗi broadcast message' });
   }
 });
@@ -192,7 +193,7 @@ router.post('/blocks', async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Lỗi broadcast block:', error);
+    logError('Lỗi broadcast block:', error);
     res.status(500).json({ error: 'Lỗi broadcast block' });
   }
 });
@@ -217,7 +218,7 @@ router.post('/transactions', async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Lỗi broadcast transaction:', error);
+    logError('Lỗi broadcast transaction:', error);
     res.status(500).json({ error: 'Lỗi broadcast transaction' });
   }
 });
@@ -243,7 +244,7 @@ router.get('/status', (req, res) => {
     res.json(status);
 
   } catch (error) {
-    console.error('Lỗi lấy trạng thái:', error);
+    logError('Lỗi lấy trạng thái:', error);
     res.status(500).json({ error: 'Lỗi lấy trạng thái' });
   }
 });
@@ -266,7 +267,7 @@ router.post('/start', async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Lỗi khởi động gossip service:', error);
+    logError('Lỗi khởi động gossip service:', error);
     res.status(500).json({ error: 'Lỗi khởi động gossip service' });
   }
 });
@@ -289,7 +290,7 @@ router.post('/stop', async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Lỗi dừng gossip service:', error);
+    logError('Lỗi dừng gossip service:', error);
     res.status(500).json({ error: 'Lỗi dừng gossip service' });
   }
 });

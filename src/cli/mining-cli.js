@@ -10,6 +10,7 @@
 const readline = require('readline');
 const axios = require('axios');
 const { MINING_PORT, NODE, VALIDATION } = require('../config/global');
+const { logInfo, logError } = require('../utils/logger');
 
 class MiningCLI {
   constructor(nodeId = NODE.DEFAULT_MINING_NODE_ID, port = MINING_PORT) {
@@ -28,21 +29,21 @@ class MiningCLI {
    * Khởi động CLI
    */
   async start() {
-    console.log('⛏️  === VANET MINING NODE CLI ===');
-    console.log(`🔗 Connecting to mining node ${this.nodeId} on port ${this.port}...`);
+    logInfo('⛏️  === VANET MINING NODE CLI ===');
+    logInfo(`🔗 Connecting to mining node ${this.nodeId} on port ${this.port}...`);
     
     try {
       // Test connection
       await this.testConnection();
-      console.log('✅ Connected to mining node successfully!');
+      logInfo('✅ Connected to mining node successfully!');
       this.isConnected = true;
       
       // Show main menu
       this.showMainMenu();
       
     } catch (error) {
-      console.error('❌ Failed to connect to mining node:', error.message);
-      console.log('💡 Make sure mining node is running on the specified port');
+      logError('❌ Failed to connect to mining node:', error.message);
+      logInfo('💡 Make sure mining node is running on the specified port');
       process.exit(1);
     }
   }
@@ -65,16 +66,16 @@ class MiningCLI {
    * Hiển thị menu chính
    */
   showMainMenu() {
-    console.log('\n📋 === MINING NODE MENU ===');
-    console.log('1. 📊 View mining status');
-    console.log('2. ⛏️  Start mining');
-    console.log('3. 🛑 Stop mining');
-    console.log('4. 💰 Set miner address');
-    console.log('5. ⚙️  Set mining difficulty');
-    console.log('6. 🎁 Set mining reward');
-    console.log('7. 📈 View mining stats');
-    console.log('8. 🔑 View mining wallet');
-    console.log('9. 🚪 Exit');
+    logInfo('\n📋 === MINING NODE MENU ===');
+    logInfo('1. 📊 View mining status');
+    logInfo('2. ⛏️  Start mining');
+    logInfo('3. 🛑 Stop mining');
+    logInfo('4. 💰 Set miner address');
+    logInfo('5. ⚙️  Set mining difficulty');
+    logInfo('6. 🎁 Set mining reward');
+    logInfo('7. 📈 View mining stats');
+    logInfo('8. 🔑 View mining wallet');
+    logInfo('9. 🚪 Exit');
     
     this.rl.question('\n👉 Select option (1-9): ', (answer) => {
       this.handleMainMenuChoice(answer.trim());
@@ -114,7 +115,7 @@ class MiningCLI {
         this.exit();
         break;
       default:
-        console.log('❌ Invalid option. Please select 1-9.');
+        logInfo('❌ Invalid option. Please select 1-9.');
         this.showMainMenu();
     }
   }
@@ -127,30 +128,30 @@ class MiningCLI {
       const response = await axios.get(`${this.baseUrl}/mining/status`);
       const status = response.data.data;
       
-      console.log('\n📊 === MINING STATUS ===');
-      console.log(`Node ID: ${status.nodeId}`);
-      console.log(`Port: ${status.port}`);
-      console.log(`Mining: ${status.isMining ? '🟢 Active' : '🔴 Inactive'}`);
-      console.log(`Difficulty: ${status.difficulty}`);
-      console.log(`Mining Reward: ${status.miningReward} coins`);
-      console.log(`Miner Address: ${status.minerAddress || 'Not set'}`);
-      console.log(`Blockchain Height: ${status.blockchainHeight}`);
-      console.log(`Mempool Size: ${status.mempoolSize}`);
-      console.log(`Last Block Hash: ${status.lastBlockHash ? status.lastBlockHash.substring(0, 20) + '...' : 'None'}`);
+      logInfo('\n📊 === MINING STATUS ===');
+      logInfo(`Node ID: ${status.nodeId}`);
+      logInfo(`Port: ${status.port}`);
+      logInfo(`Mining: ${status.isMining ? '🟢 Active' : '🔴 Inactive'}`);
+      logInfo(`Difficulty: ${status.difficulty}`);
+      logInfo(`Mining Reward: ${status.miningReward} coins`);
+      logInfo(`Miner Address: ${status.minerAddress || 'Not set'}`);
+      logInfo(`Blockchain Height: ${status.blockchainHeight}`);
+      logInfo(`Mempool Size: ${status.mempoolSize}`);
+      logInfo(`Last Block Hash: ${status.lastBlockHash ? status.lastBlockHash.substring(0, 20) + '...' : 'None'}`);
       
       // Hiển thị thông tin wallet nếu có
       if (status.minerAddress) {
         try {
           const walletResponse = await axios.get(`${this.baseUrl}/mining/balance`);
           const walletData = walletResponse.data.data;
-          console.log(`Miner Balance: ${walletData.balance} coins`);
+          logInfo(`Miner Balance: ${walletData.balance} coins`);
         } catch (error) {
-          console.log(`Miner Balance: Unable to retrieve`);
+          logInfo(`Miner Balance: Unable to retrieve`);
         }
       }
       
     } catch (error) {
-      console.error('❌ Error getting mining status:', error.response?.data?.error || error.message);
+      logError('❌ Error getting mining status:', error.response?.data?.error || error.message);
     }
     
     this.showMainMenu();
@@ -166,23 +167,23 @@ class MiningCLI {
           const requestData = address.trim() ? { minerAddress: address.trim() } : {};
           const response = await axios.post(`${this.baseUrl}/mining/start`, requestData);
           
-          console.log('✅', response.data.message);
-          console.log(`Mining: ${response.data.data.isMining ? '🟢 Active' : '🔴 Inactive'}`);
-          console.log(`Miner Address: ${response.data.data.minerAddress}`);
-          console.log(`Difficulty: ${response.data.data.difficulty}`);
+          logInfo('✅', response.data.message);
+          logInfo(`Mining: ${response.data.data.isMining ? '🟢 Active' : '🔴 Inactive'}`);
+          logInfo(`Miner Address: ${response.data.data.minerAddress}`);
+          logInfo(`Difficulty: ${response.data.data.difficulty}`);
           
           if (!address.trim()) {
-            console.log('💡 Using auto-created mining wallet');
+            logInfo('💡 Using auto-created mining wallet');
           }
           
         } catch (error) {
-          console.error('❌ Error starting mining:', error.response?.data?.error || error.message);
+          logError('❌ Error starting mining:', error.response?.data?.error || error.message);
         }
         
         this.showMainMenu();
       });
     } catch (error) {
-      console.error('❌ Error:', error.message);
+      logError('❌ Error:', error.message);
       this.showMainMenu();
     }
   }
@@ -194,11 +195,11 @@ class MiningCLI {
     try {
       const response = await axios.post(`${this.baseUrl}/mining/stop`);
       
-      console.log('✅', response.data.message);
-      console.log(`Mining: ${response.data.data.isMining ? '🟢 Active' : '🔴 Inactive'}`);
+      logInfo('✅', response.data.message);
+      logInfo(`Mining: ${response.data.data.isMining ? '🟢 Active' : '🔴 Inactive'}`);
       
     } catch (error) {
-      console.error('❌ Error stopping mining:', error.response?.data?.error || error.message);
+      logError('❌ Error stopping mining:', error.response?.data?.error || error.message);
     }
     
     this.showMainMenu();
@@ -211,7 +212,7 @@ class MiningCLI {
     try {
       this.rl.question('Enter miner address: ', async (address) => {
         if (!address.trim()) {
-          console.log('❌ Address cannot be empty');
+          logInfo('❌ Address cannot be empty');
           this.showMainMenu();
           return;
         }
@@ -221,17 +222,17 @@ class MiningCLI {
             address: address.trim()
           });
           
-          console.log('✅', response.data.message);
-          console.log(`Miner Address: ${response.data.data.minerAddress}`);
+          logInfo('✅', response.data.message);
+          logInfo(`Miner Address: ${response.data.data.minerAddress}`);
           
         } catch (error) {
-          console.error('❌ Error setting miner address:', error.response?.data?.error || error.message);
+          logError('❌ Error setting miner address:', error.response?.data?.error || error.message);
         }
         
         this.showMainMenu();
       });
     } catch (error) {
-      console.error('❌ Error:', error.message);
+      logError('❌ Error:', error.message);
       this.showMainMenu();
     }
   }
@@ -245,7 +246,7 @@ class MiningCLI {
         const diff = parseInt(difficulty);
         
         if (isNaN(diff) || diff < VALIDATION.MIN_DIFFICULTY || diff > VALIDATION.MAX_DIFFICULTY) {
-          console.log(`❌ Difficulty must be a number between ${VALIDATION.MIN_DIFFICULTY} and ${VALIDATION.MAX_DIFFICULTY}`);
+          logInfo(`❌ Difficulty must be a number between ${VALIDATION.MIN_DIFFICULTY} and ${VALIDATION.MAX_DIFFICULTY}`);
           this.showMainMenu();
           return;
         }
@@ -255,17 +256,17 @@ class MiningCLI {
             difficulty: diff
           });
           
-          console.log('✅', response.data.message);
-          console.log(`Difficulty: ${response.data.data.difficulty}`);
+          logInfo('✅', response.data.message);
+          logInfo(`Difficulty: ${response.data.data.difficulty}`);
           
         } catch (error) {
-          console.error('❌ Error setting difficulty:', error.response?.data?.error || error.message);
+          logError('❌ Error setting difficulty:', error.response?.data?.error || error.message);
         }
         
         this.showMainMenu();
       });
     } catch (error) {
-      console.error('❌ Error:', error.message);
+      logError('❌ Error:', error.message);
       this.showMainMenu();
     }
   }
@@ -279,7 +280,7 @@ class MiningCLI {
         const rewardAmount = parseFloat(reward);
         
         if (isNaN(rewardAmount) || rewardAmount < VALIDATION.MIN_REWARD || rewardAmount > VALIDATION.MAX_REWARD) {
-          console.log(`❌ Reward must be a number between ${VALIDATION.MIN_REWARD} and ${VALIDATION.MAX_REWARD}`);
+          logInfo(`❌ Reward must be a number between ${VALIDATION.MIN_REWARD} and ${VALIDATION.MAX_REWARD}`);
           this.showMainMenu();
           return;
         }
@@ -289,17 +290,17 @@ class MiningCLI {
             reward: rewardAmount
           });
           
-          console.log('✅', response.data.message);
-          console.log(`Mining Reward: ${response.data.data.miningReward} coins`);
+          logInfo('✅', response.data.message);
+          logInfo(`Mining Reward: ${response.data.data.miningReward} coins`);
           
         } catch (error) {
-          console.error('❌ Error setting reward:', error.response?.data?.error || error.message);
+          logError('❌ Error setting reward:', error.response?.data?.error || error.message);
         }
         
         this.showMainMenu();
       });
     } catch (error) {
-      console.error('❌ Error:', error.message);
+      logError('❌ Error:', error.message);
       this.showMainMenu();
     }
   }
@@ -314,20 +315,20 @@ class MiningCLI {
       const response = await axios.get(`${this.baseUrl}/mining/stats`);
       const stats = response.data.data;
       
-      console.log('\n📈 === MINING STATISTICS ===');
-      console.log(`Blockchain Height: ${stats.blockchainHeight}`);
-      console.log(`Total Transactions: ${stats.totalTransactions}`);
-      console.log(`Pending Transactions: ${stats.pendingTransactions}`);
-      console.log(`Total Mining Rewards: ${stats.totalMiningRewards} coins`);
-      console.log(`Mining Status: ${stats.isMining ? '🟢 Active' : '🔴 Inactive'}`);
-      console.log(`Difficulty: ${stats.difficulty}`);
-      console.log(`Mining Reward: ${stats.miningReward} coins`);
-      console.log(`Miner Address: ${stats.minerAddress || 'Not set'}`);
-      console.log(`Miner Balance: ${stats.minerBalance || 0} coins`);
-      console.log(`Has Wallet: ${stats.hasWallet ? '✅ Yes' : '❌ No'}`);
+      logInfo('\n📈 === MINING STATISTICS ===');
+      logInfo(`Blockchain Height: ${stats.blockchainHeight}`);
+      logInfo(`Total Transactions: ${stats.totalTransactions}`);
+      logInfo(`Pending Transactions: ${stats.pendingTransactions}`);
+      logInfo(`Total Mining Rewards: ${stats.totalMiningRewards} coins`);
+      logInfo(`Mining Status: ${stats.isMining ? '🟢 Active' : '🔴 Inactive'}`);
+      logInfo(`Difficulty: ${stats.difficulty}`);
+      logInfo(`Mining Reward: ${stats.miningReward} coins`);
+      logInfo(`Miner Address: ${stats.minerAddress || 'Not set'}`);
+      logInfo(`Miner Balance: ${stats.minerBalance || 0} coins`);
+      logInfo(`Has Wallet: ${stats.hasWallet ? '✅ Yes' : '❌ No'}`);
       
     } catch (error) {
-      console.error('❌ Error getting mining stats:', error.response?.data?.error || error.message);
+      logError('❌ Error getting mining stats:', error.response?.data?.error || error.message);
     }
     
     this.showMainMenu();
@@ -343,20 +344,20 @@ class MiningCLI {
       
       if (walletData.success) {
         const wallet = walletData.wallet;
-        console.log('\n🔑 === MINING WALLET INFO ===');
-        console.log(`Wallet Name: ${wallet.name}`);
-        console.log(`Address: ${wallet.address}`);
-        console.log(`Public Key: ${wallet.publicKey.substring(0, 20)}...`);
-        console.log(`Balance: ${wallet.balance} coins`);
-        console.log(`Created At: ${wallet.createdAt}`);
-        console.log(`Node ID: ${walletData.nodeId}`);
+        logInfo('\n🔑 === MINING WALLET INFO ===');
+        logInfo(`Wallet Name: ${wallet.name}`);
+        logInfo(`Address: ${wallet.address}`);
+        logInfo(`Public Key: ${wallet.publicKey.substring(0, 20)}...`);
+        logInfo(`Balance: ${wallet.balance} coins`);
+        logInfo(`Created At: ${wallet.createdAt}`);
+        logInfo(`Node ID: ${walletData.nodeId}`);
       } else {
-        console.log('\n❌ No mining wallet found');
-        console.log('💡 The mining node will automatically create a wallet when needed');
+        logInfo('\n❌ No mining wallet found');
+        logInfo('💡 The mining node will automatically create a wallet when needed');
       }
       
     } catch (error) {
-      console.error('❌ Error getting mining wallet:', error.response?.data?.error || error.message);
+      logError('❌ Error getting mining wallet:', error.response?.data?.error || error.message);
     }
     
     this.showMainMenu();
@@ -368,7 +369,7 @@ class MiningCLI {
    * Thoát CLI
    */
   exit() {
-    console.log('\n👋 Goodbye! Mining node CLI closed.');
+    logInfo('\n👋 Goodbye! Mining node CLI closed.');
     this.rl.close();
     process.exit(0);
   }
@@ -381,7 +382,7 @@ if (require.main === module) {
   const port = parseInt(args[1]) || MINING_PORT;
   
   const cli = new MiningCLI(nodeId, port);
-  cli.start().catch(console.error);
+  cli.start().catch(logError);
 }
 
 module.exports = MiningCLI;

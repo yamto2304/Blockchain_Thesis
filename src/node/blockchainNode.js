@@ -8,6 +8,7 @@ const SortedMempool = require('../core/sortedMempool');
 const BlockchainStorage = require('../core/blockchainStorage');
 const WalletService = require('../service/walletService');
 const { PORT, GENESIS_PREVIOUS_HASH, MINING_PORT } = require('../config/global');
+const { logInfo, logError } = require('../utils/logger');
 
 /**
  * BlockchainNode: Full node với đầy đủ chức năng blockchain
@@ -48,7 +49,7 @@ class BlockchainNode {
         this.setupGossipListeners();
         this.setupApiRoutes();
         
-        console.log(`🔧 BlockchainNode ${nodeId} initialized on port ${port}`);
+        logInfo(`🔧 BlockchainNode ${nodeId} initialized on port ${port}`);
     }
 
     /**
@@ -57,7 +58,7 @@ class BlockchainNode {
     setupStorage() {
         this.blockchain.setStorage(this.storage, this.nodeId);
         this.mempool.setStorage(this.storage, this.nodeId);
-        console.log(`🗄️  Storage initialized for ${this.nodeId}`);
+        logInfo(`🗄️  Storage initialized for ${this.nodeId}`);
     }
 
     /**
@@ -65,12 +66,12 @@ class BlockchainNode {
      */
     async initializeBlockchain() {
         try {
-            console.log(`🔄 Initializing blockchain for ${this.nodeId}...`);
+            logInfo(`🔄 Initializing blockchain for ${this.nodeId}...`);
             await this.blockchain.restoreFromStorage();
             await this.mempool.restoreFromStorage();
             
             if (this.blockchain.blocks.length === 0) {
-                console.log(`🆕 Creating new blockchain for ${this.nodeId}...`);
+                logInfo(`🆕 Creating new blockchain for ${this.nodeId}...`);
                 // Tạo genesis block với timestamp cố định để đảm bảo tất cả nodes có cùng hash
                 const genesisBlock = new Block(GENESIS_PREVIOUS_HASH, 0);
                 genesisBlock.timestamp = 1640995200000; // 2022-01-01 00:00:00 UTC
@@ -84,19 +85,19 @@ class BlockchainNode {
                 }));
                 this.blockchain.addBlock(genesisBlock);
                 await this.blockchain.saveToStorage();
-                console.log(`✅ ${this.nodeId}: New blockchain created and saved`);
+                logInfo(`✅ ${this.nodeId}: New blockchain created and saved`);
             } else {
-                console.log(`✅ ${this.nodeId}: Blockchain restored from storage`);
+                logInfo(`✅ ${this.nodeId}: Blockchain restored from storage`);
             }
             
             const info = this.blockchain.getInfo();
-            console.log(`📊 Blockchain Info for ${this.nodeId}:`);
-            console.log(`   • Total Blocks: ${info.totalBlocks}`);
-            console.log(`   • Last Block Index: ${info.lastBlockIndex}`);
-            console.log(`   • Last Block Hash: ${info.lastBlockHash ? info.lastBlockHash.substring(0, 20) + '...' : 'None'}`);
+            logInfo(`📊 Blockchain Info for ${this.nodeId}:`);
+            logInfo(`   • Total Blocks: ${info.totalBlocks}`);
+            logInfo(`   • Last Block Index: ${info.lastBlockIndex}`);
+            logInfo(`   • Last Block Hash: ${info.lastBlockHash ? info.lastBlockHash.substring(0, 20) + '...' : 'None'}`);
             
         } catch (error) {
-            console.error(`❌ Error initializing blockchain for ${this.nodeId}:`, error);
+            logError(`❌ Error initializing blockchain for ${this.nodeId}:`, error);
             // Fallback: tạo blockchain mới
             const fallbackGenesisBlock = new Block(GENESIS_PREVIOUS_HASH, 0);
             this.blockchain.addBlock(fallbackGenesisBlock);
@@ -141,30 +142,30 @@ class BlockchainNode {
      */
     async handleBlockchainSyncRequest(data) {
         try {
-            console.log(`🔄 Node ${this.nodeId}: Received blockchain sync request from ${data.peer.url}`);
+            logInfo(`🔄 Node ${this.nodeId}: Received blockchain sync request from ${data.peer.url}`);
             const localInfo = this.blockchain.getInfo();
             
             if (data.blockchainInfo.totalBlocks > localInfo.totalBlocks) {
-                console.log(`🔄 Node ${this.nodeId}: Peer has more blocks, requesting full blockchain sync...`);
+                logInfo(`🔄 Node ${this.nodeId}: Peer has more blocks, requesting full blockchain sync...`);
                 
                 const response = await fetch(`${data.peer.url}/blockchain`);
                 const peerBlockchain = await response.json();
                 
                 if (peerBlockchain.success && peerBlockchain.blockchain && peerBlockchain.blockchain.blocks) {
                     const peerBlocks = peerBlockchain.blockchain.blocks;
-                    console.log(`📥 Node ${this.nodeId}: Received ${peerBlocks.length} blocks from peer`);
+                    logInfo(`📥 Node ${this.nodeId}: Received ${peerBlocks.length} blocks from peer`);
                     
                     if (this.blockchain.validatePeerBlocks(peerBlocks)) {
                         this.blockchain.blocks = peerBlocks;
                         await this.blockchain.saveToStorage();
-                        console.log(`✅ Node ${this.nodeId}: Blockchain synced successfully (${peerBlocks.length} blocks)`);
+                        logInfo(`✅ Node ${this.nodeId}: Blockchain synced successfully (${peerBlocks.length} blocks)`);
                     } else {
-                        console.log(`❌ Node ${this.nodeId}: Peer blockchain validation failed, rejecting sync`);
+                        logInfo(`❌ Node ${this.nodeId}: Peer blockchain validation failed, rejecting sync`);
                     }
                 }
             }
         } catch (error) {
-            console.error(`❌ Node ${this.nodeId}: Blockchain sync failed:`, error.message);
+            logError(`❌ Node ${this.nodeId}: Blockchain sync failed:`, error.message);
         }
     }
 
@@ -173,39 +174,39 @@ class BlockchainNode {
      */
     async handleMempoolSyncRequest(data) {
         try {
-            console.log(`📦 Node ${this.nodeId}: Received mempool sync request from ${data.peer.url}`);
+            logInfo(`📦 Node ${this.nodeId}: Received mempool sync request from ${data.peer.url}`);
             const localMempoolInfo = await this.mempool.getMempoolInfo();
             const localTxCount = localMempoolInfo.transactions ? Object.keys(localMempoolInfo.transactions).length : 0;
             const peerTxCount = data.mempoolInfo.transactions ? Object.keys(data.mempoolInfo.transactions).length : 0;
             
             if (peerTxCount > localTxCount) {
-                console.log(`🔄 Node ${this.nodeId}: Peer has more transactions, syncing mempool...`);
+                logInfo(`🔄 Node ${this.nodeId}: Peer has more transactions, syncing mempool...`);
                 if (data.mempoolInfo.transactions) {
                     for (const [txHash, transaction] of Object.entries(data.mempoolInfo.transactions)) {
                         if (!localMempoolInfo.transactions || !localMempoolInfo.transactions[txHash]) {
                             await this.mempool.addTransaction(transaction);
-                            console.log(`📦 Node ${this.nodeId}: Added transaction ${txHash.substring(0, 20)}... to mempool`);
+                            logInfo(`📦 Node ${this.nodeId}: Added transaction ${txHash.substring(0, 20)}... to mempool`);
                         }
                     }
                     await this.mempool.saveToStorage();
-                    console.log(`✅ Node ${this.nodeId}: Mempool synced successfully`);
+                    logInfo(`✅ Node ${this.nodeId}: Mempool synced successfully`);
                 }
             } else if (localTxCount > peerTxCount) {
-                console.log(`🔄 Node ${this.nodeId}: Local has more transactions, sending to peer...`);
+                logInfo(`🔄 Node ${this.nodeId}: Local has more transactions, sending to peer...`);
                 // Send local transactions to peer
                 if (localMempoolInfo.transactions) {
                     for (const [txHash, transaction] of Object.entries(localMempoolInfo.transactions)) {
                         if (!data.mempoolInfo.transactions || !data.mempoolInfo.transactions[txHash]) {
                             await this.gossipService.broadcastNewTransaction(transaction);
-                            console.log(`📤 Node ${this.nodeId}: Sent transaction ${txHash.substring(0, 20)}... to peer`);
+                            logInfo(`📤 Node ${this.nodeId}: Sent transaction ${txHash.substring(0, 20)}... to peer`);
                         }
                     }
                 }
             } else {
-                console.log(`✅ Node ${this.nodeId}: Mempool already in sync with peer`);
+                logInfo(`✅ Node ${this.nodeId}: Mempool already in sync with peer`);
             }
         } catch (error) {
-            console.error(`❌ Node ${this.nodeId}: Mempool sync failed:`, error.message);
+            logError(`❌ Node ${this.nodeId}: Mempool sync failed:`, error.message);
         }
     }
 
@@ -214,18 +215,18 @@ class BlockchainNode {
      */
     async handleNewBlock(blockData) {
         try {
-            console.log(`🆕 Node ${this.nodeId}: Received new block ${blockData.hash?.substring(0, 20)}... (height: ${blockData.index})`);
+            logInfo(`🆕 Node ${this.nodeId}: Received new block ${blockData.hash?.substring(0, 20)}... (height: ${blockData.index})`);
             
             const isValid = this.blockchain.validateSingleBlock(blockData);
             if (isValid) {
                 this.blockchain.addBlock(blockData);
                 await this.blockchain.saveToStorage();
-                console.log(`✅ Node ${this.nodeId}: New block added to blockchain`);
+                logInfo(`✅ Node ${this.nodeId}: New block added to blockchain`);
             } else {
-                console.log(`❌ Node ${this.nodeId}: Invalid block received, rejecting`);
+                logInfo(`❌ Node ${this.nodeId}: Invalid block received, rejecting`);
             }
         } catch (error) {
-            console.error(`❌ Node ${this.nodeId}: Error processing incoming block:`, error);
+            logError(`❌ Node ${this.nodeId}: Error processing incoming block:`, error);
         }
     }
 
@@ -234,16 +235,16 @@ class BlockchainNode {
      */
     async handleNewTransaction(transactionData) {
         try {
-            console.log(`🌐 Node ${this.nodeId}: Received transaction from network: ${transactionData.hash?.substring(0, 20)}...`);
+            logInfo(`🌐 Node ${this.nodeId}: Received transaction from network: ${transactionData.hash?.substring(0, 20)}...`);
             
             const result = await this.walletService.handleIncomingTransaction(transactionData);
             if (result.success) {
-                console.log(`✅ Node ${this.nodeId}: Transaction processed successfully`);
+                logInfo(`✅ Node ${this.nodeId}: Transaction processed successfully`);
             } else {
-                console.error(`❌ Node ${this.nodeId}: Transaction processing failed:`, result.error);
+                logError(`❌ Node ${this.nodeId}: Transaction processing failed:`, result.error);
             }
         } catch (error) {
-            console.error(`❌ Node ${this.nodeId}: Error processing incoming transaction:`, error);
+            logError(`❌ Node ${this.nodeId}: Error processing incoming transaction:`, error);
         }
     }
 
@@ -252,16 +253,16 @@ class BlockchainNode {
      */
     async handlePeerAnnouncement(peer) {
         try {
-            console.log(`🌐 Node ${this.nodeId}: New peer announced: ${peer.nodeId} (${peer.type})`);
+            logInfo(`🌐 Node ${this.nodeId}: New peer announced: ${peer.nodeId} (${peer.type})`);
             
             if (peer.type === 'mining') {
-                console.log(`🔗 Node ${this.nodeId}: Auto-connecting to mining node ${peer.nodeId}`);
+                logInfo(`🔗 Node ${this.nodeId}: Auto-connecting to mining node ${peer.nodeId}`);
                 this.gossipService.addPeer(peer);
                 await this.announceNode();
-                console.log(`✅ Node ${this.nodeId}: Successfully connected to mining node ${peer.nodeId}`);
+                logInfo(`✅ Node ${this.nodeId}: Successfully connected to mining node ${peer.nodeId}`);
             }
         } catch (error) {
-            console.error(`❌ Node ${this.nodeId}: Error connecting to new peer:`, error);
+            logError(`❌ Node ${this.nodeId}: Error connecting to new peer:`, error);
         }
     }
 
@@ -289,10 +290,10 @@ class BlockchainNode {
             };
 
             await this.gossipService.broadcast(message);
-            console.log(`📢 Node ${this.nodeId}: Announced presence to network`);
+            logInfo(`📢 Node ${this.nodeId}: Announced presence to network`);
             
         } catch (error) {
-            console.error(`❌ Node ${this.nodeId}: Error announcing presence:`, error);
+            logError(`❌ Node ${this.nodeId}: Error announcing presence:`, error);
         }
     }
 
@@ -384,7 +385,7 @@ class BlockchainNode {
                     }
                 });
             } catch (error) {
-                console.error('❌ Error getting database info:', error);
+                logError('❌ Error getting database info:', error);
                 res.status(500).json({ success: false, error: error.message });
             }
         });
@@ -437,7 +438,7 @@ class BlockchainNode {
                     }
                 });
             } catch (error) {
-                console.error('❌ Error broadcasting transaction:', error);
+                logError('❌ Error broadcasting transaction:', error);
                 res.status(500).json({
                     success: false,
                     error: error.message
@@ -451,7 +452,7 @@ class BlockchainNode {
      */
     async start() {
         if (this.isRunning) {
-            console.log(`⚠️  Node ${this.nodeId} is already running`);
+            logInfo(`⚠️  Node ${this.nodeId} is already running`);
             return;
         }
 
@@ -464,11 +465,11 @@ class BlockchainNode {
 
             // Khởi động Express server
             this.server = this.app.listen(this.port, async () => {
-                console.log(`🚀 BlockchainNode started successfully!`);
-                console.log(`   📍 Port: ${this.port}`);
-                console.log(`   🆔 Node ID: ${this.nodeId}`);
-                console.log(`   🌐 URL: http://localhost:${this.port}`);
-                console.log(`   📁 Storage: ${this.storage.dataPath}`);
+                logInfo(`🚀 BlockchainNode started successfully!`);
+                logInfo(`   📍 Port: ${this.port}`);
+                logInfo(`   🆔 Node ID: ${this.nodeId}`);
+                logInfo(`   🌐 URL: http://localhost:${this.port}`);
+                logInfo(`   📁 Storage: ${this.storage.dataPath}`);
                 
                 // Thông báo sự tồn tại của node
                 await this.announceNode();
@@ -477,7 +478,7 @@ class BlockchainNode {
             });
 
         } catch (error) {
-            console.error(`❌ Error starting BlockchainNode ${this.nodeId}:`, error);
+            logError(`❌ Error starting BlockchainNode ${this.nodeId}:`, error);
             throw error;
         }
     }
@@ -487,7 +488,7 @@ class BlockchainNode {
      */
     async stop() {
         if (!this.isRunning) {
-            console.log(`⚠️  Node ${this.nodeId} is not running`);
+            logInfo(`⚠️  Node ${this.nodeId} is not running`);
             return;
         }
 
@@ -495,18 +496,18 @@ class BlockchainNode {
             // Dừng Express server
             if (this.server) {
                 this.server.close();
-                console.log(`🛑 Express server stopped for ${this.nodeId}`);
+                logInfo(`🛑 Express server stopped for ${this.nodeId}`);
             }
 
             // Dừng GossipService
             await this.gossipService.stop();
-            console.log(`🛑 GossipService stopped for ${this.nodeId}`);
+            logInfo(`🛑 GossipService stopped for ${this.nodeId}`);
 
             this.isRunning = false;
-            console.log(`✅ Node ${this.nodeId} stopped successfully`);
+            logInfo(`✅ Node ${this.nodeId} stopped successfully`);
 
         } catch (error) {
-            console.error(`❌ Error stopping BlockchainNode ${this.nodeId}:`, error);
+            logError(`❌ Error stopping BlockchainNode ${this.nodeId}:`, error);
             throw error;
         }
     }

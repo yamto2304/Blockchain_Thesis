@@ -1,6 +1,7 @@
 let sha256 = require('js-sha256')
 const { Block } = require('./block')
 const { GENESIS_PREVIOUS_HASH } = require('../config/global')
+const { logInfo, logError } = require('../utils/logger');
 
 class Blockchain {
 
@@ -35,19 +36,19 @@ class Blockchain {
             this.blocks = await this.storage.loadBlocks()
             
             if (this.blocks.length > 0) {
-                console.log(`✅ Node ${this.nodeId} restored ${this.blocks.length} blocks from storage`)
+                logInfo(`✅ Node ${this.nodeId} restored ${this.blocks.length} blocks from storage`)
             } else {
-                console.log(`📭 Node ${this.nodeId}: No blocks found in storage, starting fresh`)
+                logInfo(`📭 Node ${this.nodeId}: No blocks found in storage, starting fresh`)
             }
 
             // Khôi phục blockchain state
             const state = await this.storage.loadState()
             if (state) {
-                console.log(`✅ Node ${this.nodeId}: Blockchain state restored from storage`)
+                logInfo(`✅ Node ${this.nodeId}: Blockchain state restored from storage`)
             }
 
         } catch (error) {
-            console.error(`❌ Error restoring blockchain for node ${this.nodeId}:`, error)
+            logError(`❌ Error restoring blockchain for node ${this.nodeId}:`, error)
             throw error
         }
     }
@@ -68,10 +69,10 @@ class Blockchain {
             const state = this.getState()
             await this.storage.saveState(state)
             
-            console.log(`✅ Node ${this.nodeId}: Blockchain state saved to storage`)
+            logInfo(`✅ Node ${this.nodeId}: Blockchain state saved to storage`)
 
         } catch (error) {
-            console.error(`❌ Error saving blockchain for node ${this.nodeId}:`, error)
+            logError(`❌ Error saving blockchain for node ${this.nodeId}:`, error)
             throw error
         }
     }
@@ -88,9 +89,9 @@ class Blockchain {
         // Lưu block mới vào storage nếu có (chỉ khi không phải là genesis block đã có)
         if (this.storage && this.blocks.length > 1) {
             this.saveToStorage().then(() => {
-                console.log(`✅ Node ${this.nodeId}: Block ${block.index} saved to storage`)
+                logInfo(`✅ Node ${this.nodeId}: Block ${block.index} saved to storage`)
             }).catch(error => {
-                console.error(`❌ Error saving block ${block.index} for node ${this.nodeId}:`, error)
+                logError(`❌ Error saving block ${block.index} for node ${this.nodeId}:`, error)
             })
         }
     }
@@ -162,21 +163,21 @@ class Blockchain {
             
             // So sánh số lượng blocks
             if (peerBlocks.length > this.blocks.length) {
-                console.log(`🔄 Node ${this.nodeId}: Peer has ${peerBlocks.length} blocks, I have ${this.blocks.length}`)
+                logInfo(`🔄 Node ${this.nodeId}: Peer has ${peerBlocks.length} blocks, I have ${this.blocks.length}`)
                 
                 // Kiểm tra tính hợp lệ của peer blocks
                 if (this.validatePeerBlocks(peerBlocks)) {
                     this.blocks = peerBlocks
                     synced = true
-                    console.log(`✅ Node ${this.nodeId}: Synced with peer data`)
+                    logInfo(`✅ Node ${this.nodeId}: Synced with peer data`)
                 } else {
-                    console.log(`⚠️  Node ${this.nodeId}: Peer data validation failed`)
+                    logInfo(`⚠️  Node ${this.nodeId}: Peer data validation failed`)
                 }
             }
             
             return synced
         } catch (error) {
-            console.error(`❌ Error syncing with peer data for node ${this.nodeId}:`, error)
+            logError(`❌ Error syncing with peer data for node ${this.nodeId}:`, error)
             return false
         }
     }
@@ -208,7 +209,7 @@ class Blockchain {
             
             return true
         } catch (error) {
-            console.error('❌ Error validating peer blocks:', error)
+            logError('❌ Error validating peer blocks:', error)
             return false
         }
     }
@@ -222,44 +223,44 @@ class Blockchain {
         try {
             // Kiểm tra cơ bản
             if (!block || typeof block !== 'object') {
-                console.log('❌ Block validation failed: Invalid block object');
+                logInfo('❌ Block validation failed: Invalid block object');
                 return false;
             }
 
             // Kiểm tra các field bắt buộc
             if (block.index === undefined || !block.previousHash || !block.timestamp) {
-                console.log('❌ Block validation failed: Missing required fields (index, previousHash, timestamp)');
+                logInfo('❌ Block validation failed: Missing required fields (index, previousHash, timestamp)');
                 return false;
             }
 
             // Kiểm tra transactions
             if (!Array.isArray(block.transactions)) {
-                console.log('❌ Block validation failed: Transactions must be an array');
+                logInfo('❌ Block validation failed: Transactions must be an array');
                 return false;
             }
 
             // Kiểm tra index
             if (block.index < 0) {
-                console.log('❌ Block validation failed: Invalid block index');
+                logInfo('❌ Block validation failed: Invalid block index');
                 return false;
             }
 
             // Kiểm tra previousHash format
             if (typeof block.previousHash !== 'string' || block.previousHash.length !== 64) {
-                console.log('❌ Block validation failed: Invalid previousHash format');
+                logInfo('❌ Block validation failed: Invalid previousHash format');
                 return false;
             }
 
             // Kiểm tra timestamp
             if (typeof block.timestamp !== 'number' || block.timestamp <= 0) {
-                console.log('❌ Block validation failed: Invalid timestamp');
+                logInfo('❌ Block validation failed: Invalid timestamp');
                 return false;
             }
 
-            console.log(`✅ Block structure validation passed: Block ${block.index}`);
+            logInfo(`✅ Block structure validation passed: Block ${block.index}`);
             return true;
         } catch (error) {
-            console.error('❌ Error validating block structure:', error);
+            logError('❌ Error validating block structure:', error);
             return false;
         }
     }
@@ -273,26 +274,26 @@ class Blockchain {
         try {
             // Kiểm tra cơ bản
             if (!block || typeof block !== 'object') {
-                console.log('❌ Block validation failed: Invalid block object');
+                logInfo('❌ Block validation failed: Invalid block object');
                 return false;
             }
 
             // Kiểm tra các field bắt buộc
             if (!block.hash || !block.previousHash || block.index === undefined) {
-                console.log('❌ Block validation failed: Missing required fields');
+                logInfo('❌ Block validation failed: Missing required fields');
                 return false;
             }
 
             // Kiểm tra genesis block
             if (block.index === 0) {
                 if (block.previousHash !== GENESIS_PREVIOUS_HASH) {
-                    console.log('❌ Block validation failed: Invalid genesis block previousHash');
+                    logInfo('❌ Block validation failed: Invalid genesis block previousHash');
                     return false;
                 }
             } else {
                 // Kiểm tra block không phải genesis
                 if (block.index <= 0) {
-                    console.log('❌ Block validation failed: Invalid block index');
+                    logInfo('❌ Block validation failed: Invalid block index');
                     return false;
                 }
 
@@ -300,12 +301,12 @@ class Blockchain {
                 if (this.blocks.length > 0) {
                     const lastBlock = this.blocks[this.blocks.length - 1];
                     if (block.previousHash !== lastBlock.hash) {
-                        console.log(`❌ Block validation failed: Previous hash mismatch. Expected: ${lastBlock.hash}, Got: ${block.previousHash}`);
+                        logInfo(`❌ Block validation failed: Previous hash mismatch. Expected: ${lastBlock.hash}, Got: ${block.previousHash}`);
                         return false;
                     }
                     
                     if (block.index !== lastBlock.index + 1) {
-                        console.log(`❌ Block validation failed: Index mismatch. Expected: ${lastBlock.index + 1}, Got: ${block.index}`);
+                        logInfo(`❌ Block validation failed: Index mismatch. Expected: ${lastBlock.index + 1}, Got: ${block.index}`);
                         return false;
                     }
                 }
@@ -313,14 +314,14 @@ class Blockchain {
 
             // Kiểm tra hash có đúng format không (có đủ số 0 ở đầu)
             if (!block.hash.startsWith('0000')) {
-                console.log('❌ Block validation failed: Hash does not meet difficulty requirement');
+                logInfo('❌ Block validation failed: Hash does not meet difficulty requirement');
                 return false;
             }
 
-            console.log(`✅ Block validation passed: Block ${block.index} (${block.hash.substring(0, 20)}...)`);
+            logInfo(`✅ Block validation passed: Block ${block.index} (${block.hash.substring(0, 20)}...)`);
             return true;
         } catch (error) {
-            console.error('❌ Error validating single block:', error);
+            logError('❌ Error validating single block:', error);
             return false;
         }
     }

@@ -37,8 +37,8 @@ if (args.length > 0) {
   }
 }
 
-console.log('🚀 Starting VANET Blockchain Wallet CLI...');
-console.log(`🔗 Target node: ${nodeUrl}`);
+logInfo('🚀 Starting VANET Blockchain Wallet CLI...');
+logInfo(`🔗 Target node: ${nodeUrl}`);
 
 const cli = new WalletCLI(nodeUrl);
 cli.start();

@@ -7,8 +7,8 @@ module.exports = (blockchain, transactions) => {
   
   router.get('/mine', async (req, res) => {
     try {
-      console.log('⚠️  DEPRECATED: Mining endpoint called on regular node');
-      console.log('💡 Mining has been moved to dedicated mining nodes');
+      logInfo('⚠️  DEPRECATED: Mining endpoint called on regular node');
+      logInfo('💡 Mining has been moved to dedicated mining nodes');
       
       // Lấy mempool từ app
       const mempool = req.app.locals.mempool;
@@ -33,7 +33,7 @@ module.exports = (blockchain, transactions) => {
         });
       }
 
-      console.log(`⛏️  Mining block with ${transactionsToMine.length} transactions (DEPRECATED)`);
+      logInfo(`⛏️  Mining block with ${transactionsToMine.length} transactions (DEPRECATED)`);
 
       // Tạo block mới với transactions từ mempool
       let block = blockchain.getNextBlock(transactionsToMine);
@@ -44,9 +44,9 @@ module.exports = (blockchain, transactions) => {
       // Lưu blockchain state vào file storage
       try {
         await blockchain.saveToStorage();
-        console.log('💾 Blockchain state saved to file storage');
+        logInfo('💾 Blockchain state saved to file storage');
       } catch (storageError) {
-        console.error('⚠️  Warning: Could not save blockchain state:', storageError.message);
+        logError('⚠️  Warning: Could not save blockchain state:', storageError.message);
       }
       
       // Xóa transactions đã được mining khỏi mempool
@@ -56,10 +56,10 @@ module.exports = (blockchain, transactions) => {
       // Clear old transactions array (backward compatibility)
       transactions.length = 0;
       
-      console.log(`✅ Block ${block.index} mined successfully (DEPRECATED)`);
-      console.log(`   • Transactions: ${transactionsToMine.length}`);
-      console.log(`   • Block hash: ${block.hash.substring(0, 10)}...`);
-      console.log(`   • Previous hash: ${block.previousHash.substring(0, 10)}...`);
+      logInfo(`✅ Block ${block.index} mined successfully (DEPRECATED)`);
+      logInfo(`   • Transactions: ${transactionsToMine.length}`);
+      logInfo(`   • Block hash: ${block.hash.substring(0, 10)}...`);
+      logInfo(`   • Previous hash: ${block.previousHash.substring(0, 10)}...`);
 
       res.json({
         success: true,
@@ -80,7 +80,7 @@ module.exports = (blockchain, transactions) => {
       });
 
     } catch (error) {
-      console.error('❌ Mining error:', error);
+      logError('❌ Mining error:', error);
       res.status(500).json({ 
         success: false, 
         error: error.message 
