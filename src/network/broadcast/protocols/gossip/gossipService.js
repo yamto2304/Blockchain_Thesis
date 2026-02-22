@@ -1,7 +1,7 @@
 const fetch = require('node-fetch');
 const EventEmitter = require('events');
 const BroadcastService = require('../../interfaces/broadcastService');
-const { logInfo, logError, logWarning } = require('../../../utils/logger');
+const { logInfo, logError, logWarning } = require('../../../../utils/logger');
 
 
 // Sử dụng MESSAGE_TYPES từ BroadcastService interface

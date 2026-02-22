@@ -76,9 +76,10 @@ Xây dựng hệ thống blockchain cho VANET với:
 - `validateTransactionStructure(transaction)` - Kiểm tra cấu trúc giao dịch
 
 #### **Balance Management:**
-- `getBalance(address)` - Lấy số dư của ví
-- `updateBalance(address, amount)` - Cập nhật số dư sau khi mining
-- `checkBalance()` - Kiểm tra số dư (CLI function)
+- `calculateBalance(address)` - Tính số dư từ confirmed blockchain transactions (**source of truth**)
+- `getConfirmedTransactions(address)` - Lấy lịch sử giao dịch đã xác nhận từ blockchain
+- `getBalance(address)` - Wrapper trong WalletService, gọi `blockchain.calculateBalance()`
+- **❌ Deprecated**: `updateBalance()` – balance không còn lưu trong file JSON
 
 #### **CLI Interface Functions:**
 - `start()` - Khởi động CLI interface

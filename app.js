@@ -2,7 +2,7 @@ const minimist = require('minimist');
 const argv = minimist(process.argv.slice(2));
 const { MINING_PORT } = require('./src/config/global');
 const BlockchainNode = require('./src/node/blockchainNode');
-const { logError } = require('./src/utils/logger');
+const { logInfo, logError } = require('./src/utils/logger');
 
 // Lấy port từ tham số dòng lệnh nếu có, nếu không thì lấy từ config
 let port = Number(argv.port) || Number(argv._[0]) || 3000;
@@ -42,7 +42,7 @@ const blockchainNode = new BlockchainNode(nodeId, port, initialPeers);
 async function startNode() {
   try {
     await blockchainNode.start();
-    
+
     // Graceful shutdown
     process.on('SIGINT', async () => {
       logInfo('\n🛑 Shutting down gracefully...');

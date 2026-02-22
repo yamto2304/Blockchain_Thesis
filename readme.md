@@ -6,6 +6,8 @@
 - Sử dụng CommonJS (require) cho import/export.
 - Đã cài đặt các thư viện: express, body-parser, js-sha256, node-fetch@2, jest (cho test).
 - Đảm bảo node-fetch là phiên bản 2 để tránh lỗi require ESM.
+- **Mining difficulty**: Cài đặt trong `src/config/global.js` → `MINING.DEFAULT_DIFFICULTY` (mặc định = 4).
+- **Balance**: Được tính từ blockchain transactions (source of truth), không lưu trong file JSON.
 
 ## Các script cần chạy
 
@@ -82,6 +84,22 @@
    - GET `http://localhost:3000/block/merkleRoot/:index`
    - Kết quả: Trả về Merkle root của block tại vị trí index.
    - Ví dụ: `GET http://localhost:3000/block/merkleRoot/0`
+
+9. **Lấy thông tin mempool (transactions chờ xác nhận)**
+   - GET `http://localhost:3000/mempool`
+   - Kết quả: Danh sách transactions đang chờ mine.
+
+10. **Kiểm tra trạng thái node**
+    - GET `http://localhost:3000/health`
+    - Kết quả: `{ success: true, nodeId, port, status: 'healthy' }`
+
+11. **Lấy thông tin database**
+    - GET `http://localhost:3000/database/info`
+    - Kết quả: Số lượng wallets, blocks, mempool transactions, network nodes.
+
+12. **Broadcast transaction thủ công**
+    - POST `http://localhost:3000/transaction/broadcast`
+    - Body: `{ "transaction": { ... } }`
 
 9. **Xác thực một transaction có nằm trong block (Merkle proof)**
    - POST `http://localhost:3000/block/verifyTx`

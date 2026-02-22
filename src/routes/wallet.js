@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const WalletService = require('../service/walletService');
+const { logInfo, logError } = require('../utils/logger');
 
 module.exports = (blockchain, mempool, nodeId, gossipService = null) => {
   // Create a single instance to share across all requests

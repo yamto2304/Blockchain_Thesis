@@ -1,7 +1,10 @@
 let sha256 = require('js-sha256')
 const { Block } = require('./block')
-const { GENESIS_PREVIOUS_HASH } = require('../config/global')
+const { GENESIS_PREVIOUS_HASH, MINING } = require('../config/global')
 const { logInfo, logError } = require('../utils/logger');
+
+const DIFFICULTY = MINING.DEFAULT_DIFFICULTY;
+const DIFFICULTY_PREFIX = '0'.repeat(DIFFICULTY);
 
 class Blockchain {
 
@@ -9,7 +12,7 @@ class Blockchain {
         this.blocks = []
         this.storage = null
         this.nodeId = null
-        
+
         if (genesisBlock) {
             this.addBlock(genesisBlock)
         }
@@ -34,7 +37,7 @@ class Blockchain {
         try {
             // Khôi phục blocks
             this.blocks = await this.storage.loadBlocks()
-            
+
             if (this.blocks.length > 0) {
                 logInfo(`✅ Node ${this.nodeId} restored ${this.blocks.length} blocks from storage`)
             } else {
@@ -64,11 +67,11 @@ class Blockchain {
         try {
             // Lưu blocks
             await this.storage.saveBlocks(this.blocks)
-            
+
             // Lưu blockchain state
             const state = this.getState()
             await this.storage.saveState(state)
-            
+
             logInfo(`✅ Node ${this.nodeId}: Blockchain state saved to storage`)
 
         } catch (error) {
@@ -85,7 +88,7 @@ class Blockchain {
             block.hash = this.generateHash(block)
         }
         this.blocks.push(block)
-        
+
         // Lưu block mới vào storage nếu có (chỉ khi không phải là genesis block đã có)
         if (this.storage && this.blocks.length > 1) {
             this.saveToStorage().then(() => {
@@ -117,7 +120,7 @@ class Blockchain {
     generateHash(block) {
         let hash = sha256(block.key)
 
-        while (!hash.startsWith("000")) {
+        while (!hash.startsWith(DIFFICULTY_PREFIX)) {
             block.nonce += 1
             hash = sha256(block.key)
         }
@@ -143,7 +146,7 @@ class Blockchain {
      */
     getState() {
         return {
-            difficulty: 3,
+            difficulty: DIFFICULTY,
             currentNonce: this.blocks.length > 0 ? this.blocks[this.blocks.length - 1].nonce : 0,
             totalBlocks: this.blocks.length,
             totalTransactions: this.blocks.reduce((total, block) => total + (block.transactions ? block.transactions.length : 0), 0),
@@ -160,11 +163,11 @@ class Blockchain {
     async syncWithPeerData(peerBlocks, peerMempool) {
         try {
             let synced = false
-            
+
             // So sánh số lượng blocks
             if (peerBlocks.length > this.blocks.length) {
                 logInfo(`🔄 Node ${this.nodeId}: Peer has ${peerBlocks.length} blocks, I have ${this.blocks.length}`)
-                
+
                 // Kiểm tra tính hợp lệ của peer blocks
                 if (this.validatePeerBlocks(peerBlocks)) {
                     this.blocks = peerBlocks
@@ -174,7 +177,7 @@ class Blockchain {
                     logInfo(`⚠️  Node ${this.nodeId}: Peer data validation failed`)
                 }
             }
-            
+
             return synced
         } catch (error) {
             logError(`❌ Error syncing with peer data for node ${this.nodeId}:`, error)
@@ -191,22 +194,22 @@ class Blockchain {
             if (!Array.isArray(peerBlocks) || peerBlocks.length === 0) {
                 return false
             }
-            
+
             // Kiểm tra genesis block
             if (peerBlocks[0].index !== 0 || peerBlocks[0].previousHash !== GENESIS_PREVIOUS_HASH) {
                 return false
             }
-            
+
             // Kiểm tra chain integrity
             for (let i = 1; i < peerBlocks.length; i++) {
                 const currentBlock = peerBlocks[i]
                 const previousBlock = peerBlocks[i - 1]
-                
+
                 if (currentBlock.previousHash !== previousBlock.hash || currentBlock.index !== i) {
                     return false
                 }
             }
-            
+
             return true
         } catch (error) {
             logError('❌ Error validating peer blocks:', error)
@@ -274,26 +277,26 @@ class Blockchain {
         try {
             // Kiểm tra cơ bản
             if (!block || typeof block !== 'object') {
-                logInfo('❌ Block validation failed: Invalid block object');
+                logError('Block validation failed: Invalid block object');
                 return false;
             }
 
             // Kiểm tra các field bắt buộc
             if (!block.hash || !block.previousHash || block.index === undefined) {
-                logInfo('❌ Block validation failed: Missing required fields');
+                logError('Block validation failed: Missing required fields');
                 return false;
             }
 
             // Kiểm tra genesis block
             if (block.index === 0) {
                 if (block.previousHash !== GENESIS_PREVIOUS_HASH) {
-                    logInfo('❌ Block validation failed: Invalid genesis block previousHash');
+                    logError('Block validation failed: Invalid genesis block previousHash');
                     return false;
                 }
             } else {
                 // Kiểm tra block không phải genesis
                 if (block.index <= 0) {
-                    logInfo('❌ Block validation failed: Invalid block index');
+                    logError('Block validation failed: Invalid block index');
                     return false;
                 }
 
@@ -301,20 +304,20 @@ class Blockchain {
                 if (this.blocks.length > 0) {
                     const lastBlock = this.blocks[this.blocks.length - 1];
                     if (block.previousHash !== lastBlock.hash) {
-                        logInfo(`❌ Block validation failed: Previous hash mismatch. Expected: ${lastBlock.hash}, Got: ${block.previousHash}`);
+                        logError(`❌ Block validation failed: Previous hash mismatch. Expected: ${lastBlock.hash}, Got: ${block.previousHash}`);
                         return false;
                     }
-                    
+
                     if (block.index !== lastBlock.index + 1) {
-                        logInfo(`❌ Block validation failed: Index mismatch. Expected: ${lastBlock.index + 1}, Got: ${block.index}`);
+                        logError(`❌ Block validation failed: Index mismatch. Expected: ${lastBlock.index + 1}, Got: ${block.index}`);
                         return false;
                     }
                 }
             }
 
             // Kiểm tra hash có đúng format không (có đủ số 0 ở đầu)
-            if (!block.hash.startsWith('0000')) {
-                logInfo('❌ Block validation failed: Hash does not meet difficulty requirement');
+            if (!block.hash.startsWith(DIFFICULTY_PREFIX)) {
+                logInfo(`❌ Block validation failed: Hash does not meet difficulty requirement (need ${DIFFICULTY} leading zeros)`);
                 return false;
             }
 
@@ -326,7 +329,41 @@ class Blockchain {
         }
     }
 
+    /**
+     * Tính balance của một địa chỉ dựa trên blockchain đã xác nhận
+     * Đây là source of truth duy nhất cho balance – không dùng file JSON
+     * @param {string} address - Địa chỉ cần tính balance
+     * @returns {number} - Số dư hiện tại
+     */
+    calculateBalance(address) {
+        let balance = 0;
+        for (const block of this.blocks) {
+            if (!Array.isArray(block.transactions)) continue;
+            for (const tx of block.transactions) {
+                if (tx.to === address) balance += tx.amount;
+                if (tx.from === address) balance -= tx.amount;
+            }
+        }
+        return balance;
+    }
 
+    /**
+     * Lấy lịch sử giao dịch của một địa chỉ (đã xác nhận)
+     * @param {string} address - Địa chỉ cần tra cứu
+     * @returns {Array} - Danh sách transactions liên quan đến địa chỉ
+     */
+    getConfirmedTransactions(address) {
+        const result = [];
+        for (const block of this.blocks) {
+            if (!Array.isArray(block.transactions)) continue;
+            for (const tx of block.transactions) {
+                if (tx.to === address || tx.from === address) {
+                    result.push({ ...tx, blockIndex: block.index, blockHash: block.hash });
+                }
+            }
+        }
+        return result;
+    }
 }
 
 module.exports = Blockchain

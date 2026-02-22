@@ -10,15 +10,21 @@ const { logInfo, logError, logWarning } = require('../utils/logger');
  * - Mỗi node có ví riêng, phù hợp với kiến trúc P2P
  */
 class WalletService {
-  constructor(nodeId, mempool = null) {
+  /**
+   * @param {string} nodeId - ID của node
+   * @param {import('../core/sortedMempool')} mempool - Mempool instance
+   * @param {import('../core/blockchain')} blockchain - Blockchain instance (dùng tính balance)
+   */
+  constructor(nodeId, mempool = null, blockchain = null) {
     this.cryptoService = new CryptoService();
     this.nodeId = nodeId;
     this.activeWallet = null;
     this.mempool = mempool;
-    
+    this.blockchain = blockchain; // Source of truth cho balance
+
     // Node-specific wallets path - mỗi node có ví riêng
     this.walletsPath = path.join(process.cwd(), 'data', nodeId, 'wallets');
-    
+
     // Đảm bảo thư mục wallets tồn tại ngay khi khởi tạo (sync)
     this.ensureWalletsDirectorySync();
   }
@@ -110,13 +116,13 @@ class WalletService {
     try {
       const keyPair = this.cryptoService.generateKeyPair();
       const address = this.cryptoService.generateAddress(keyPair.publicKey);
-      
+
+      // Balance không lưu cố định - được tính từ blockchain transactions
       const wallet = {
         name: walletName,
         address,
         publicKey: keyPair.publicKey,
         privateKey: keyPair.privateKey,
-        balance: 100, // Balance ban đầu
         createdAt: new Date().toISOString(),
         lastUsed: new Date().toISOString()
       };
@@ -124,12 +130,12 @@ class WalletService {
       // Lưu wallet vào file riêng (global storage)
       const walletFile = path.join(this.walletsPath, `${walletName}.json`);
       await fs.writeFile(walletFile, JSON.stringify(wallet, null, 2), 'utf8');
-      
+
       logInfo(`✅ Node ${this.nodeId}: Wallet '${walletName}' created successfully!`);
       logInfo(`📍 Address: ${address.substring(0, 20)}...`);
-      logInfo(`💰 Initial Balance: ${wallet.balance} coins`);
+      logInfo(`💡 Balance sẽ được tính từ blockchain transactions (hiện tại = 0)`);
       logInfo(`📁 Saved to node storage: ${walletFile}`);
-      
+
       return {
         success: true,
         wallet: {
@@ -137,7 +143,7 @@ class WalletService {
           address: wallet.address,
           publicKey: wallet.publicKey,
           privateKey: wallet.privateKey,
-          balance: wallet.balance,
+          balance: 0, // Ví mới chưa có transaction nào
           createdAt: wallet.createdAt
         }
       };
@@ -156,7 +162,7 @@ class WalletService {
     try {
       // Tìm wallet trong global storage
       const walletNames = await this.getAllWalletNames();
-      
+
       for (const walletName of walletNames) {
         const wallet = await this.loadWallet(walletName);
         if (wallet && wallet.address === address) {
@@ -206,7 +212,7 @@ class WalletService {
       const walletNames = files
         .filter(file => file.endsWith('.json'))
         .map(file => file.replace('.json', ''));
-      
+
       return walletNames;
     } catch (error) {
       logError('❌ Error getting wallet list:', error);
@@ -254,7 +260,7 @@ class WalletService {
       // Ký transaction với private key (BƯỚC 1.2: Digital Signing)
       const signature = this.cryptoService.signTransaction(transaction, fromWallet.wallet.privateKey);
       transaction.signature = signature;
-      
+
       // Tạo hash cho transaction
       transaction.hash = this.cryptoService.hashTransaction(transaction);
 
@@ -310,8 +316,8 @@ class WalletService {
         const fromWallet = await this.getWallet(transaction.from);
         if (fromWallet.success && fromWallet.wallet.publicKey) {
           const isValid = this.cryptoService.verifyTransaction(
-            transaction, 
-            transaction.signature, 
+            transaction,
+            transaction.signature,
             fromWallet.wallet.publicKey
           );
           if (!isValid) {
@@ -391,7 +397,7 @@ class WalletService {
     try {
       const walletNames = await this.getAllWalletNames();
       logInfo(`🔍 Node ${this.nodeId}: Total wallets in global storage: ${walletNames.length}`);
-      
+
       const wallets = [];
       for (const walletName of walletNames) {
         const wallet = await this.loadWallet(walletName);
@@ -413,7 +419,7 @@ class WalletService {
         total: wallets.length,
         nodeId: this.nodeId
       };
-      
+
       logInfo(`📦 Node ${this.nodeId}: Returning ${wallets.length} wallets from global storage`);
       return result;
     } catch (error) {
@@ -430,7 +436,7 @@ class WalletService {
   async findWalletByUserId(userId) {
     try {
       const wallet = await this.loadWallet(userId);
-      
+
       if (wallet) {
         return {
           success: true,
@@ -458,15 +464,22 @@ class WalletService {
    */
   async getBalance(address) {
     try {
+      // Tính balance từ blockchain (source of truth)
+      if (this.blockchain && typeof this.blockchain.calculateBalance === 'function') {
+        const confirmedBalance = this.blockchain.calculateBalance(address);
+        logInfo(`💰 Node ${this.nodeId}: Balance for ${address.substring(0, 10)}... = ${confirmedBalance} (from blockchain)`);
+        return confirmedBalance;
+      }
+
+      // Fallback: đọc từ file nếu blockchain chưa được inject
+      logWarning(`⚠️  Node ${this.nodeId}: blockchain not injected, using file-based balance (fallback)`);
       const walletNames = await this.getAllWalletNames();
-      
       for (const walletName of walletNames) {
         const wallet = await this.loadWallet(walletName);
         if (wallet && wallet.address === address) {
-          return wallet.balance;
+          return wallet.balance || 0;
         }
       }
-      
       return 0;
     } catch (error) {
       logError('❌ Error getting balance:', error);
@@ -475,32 +488,12 @@ class WalletService {
   }
 
   /**
-   * Cập nhật balance (sau khi mining)
-   * @param {string} address
-   * @param {number} amount
+   * @deprecated Balance được tính từ blockchain, không lưu vào file
+   * Giữ lại để backward-compat với code cũ, nhưng không có tác dụng nữa
    */
   async updateBalance(address, amount) {
-    try {
-      const walletNames = await this.getAllWalletNames();
-      
-      for (const walletName of walletNames) {
-        const wallet = await this.loadWallet(walletName);
-        if (wallet && wallet.address === address) {
-          wallet.balance = amount;
-          wallet.lastUsed = new Date().toISOString();
-          
-          const walletFile = path.join(this.walletsPath, `${walletName}.json`);
-          await fs.writeFile(walletFile, JSON.stringify(wallet, null, 2), 'utf8');
-          
-          logInfo(`💰 Node ${this.nodeId}: Balance updated for ${address.substring(0, 10)}...: ${amount}`);
-          return;
-        }
-      }
-      
-      logError(`❌ Node ${this.nodeId}: Wallet not found for address ${address}`);
-    } catch (error) {
-      logError('❌ Error updating balance:', error);
-    }
+    logWarning(`⚠️  Node ${this.nodeId}: updateBalance() is deprecated. Balance is now derived from blockchain transactions.`);
+    // Không còn lưu balance vào file – blockchain là source of truth
   }
 
   /**
@@ -521,7 +514,7 @@ class WalletService {
       // Tìm wallet theo name hoặc address
       const walletNames = await this.getAllWalletNames();
       let wallet = null;
-      
+
       for (const walletName of walletNames) {
         const w = await this.loadWallet(walletName);
         if (w && (w.name === walletIdentifier || w.address === walletIdentifier)) {
@@ -529,18 +522,18 @@ class WalletService {
           break;
         }
       }
-      
+
       if (!wallet) {
         return { success: false, error: 'Wallet not found' };
       }
-      
+
       // Lưu wallet đang active
       this.activeWallet = wallet;
-      
+
       logInfo(`✅ Node ${this.nodeId}: Logged into wallet '${wallet.name}'`);
       logInfo(`📍 Address: ${wallet.address.substring(0, 20)}...`);
       logInfo(`💰 Balance: ${wallet.balance} coins`);
-      
+
       return {
         success: true,
         wallet: {
