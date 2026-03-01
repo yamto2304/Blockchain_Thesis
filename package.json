@@ -21,6 +21,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@noble/secp256k1": "^1.7.1",
     "axios": "^1.6.0",
     "body-parser": "^2.2.0",
     "express": "^5.1.0",
@@ -36,6 +37,7 @@
     "setupFiles": [
       "./jest.setup.js"
     ],
-    "testEnvironment": "node"
+    "testEnvironment": "node",
+    "forceExit": true
   }
 }

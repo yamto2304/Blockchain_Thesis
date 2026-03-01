@@ -19,7 +19,7 @@ const { MESSAGE_TYPES } = BroadcastService;
 class GossipService extends BroadcastService {
   constructor(nodes = [], options = {}) {
     super(nodes, options);
-    
+
     this.options = {
       ...this.options,
       heartbeatInterval: options.heartbeatInterval || 30000,
@@ -30,12 +30,10 @@ class GossipService extends BroadcastService {
     this.messageHistory = new Map(); // Để tránh duplicate messages
     this.peerHealth = new Map(); // Theo dõi sức khỏe của peers
     this.heartbeatTimer = null;
+    this._messageHistoryCleanupTimer = null; // Timer dọn dẹp messageHistory hết TTL (T3)
     this.isRunning = false;
     this.walletService = null; // Sẽ được inject từ bên ngoài
     this.selfUrl = options.selfUrl || null; // Full URL của node hiện tại (http://ip:port)
-    
-    
-    
   }
 
   /**
@@ -43,17 +41,18 @@ class GossipService extends BroadcastService {
    */
   async start() {
     if (this.isRunning) return;
-    
+
     this.isRunning = true;
     this.startTime = Date.now();
     this.startHeartbeat();
-    
+    this._startMessageHistoryCleanup(); // T3: bắt đầu TTL cleanup
+
     // Sync blockchain với peers khi khởi động
     if (this.nodes.length > 0) {
       logInfo('🔄 GossipService: Syncing blockchain with peers...');
       await this.syncBlockchain();
     }
-    
+
     this.eventEmitter.emit('started');
   }
 
@@ -62,9 +61,10 @@ class GossipService extends BroadcastService {
    */
   async stop() {
     if (!this.isRunning) return;
-    
+
     this.isRunning = false;
     this.stopHeartbeat();
+    this._stopMessageHistoryCleanup(); // T3: dừng TTL cleanup
     this.eventEmitter.emit('stopped');
   }
 
@@ -74,21 +74,57 @@ class GossipService extends BroadcastService {
   async cleanup() {
     // Dừng service
     await this.stop();
-    
+
     // Clear tất cả timers
     if (this.heartbeatTimer) {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
     }
-    
+    this._stopMessageHistoryCleanup(); // T3: đảm bảo cleanup timer đã dừng
+
     // Clear message history
     this.messageHistory.clear();
-    
+
     // Remove tất cả event listeners
     this.eventEmitter.removeAllListeners();
-    
+
     // Clear peer health
     this.peerHealth.clear();
+  }
+
+  // ════════════════════════════════════════════════════════════════════
+  // T3 – messageHistory TTL Cleanup
+  // ════════════════════════════════════════════════════════════════════
+
+  /**
+   * Bắt đầu timer dọn dẹp định kỳ các entries đã hết TTL trong messageHistory.
+   * Tránh memory leak khi chạy lâu dài.
+   * TTL được lấy từ this.options.messageTTL (mặc định 60000ms từ BroadcastService).
+   */
+  _startMessageHistoryCleanup() {
+    this._stopMessageHistoryCleanup(); // tránh timer trùng
+    const ttl = this.options.messageTTL || 60000;
+    this._messageHistoryCleanupTimer = setInterval(() => {
+      const now = Date.now();
+      let removed = 0;
+      for (const [id, entry] of this.messageHistory.entries()) {
+        if (now - entry.timestamp > ttl) {
+          this.messageHistory.delete(id);
+          removed++;
+        }
+      }
+      if (removed > 0) {
+        logInfo(`[GossipService] messageHistory TTL cleanup: removed ${removed} expired entries, ${this.messageHistory.size} remaining`);
+      }
+    }, ttl);
+  }
+
+  /** Dừng cleanup timer */
+  _stopMessageHistoryCleanup() {
+    if (this._messageHistoryCleanupTimer) {
+      clearInterval(this._messageHistoryCleanupTimer);
+      this._messageHistoryCleanupTimer = null;
+    }
   }
 
   /**
@@ -108,13 +144,13 @@ class GossipService extends BroadcastService {
 
     // Thêm metadata
     const enrichedMessage = this.enrichMessage(message);
-    
+
     // Lưu vào history để tránh duplicate
     const messageId = this.generateMessageId(enrichedMessage);
     if (this.messageHistory.has(messageId)) {
       return;
     }
-    
+
     this.messageHistory.set(messageId, {
       message: enrichedMessage,
       timestamp: Date.now()
@@ -127,14 +163,14 @@ class GossipService extends BroadcastService {
     });
 
     const results = await Promise.allSettled(promises);
-    
+
     // Log kết quả broadcast
     const successCount = results.filter(r => r.status === 'fulfilled').length;
     const failureCount = results.filter(r => r.status === 'rejected').length;
     logInfo(`📊 GossipService: Broadcast result - Success: ${successCount}, Failed: ${failureCount}`);
-    
 
-    
+
+
     this.eventEmitter.emit('broadcast', enrichedMessage);
   }
 
@@ -161,12 +197,12 @@ class GossipService extends BroadcastService {
    */
   async sendToPeer(peer, message) {
     let attempts = 0;
-    
+
     while (attempts < this.options.retryAttempts) {
       try {
         const response = await fetch(peer.url + '/gossip/receive', {
           method: 'POST',
-          headers: { 
+          headers: {
             'Content-Type': 'application/json',
             'X-Node-ID': this.getNodeId(),
             'X-Message-Type': message.type
@@ -184,11 +220,11 @@ class GossipService extends BroadcastService {
       } catch (error) {
         attempts++;
         this.updatePeerHealth(peer, false);
-        
+
         if (attempts >= this.options.retryAttempts) {
           // Chỉ log cho lỗi thực sự, không log cho peer offline/timeout
-          if (error.code !== 'ECONNREFUSED' && error.errno !== 'ECONNREFUSED' && 
-              error.code !== 'ETIMEDOUT' && error.errno !== 'ETIMEDOUT') {
+          if (error.code !== 'ECONNREFUSED' && error.errno !== 'ECONNREFUSED' &&
+            error.code !== 'ETIMEDOUT' && error.errno !== 'ETIMEDOUT') {
             // Lỗi thực sự - log chi tiết
             logError(`❌ Gossip tới ${peer.url} thất bại sau ${attempts} lần thử:`, error.message);
             logError('Chi tiết lỗi:', error);
@@ -234,16 +270,16 @@ class GossipService extends BroadcastService {
         timestamp: Date.now()
       });
 
-      
-      
+
+
       // Xử lý theo loại message
       await this.handleMessageByType(message);
-      
+
       // Forward message tới các peer khác (gossip protocol)
       await this.forwardMessage(message);
-      
+
       this.eventEmitter.emit('message_received', message);
-      
+
     } catch (error) {
       logError('Lỗi xử lý message:', error);
       this.eventEmitter.emit('message_error', message, error);
@@ -280,6 +316,13 @@ class GossipService extends BroadcastService {
       case MESSAGE_TYPES.HEARTBEAT:
         await this.handleHeartbeat(message.data);
         break;
+      case MESSAGE_TYPES.PBFT_MESSAGE:
+        // PBFT consensus messages (PRE-PREPARE/PREPARE/COMMIT/VIEW-CHANGE).
+        // GossipService không xử lý nội dung — chỉ emit event.
+        // PBFTNode.setupGossipListeners() đã đăng ký handler 'PBFT_MESSAGE'.
+        logInfo(`[GossipService] PBFT_MESSAGE from ${message.senderId}, forwarding to node handler`);
+        this.eventEmitter.emit('PBFT_MESSAGE', message);
+        break;
       default:
         logWarning('Không biết loại message:', message.type);
     }
@@ -302,7 +345,7 @@ class GossipService extends BroadcastService {
    */
   async handleNewTransaction(transactionData) {
     logInfo('🌐 GossipService: Received new transaction:', transactionData.hash);
-    
+
     if (this.walletService) {
       // Xử lý transaction với wallet service
       const result = await this.walletService.handleIncomingTransaction(transactionData);
@@ -314,7 +357,7 @@ class GossipService extends BroadcastService {
     } else {
       logWarning('⚠️  GossipService: No wallet service available');
     }
-    
+
     this.eventEmitter.emit('new_transaction', transactionData);
   }
 
@@ -337,16 +380,16 @@ class GossipService extends BroadcastService {
     }
 
     logInfo(`🔄 GossipService: Syncing blockchain and mempool with ${this.nodes.length} peers...`);
-    
+
     for (const peer of this.nodes) {
       try {
         // Sync blockchain info
         const blockchainResponse = await fetch(`${peer.url}/blockchain/info`);
         const blockchainData = await blockchainResponse.json();
-        
+
         if (blockchainData.success && blockchainData.blockchain) {
           logInfo(`📊 Peer ${peer.url}: ${blockchainData.blockchain.totalBlocks} blocks, last hash: ${blockchainData.blockchain.lastBlockHash?.substring(0, 20)}...`);
-          
+
           // Emit event để node có thể xử lý sync
           this.eventEmitter.emit('blockchain_sync_request', {
             peer: peer,
@@ -357,11 +400,11 @@ class GossipService extends BroadcastService {
         // Sync mempool
         const mempoolResponse = await fetch(`${peer.url}/mempool`);
         const mempoolData = await mempoolResponse.json();
-        
+
         if (mempoolData.success && mempoolData.mempool) {
           const txCount = mempoolData.mempool.transactions ? Object.keys(mempoolData.mempool.transactions).length : 0;
           logInfo(`📦 Peer ${peer.url}: ${txCount} transactions in mempool`);
-          
+
           // Emit event để node có thể sync mempool
           this.eventEmitter.emit('mempool_sync_request', {
             peer: peer,
@@ -462,10 +505,10 @@ class GossipService extends BroadcastService {
    */
   async handlePeerAnnouncement(announcementData) {
     logInfo('🌐 GossipService: Received peer announcement:', announcementData.peer?.nodeId);
-    
+
     if (announcementData.peer) {
       const peer = announcementData.peer;
-      
+
       // Kiểm tra xem peer đã tồn tại chưa
       const existingPeer = this.nodes.find(p => p.nodeId === peer.nodeId || p.url === peer.url);
       if (!existingPeer) {
@@ -473,10 +516,10 @@ class GossipService extends BroadcastService {
         this.addPeer(peer);
         logInfo(`✅ GossipService: Added new peer: ${peer.nodeId} (${peer.type})`);
         logInfo(`📊 GossipService: Total peers: ${this.nodes.length}`);
-        
+
         // Emit event để các component khác có thể xử lý
         this.eventEmitter.emit('peer_announced', peer);
-        
+
         // **QUAN TRỌNG: Gửi lại PEER_ANNOUNCEMENT của chính mình cho peer mới**
         // Điều này đảm bảo peer mới biết tất cả các node khác (Full Mesh)
         // Chỉ gửi nếu không phải là mining node (để tránh vòng lặp)
@@ -522,17 +565,17 @@ class GossipService extends BroadcastService {
       if (peer.url && this.selfUrl && peer.url === this.selfUrl) return false;
       return true;
     });
-    
+
     // Chỉ log forwarding cho các message quan trọng
     if (message.type !== 'HEARTBEAT') {
       logInfo(`🌐 GossipService: Forwarding ${message.type} to ${forwardPeers.length} peers`);
     }
-    
+
     const promises = forwardPeers.map(async peer => {
       try {
         await fetch(peer.url + '/gossip/receive', {
           method: 'POST',
-          headers: { 
+          headers: {
             'Content-Type': 'application/json',
             'X-Node-ID': this.getNodeId(),
             'X-Message-Type': message.type
@@ -605,7 +648,7 @@ class GossipService extends BroadcastService {
       nodeId: this.getNodeId(),
       timestamp: Date.now()
     });
-    
+
     await this.broadcast(message);
   }
 
@@ -618,7 +661,7 @@ class GossipService extends BroadcastService {
       if (this.nodes.length >= this.options.maxPeers) {
         return;
       }
-      
+
       this.nodes.push(peer);
       this.peerHealth.set(peer.url, { healthy: true, lastSeen: Date.now() });
       this.eventEmitter.emit('peer_added', peer);

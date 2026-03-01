@@ -1,6 +1,13 @@
 /**
- * SortedMempool: Mempool sử dụng sorted array với time-based ordering
- * Đơn giản, chỉ dựa trên thời gian
+ * SortedMempool – Time-ordered transaction pool (FIFO by submission timestamp).
+ *
+ * "Sorted" đề cập đến cơ chế internal: duy trì một sorted array để lấy TX
+ * theo thứ tự timestamp ascending (cũ nhất trước — first-in-first-out).
+ *
+ * KHÔNG có fee-based priority ordering.
+ * Để reference trong báo cáo/luận văn: "time-ordered mempool (FIFO by submission timestamp)".
+ *
+ * Storage: Map<hash, tx> cho O(1) lookup + sortedArray cho O(n) insert.
  */
 
 const { logInfo, logError } = require('../utils/logger');
@@ -8,23 +15,24 @@ const { logInfo, logError } = require('../utils/logger');
 class SortedMempool {
   constructor() {
     this.transactions = new Map()        // Map để tra cứu nhanh O(1) theo transaction hash
-    this.sortedTransactions = []         // Array được sắp xếp theo timestamp để duy trì thứ tự FIFO
+    this.sortedTransactions = []         // Array sắp xếp theo timestamp ASC (cũ nhất trước = FIFO)
     this.storage = null                  // BlockchainStorage instance để lưu/đọc dữ liệu từ file
     this.nodeId = null                   // ID của node sở hữu mempool này
-    
+
     this.maxSize = 10000                 // Số lượng transaction tối đa trong mempool
     this.cleanupInterval = 60000         // Khoảng thời gian tự động dọn dẹp (60 giây)
     this.maxAge = 3600000                // Tuổi tối đa của transaction trước khi bị xóa (1 giờ)
-    this.autoCleanupEnabled = false       // Tắt auto cleanup mặc định để tránh vòng lặp
-    
+    this.autoCleanupEnabled = false      // Tắt auto cleanup mặc định để tránh vòng lặp trong test
+
     this.stats = {
       totalAdded: 0,                     // Tổng số transaction đã thêm vào mempool
-      totalRemoved: 0,                    // Tổng số transaction đã xóa khỏi mempool
+      totalRemoved: 0,                   // Tổng số transaction đã xóa khỏi mempool
       expiredCount: 0                    // Số transaction bị xóa do hết hạn
     }
 
     this.setupAutoCleanup()              // Thiết lập timer tự động dọn dẹp transactions cũ
   }
+
 
   /**
    * Thiết lập storage và node ID
@@ -44,15 +52,15 @@ class SortedMempool {
 
     try {
       const transactions = await this.storage.loadMempool()
-      
+
       // Rebuild sorted array từ stored transactions
       this.transactions.clear()
       this.sortedTransactions = []
-      
+
       for (const [hash, transaction] of transactions.entries()) {
         await this.addTransactionInternal(transaction, false) // Không save lại
       }
-      
+
       logInfo(`✅ Node ${this.nodeId}: Sorted Mempool restored with ${this.transactions.size} transactions`)
       this.logStats()
     } catch (error) {
@@ -88,26 +96,26 @@ class SortedMempool {
       if (!this.validateTransaction(transaction)) {
         throw new Error('Invalid transaction structure')
       }
-      
+
       // Check mempool size
       if (this.transactions.size >= this.maxSize) {
         throw new Error('Mempool is full')
       }
-      
+
       // Add timestamp nếu chưa có
       if (!transaction.timestamp) {
         transaction.timestamp = Date.now()
       }
-      
+
       // Add to Map for quick lookup
       this.transactions.set(transaction.hash, transaction)
-      
+
       // Add to sorted array theo timestamp (cũ nhất trước)
       const item = {
         transaction: transaction,
         timestamp: transaction.timestamp
       }
-      
+
       // Insert vào vị trí đúng để duy trì thứ tự (timestamp cũ nhất trước)
       let insertIndex = this.sortedTransactions.length
       for (let i = 0; i < this.sortedTransactions.length; i++) {
@@ -117,15 +125,15 @@ class SortedMempool {
         }
       }
       this.sortedTransactions.splice(insertIndex, 0, item)
-      
+
       // Update statistics
       this.stats.totalAdded++
-      
+
       // Save to storage if needed
       if (shouldSave && this.storage) {
         await this.saveToStorage()
       }
-      
+
       return {
         success: true,
         message: 'Transaction added to sorted mempool',
@@ -162,29 +170,29 @@ class SortedMempool {
   async removeMinedTransactions(minedTransactionHashes) {
     try {
       let removedCount = 0
-      
+
       for (const hash of minedTransactionHashes) {
         const transaction = this.transactions.get(hash)
         if (transaction) {
           // Remove from Map
           this.transactions.delete(hash)
-          
+
           // Remove from sorted array
           const index = this.sortedTransactions.findIndex(item => item.transaction.hash === hash)
           if (index !== -1) {
             this.sortedTransactions.splice(index, 1)
           }
-          
+
           removedCount++
           this.stats.totalRemoved++
         }
       }
-      
+
       // Save to storage
       if (this.storage) {
         await this.saveToStorage()
       }
-      
+
       logInfo(`✅ Node ${this.nodeId}: Removed ${removedCount} mined transactions from sorted mempool`)
       return removedCount
     } catch (error) {
@@ -200,29 +208,29 @@ class SortedMempool {
     try {
       const now = Date.now()
       let removedCount = 0
-      
+
       // Check all transactions
       for (const [hash, transaction] of this.transactions.entries()) {
         if (now - transaction.timestamp > this.maxAge) {
           // Remove from Map
           this.transactions.delete(hash)
-          
+
           // Remove from sorted array
           const index = this.sortedTransactions.findIndex(item => item.transaction.hash === hash)
           if (index !== -1) {
             this.sortedTransactions.splice(index, 1)
           }
-          
+
           removedCount++
           this.stats.expiredCount++
         }
       }
-      
+
       // Save to storage
       if (this.storage) {
         await this.saveToStorage()
       }
-      
+
       logInfo(`✅ Node ${this.nodeId}: Cleaned up ${removedCount} old transactions`)
       return removedCount
     } catch (error) {
@@ -239,7 +247,7 @@ class SortedMempool {
     for (const [hash, tx] of this.transactions.entries()) {
       transactions[hash] = tx
     }
-    
+
     return {
       nodeId: this.nodeId,
       size: this.transactions.size,
@@ -264,19 +272,19 @@ class SortedMempool {
     try {
       this.transactions.clear()
       this.sortedTransactions = []
-      
+
       // Reset stats
       this.stats = {
         totalAdded: 0,
         totalRemoved: 0,
         expiredCount: 0
       }
-      
+
       // Save to storage
       if (this.storage) {
         await this.saveToStorage()
       }
-      
+
       logInfo(`✅ Node ${this.nodeId}: Sorted Mempool reset`)
       return true
     } catch (error) {
@@ -292,15 +300,15 @@ class SortedMempool {
     if (!transaction || typeof transaction !== 'object') {
       return false
     }
-    
+
     if (!transaction.from || !transaction.to || !transaction.amount) {
       return false
     }
-    
+
     if (typeof transaction.amount !== 'number' || transaction.amount <= 0) {
       return false
     }
-    
+
     return true
   }
 

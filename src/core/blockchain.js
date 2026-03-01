@@ -2,6 +2,7 @@ let sha256 = require('js-sha256')
 const { Block } = require('./block')
 const { GENESIS_PREVIOUS_HASH, MINING } = require('../config/global')
 const { logInfo, logError } = require('../utils/logger');
+const { computeBlockHash } = require('../utils/blockHash');
 
 const DIFFICULTY = MINING.DEFAULT_DIFFICULTY;
 const DIFFICULTY_PREFIX = '0'.repeat(DIFFICULTY);
@@ -117,6 +118,10 @@ class Blockchain {
         return this.blocks[this.blocks.length - 1]
     }
 
+    /**
+     * @deprecated generateHash() chị dùng trong PoW – sấp xoá.
+     * PBFT không cần mining puzzle. Genesis block vẫn dùng hàm này để khởi tạo ban đầu.
+     */
     generateHash(block) {
         let hash = sha256(block.key)
 
@@ -152,8 +157,9 @@ class Blockchain {
             totalTransactions: this.blocks.reduce((total, block) => total + (block.transactions ? block.transactions.length : 0), 0),
             lastBlockHash: this.blocks.length > 0 ? this.blocks[this.blocks.length - 1].hash : '',
             lastBlockTimestamp: this.blocks.length > 0 ? this.blocks[this.blocks.length - 1].timestamp : 0,
-            networkVersion: '1.0.0',
-            consensusMechanism: 'PoW'
+            networkVersion: '1.1.0',
+            /** @deprecated consensusMechanism PoW đã deprecated – chuyển sang PBFT */
+            consensusMechanism: 'PBFT (PoW deprecated)'
         }
     }
 
@@ -218,13 +224,99 @@ class Blockchain {
     }
 
     /**
+     * Validate blocks từ peer trong PBFT mode.
+     * Ngoài chain linkage, còn kiểm tra mỗi block (trừ genesis) có đủ commitProofs.
+     * Nếu được cung cấp cryptoService và peerPublicKeys, sẽ verify ECDSA signature của từng proof (T1).
+     *
+     * @param {Object[]} peerBlocks - Danh sách blocks từ peer
+     * @param {number} [totalNodes=4] - Tổng số nodes (để tính f)
+     * @param {Object} [options={}]
+     * @param {Object} [options.cryptoService] - CryptoService instance để verify ECDSA
+     * @param {Map|Object} [options.peerPublicKeys] - Map hoặc Object: nodeId → publicKey
+     * @returns {boolean}
+     */
+    validatePeerBlocksPBFT(peerBlocks, totalNodes = 4, options = {}) {
+        try {
+            // Bắt đầu bằng kiểm tra chain linkage (giống PoW)
+            if (!this.validatePeerBlocks(peerBlocks)) {
+                logError('❌ [PBFT sync] Chain linkage validation failed');
+                return false;
+            }
+
+            const f = Math.floor((totalNodes - 1) / 3);
+            const requiredProofs = 2 * f + 1;
+            const { cryptoService, peerPublicKeys } = options;
+
+            // Kiểm tra commitProofs cho mỗi block (bỏ qua genesis index=0)
+            for (let i = 1; i < peerBlocks.length; i++) {
+                const block = peerBlocks[i];
+
+                // ✅ FIX: Recompute hash từ content trước khi verify bất kỳ thứ gì
+                // Chống tấn công: peer có thể gửi block với block.hash được điều chỉnh
+                // trong khi commitProofs được ký trên hash đó vẫn có thể pass.
+                const recomputedHash = computeBlockHash(block);
+                if (block.hash !== recomputedHash) {
+                    logError(`❌ [PBFT sync] Block ${block.index}: hash mismatch — stored=${block.hash?.substring(0, 16)}... recomputed=${recomputedHash.substring(0, 16)}...`);
+                    return false;
+                }
+
+                const proofs = Array.isArray(block.commitProofs) ? block.commitProofs : [];
+
+                if (proofs.length < requiredProofs) {
+                    logError(`❌ [PBFT sync] Block ${block.index} has ${proofs.length} commitProofs, need ${requiredProofs} (f=${f}, n=${totalNodes})`);
+                    return false;
+                }
+
+                // T1: Verify ECDSA signature của từng proof nếu có cryptoService
+                if (cryptoService && peerPublicKeys) {
+                    const blockHash = block.hash;
+                    let validSigCount = 0;
+                    for (const proof of proofs) {
+                        // Hỗ trợ cả format mới {nodeId, signature} và format cũ (string) – backward-compat
+                        if (typeof proof === 'string') {
+                            validSigCount++; // format cũ: chỉ count, không verify sig
+                            continue;
+                        }
+                        const pubKey = (peerPublicKeys instanceof Map)
+                            ? peerPublicKeys.get(proof.nodeId)
+                            : peerPublicKeys[proof.nodeId];
+                        if (!pubKey || !proof.signature) {
+                            continue; // skip nếu thiếu thông tin (không có trong registry)
+                        }
+                        try {
+                            const payload = `COMMIT:${block.view}:${block.sequence}:${blockHash}`;
+                            if (cryptoService.verifyMessage(payload, proof.signature, pubKey)) {
+                                validSigCount++;
+                            } else {
+                                logError(`❌ [PBFT sync] Block ${block.index}: invalid COMMIT sig from ${proof.nodeId}`);
+                            }
+                        } catch (_) {
+                            // sig verify error – skip entry này
+                        }
+                    }
+                    if (validSigCount < requiredProofs) {
+                        logError(`❌ [PBFT sync] Block ${block.index} has only ${validSigCount} valid sigs, need ${requiredProofs}`);
+                        return false;
+                    }
+                }
+            }
+
+            logInfo(`✅ [PBFT sync] All ${peerBlocks.length} blocks validated (commitProofs OK)`);
+            return true;
+        } catch (error) {
+            logError('❌ Error validating peer blocks (PBFT):', error);
+            return false;
+        }
+    }
+
+    /**
      * Validate block structure trước khi mine
      * @param {Object} block - Block cần validate
      * @returns {boolean} - True nếu block structure hợp lệ
      */
     validateBlock(block) {
         try {
-            // Kiểm tra cơ bản
+            // Kiểm tra cơ bảnddddddd   
             if (!block || typeof block !== 'object') {
                 logInfo('❌ Block validation failed: Invalid block object');
                 return false;
@@ -269,11 +361,16 @@ class Blockchain {
     }
 
     /**
-     * Validate một block đơn lẻ từ peer
+     * Validate một block đơn lẻ từ peer.
+     * Hỗ trợ hai mode:
+     *   - 'pow'  (deprecated): kiểm tra hash prefix đổ khó. Chỉ dùng cho genesis block và tests cũ.
+     *   - 'pbft' (default):    kiểm tra commitProofs >= 2f+1. Dùng cho tất cả PBFT block.
      * @param {Object} block - Block cần validate
+     * @param {'pow'|'pbft'} [consensusMode='pbft'] - Mode kiểm tra consensus
+     * @param {number} [totalNodes=4] - Tổng số nodes (dùng tính f trong PBFT)
      * @returns {boolean} - True nếu block hợp lệ
      */
-    validateSingleBlock(block) {
+    validateSingleBlock(block, consensusMode = 'pbft', totalNodes = 4) {
         try {
             // Kiểm tra cơ bản
             if (!block || typeof block !== 'object') {
@@ -315,13 +412,33 @@ class Blockchain {
                 }
             }
 
-            // Kiểm tra hash có đúng format không (có đủ số 0 ở đầu)
-            if (!block.hash.startsWith(DIFFICULTY_PREFIX)) {
-                logInfo(`❌ Block validation failed: Hash does not meet difficulty requirement (need ${DIFFICULTY} leading zeros)`);
-                return false;
-            }
+            // ── Consensus-specific validation ──────────────────────────────────────────────────
+            if (consensusMode === 'pow') {
+                /**
+                 * @deprecated PoW validation – giữ để backward-compat với genesis và tests cũ.
+                 * Sẽ xoá khi tonàn bộ hệ thống chuyển sang PBFT.
+                 */
+                if (!block.hash.startsWith(DIFFICULTY_PREFIX)) {
+                    logInfo(`❌ [PoW-deprecated] Block hash does not meet difficulty requirement`);
+                    return false;
+                }
+            } else {
+                // PBFT mode: kiểm tra commitProofs >= 2f+1
+                const f = Math.floor((totalNodes - 1) / 3);
+                const requiredProofs = 2 * f + 1;
 
-            logInfo(`✅ Block validation passed: Block ${block.index} (${block.hash.substring(0, 20)}...)`);
+                // Genesis block (index=0) không cần commitProofs (khởi tạo bằng PoW)
+                if (block.index > 0) {
+                    const proofCount = Array.isArray(block.commitProofs) ? block.commitProofs.length : 0;
+                    if (proofCount < requiredProofs) {
+                        logError(`❌ [PBFT] Block validation failed: insufficient commitProofs (${proofCount} < ${requiredProofs} required for ${totalNodes} nodes)`);
+                        return false;
+                    }
+                }
+            }
+            // ──────────────────────────────────────────────────────────────────────
+
+            logInfo(`✅ Block validation passed [${consensusMode}]: Block ${block.index} (${block.hash.substring(0, 20)}...)`);
             return true;
         } catch (error) {
             logError('❌ Error validating single block:', error);

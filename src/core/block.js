@@ -6,10 +6,24 @@ class Block {
     this.index = index
     this.previousHash = previousHash
     this.hash = ""
+
+    /**
+     * @deprecated nonce chỉ dùng trong PoW (đã deprecated, sẽ xoá khi chuyển hẳn sang PBFT)
+     * Giữ lại để backward-compat với genesis block và 78 tests cũ
+     */
     this.nonce = 0
+
     this.transactions = []
     this.timestamp = Date.now()
     this.merkleRoot = this.calculateMerkleRoot()
+
+    // ── PBFT Consensus Fields ──────────────────────────────────────────────
+    // Chỉ set khi block được tạo qua PBFT (null = PoW block)
+    this.view = null          // View number (round) của PBFT khi proposing
+    this.sequence = null      // Sequence number trong view đó
+    this.proposer = null      // nodeId của Primary node đề xuất block này
+    this.commitProofs = []    // Array of { nodeId, signature } – 2f+1 COMMIT sigs
+    // ──────────────────────────────────────────────────────────────────────
   }
 
   /**
@@ -82,11 +96,15 @@ class Block {
   }
 
   /**
-   * Tính toán hash của block
-   * @returns {string} Hash của block
+   * Tính toán hash của block.
+   * Hash bao gồm PBFT fields khi đây là PBFT block (view !== null).
+   * @returns {string} Chuỗi dữ liệu để hash
    */
   get key() {
-    return JSON.stringify(this.transactions) + this.index + this.previousHash + this.nonce + this.timestamp + this.merkleRoot
+    const pbftSuffix = this.view !== null
+      ? `|view=${this.view}|seq=${this.sequence}|proposer=${this.proposer}`
+      : '' // PoW block: không thêm PBFT suffix
+    return JSON.stringify(this.transactions) + this.index + this.previousHash + this.nonce + this.timestamp + this.merkleRoot + pbftSuffix
   }
 }
 

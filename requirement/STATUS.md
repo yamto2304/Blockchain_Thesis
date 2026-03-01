@@ -1,8 +1,9 @@
 # 📊 PROJECT STATUS – VANET Blockchain Foundation
 
-> **Cập nhật lần cuối:** 2026-02-22  
-> File này thay thế: `accountBalance.md`, `coreFunctionUsage.md`, `peerSelection.md`  
+> **Cập nhật lần cuối:** 2026-02-23 (Thesis v2.1 – Benchmark Infrastructure)
+> File này thay thế: `accountBalance.md`, `coreFunctionUsage.md`, `peerSelection.md`
 > Xem chi tiết implementation trong `checkpoint.md`
+
 
 ---
 
@@ -48,122 +49,85 @@
 
 ---
 
-## 🟡 CẦN TIẾP TỤC IMPLEMENTATION
+## 🟢 ĐÃ HOÀN THÀNH – THESIS FEATURES (v2.0)
 
-### 1. Anonymous Transactions ⚡ **[THESIS CORE – PRIORITY 1]**
+### BFT Consensus (PBFT)
 
-**Hiện trạng:** Chưa implement. ECDSA với địa chỉ cố định – **không anonymous**.
+| Feature | File | Ghi chú |
+|---|---|---|
+| ✅ **PBFTService** | `src/consensus/pbftService.js` | 3 pha PRE-PREPARE/PREPARE/COMMIT + View Change |
+| ✅ **PBFTNode** | `src/node/pbftNode.js` | extends BlockchainNode, DI pattern |
+| ✅ **PBFT Routes** | `src/routes/pbft.js` | POST /pbft/propose, /prepare, /commit, /view-change; GET /status (view, seq, votes) |
+| ✅ **Block PBFT fields** | `src/core/block.js` | view, sequence, proposer, commitProofs[] – backward compat |
+| ✅ **Dual-mode validation** | `src/core/blockchain.js` | validateSingleBlock(mode='pbft'\|'pow') |
+| ✅ **PBFT Sync Validation** | `src/core/blockchain.js` | validatePeerBlocksPBFT() – reject chain giả khi sync |
+| ✅ **PBFT Gossip Listener** | `src/node/pbftNode.js` | setupGossipListeners() override – nhận PBFT_MESSAGE gossip |
+| ✅ **PBFT_MESSAGE in MESSAGE_TYPES** | `broadcastService.js` [NEW v2.1] | Fix critical: PBFT_MESSAGE đăng ký để validateMessage() không reject |
+| ✅ **PBFT_MESSAGE Gossip Handler** | `gossipService.js` [NEW v2.1] | case PBFT_MESSAGE emit event → PBFTNode xử lý |
+| ✅ **PBFT View Timeout Config** | `config/global.js` [NEW v2.1] | `PBFT.VIEW_TIMEOUT_MS` configurable (benchmark vs VANET) |
+| ✅ **PoW deprecated** | `src/core/blockchain.js` | generateHash(), nonce đánh dấu @deprecated |
+| ✅ **Unit Tests PBFT** | `test/consensus/pbftService.test.js` | **21 tests** + **4 tests validatePeerBlocksPBFT** – 100% pass |
 
-**Hướng implement khuyến nghị (theo thứ tự khả thi):**
+**PBFT Properties:**
+- Fault tolerance: chịu f node Byzantine khi n ≥ 3f+1 (min 4 nodes)
+- Block finality: deterministic (không rollback)
+- Signature: mỗi PBFT message có ECDSA signature via CryptoService
 
-| Approach | Độ phức tạp | Mức độ ẩn danh | Đánh giá |
-|---|---|---|---|
-| **Stealth Address** | Thấp | Trung bình | ⭐ **Khuyến nghị bắt đầu** – one-time address cho mỗi TX |
-| Ring Signature | Cao | Cao | Phức tạp, cần thư viện crypto ngoài |
-| CoinJoin/Mixing | Trung bình | Trung bình | Cần multi-party coordination |
-| ZKP (Zcash-style) | Rất cao | Rất cao | Không khả thi với timeline luận văn |
+### Anonymous Transactions (Stealth Address)
 
-**Stealth Address – Implementation khả thi:**
-```javascript
-// Người nhận publish scan key (public) + spend key (public)
-// Người gửi tạo one-time address từ scan key
-// Chỉ người nhận có thể phát hiện TX của mình bằng scan key (private)
-class StealthAddress {
-  static generate(recipientScanPubKey) {
-    const r = crypto.randomBytes(32); // ephemeral key
-    const R = ec.keyFromPrivate(r).getPublic(); // publish trong TX
-    const sharedSecret = recipientScanPubKey.mul(r); // ECDH
-    const stealthAddr = crypto.hash(sharedSecret) + spendPubKey;
-    return { stealthAddr, R }; // R đính kèm vào TX
-  }
-}
-```
+| Feature | File | Ghi chú |
+|---|---|---|
+| ✅ **StealthService** | `src/service/stealthService.js` | ECDH-based OTA: generateOTA, scan, derivePrivKey |
+| ✅ **Transaction factory** | `src/core/transaction.js` | isAnonymous, ephemeralPubKey – backward compat |
+| ✅ **WalletService stealth** | `src/service/walletService.js` | createStealthWallet(), getStealthAddress(), scanForStealthTX() |
+| ✅ **Stealth Routes** | `src/routes/wallet.js` | POST /create-stealth-wallet, /send-anonymous, /scan-stealth; GET /stealth-address/:name |
+| ✅ **Unit Tests Stealth** | `test/service/stealthService.test.js` | **14 tests** – 100% pass |
 
----
-
-### 2. BFT Consensus ⚡ **[THESIS CORE – PRIORITY 2]**
-
-**Hiện trạng:** Chỉ dùng Longest Chain Rule. Không Byzantine Fault Tolerant.
-
-**Hướng implement khuyến nghị:**
-
-| Approach | Độ phức tạp | Fault Tolerance | Đánh giá |
-|---|---|---|---|
-| **PBFT (Practical BFT)** | Trung bình | f < n/3 nodes lỗi | ⭐ **Khuyến nghị** – phù hợp VANET nhỏ |
-| Tendermint | Cao | f < n/3 | Tốt nhưng cần nhiều thời gian |
-| PoA (Proof of Authority) | Thấp | Tùy cấu hình | Đơn giản nhưng không fully BFT |
-
-**PBFT Flow:**
-```
-1. Client → Pre-prepare → Primary Node
-2. Primary → Prepare → All Replicas  
-3. Replicas → Prepare → All Replicas (2f+1 votes)
-4. Replicas → Commit → All Replicas (2f+1 votes)
-5. Commit → Execute TX
-```
+**Stealth Address Properties (Monero-style):**
+- Unlinkability: observer không biết OTA thuộc về ai
+- ECDH: r×S = s×R (Bob và Alice tính cùng shared_secret)
+- Thư viện: `@noble/secp256k1` v1.7.1 (CJS-compatible)
 
 ---
 
-### 3. Smart Peer Selection **[PRIORITY 3]**
+## 🟢 ĐÃ HOÀN THÀNH – BENCHMARK INFRASTRUCTURE (v2.1)
 
-**Hiện trạng:** `addPeer()` chỉ check `maxPeers`, không có strategy.
-
-**Hướng implement (đã design trong `peerSelection.md`):**  
-→ **Khuyến nghị:** Node Type-Based + Load-Aware (bỏ Geo vì cần GPS hardware)
-
-```javascript
-class PeerSelector {
-  selectPeers(availablePeers, nodeType, maxPeers) {
-    return availablePeers
-      .filter(p => !this.isOverloaded(p))     // load filter
-      .filter(p => this.isCompatible(p, nodeType)) // type filter
-      .sort((a, b) => b.score - a.score)     // score-based
-      .slice(0, maxPeers);
-  }
-}
-```
+| Feature | File | Mô tả |
+|---|---|---|
+| ✅ **TX Timestamps** | `transaction.js` | `submittedAt` (tạo) + `committedAt` (sau PBFT commit) → latency = diff |
+| ✅ **committedAt setter** | `pbftNode.js` | `_handlePBFTCommit()` set `tx.committedAt = block.timestamp` |
+| ✅ **GET /metrics** | `routes/health.js` | TPS rolling 10s + avg latency + mempool size |
+| ✅ **METRICS config** | `config/global.js` | `METRICS.TPS_WINDOW_MS = 10000`, latency buckets |
+| ✅ **validatePeerBlocksPBFT tests** | `blockchain.balance.test.js` | 4 tests: chain giả reject, chain hợp lệ accept |
 
 ---
 
-### 4. Auto Blockchain Sync on Startup **[PRIORITY 4]**
+## 📊 TỔNG KẾT TEST COVERAGE
 
-**Hiện trạng:** Node mới join không tự sync với peers có blockchain dài hơn.
-
-**Fix đơn giản:**
-```javascript
-// Thêm vào blockchainNode.js – sau khi start GossipService
-async syncOnStartup() {
-  for (const peer of this.gossipService.getPeers()) {
-    const res = await fetch(`${peer.url}/blockchain/info`);
-    const info = await res.json();
-    if (info.blockchain.totalBlocks > this.blockchain.blocks.length) {
-      await this.handleBlockchainSyncRequest({ peer, blockchainInfo: info.blockchain });
-    }
-  }
-}
-```
+| Module | File | Tests |
+|---|---|---|
+| Block Merkle | `test/core/block.merkleRoot.test.js` | 5 |
+| Balance + PBFT Sync | `test/core/blockchain.balance.test.js` | **17** (13+4) |
+| **PBFT Consensus** | `test/consensus/pbftService.test.js` | **21** |
+| Blockchain Routes | `test/routes/blockchain.routes.test.js` | 15 |
+| Resolve (Sync) | `test/node/resolve.test.js` | 4 |
+| Startup Sync | `test/node/syncOnStartup.test.js` | 6 |
+| Light Node | `test/node/block.lightNode.test.js` | ~5 |
+| Gossip Service | `test/service/gossipService.test.js` | ~30 |
+| **Stealth Address** | `test/service/stealthService.test.js` | **14** |
+| **TỔNG** | | **117 tests – 100% PASS** |
 
 ---
 
-### 5. Merkle Proof cho Balance (Light Client) **[PRIORITY 5]**
+## 🟡 Bước tiếp theo (Evaluation Phase)
 
-**Hiện trạng:** Merkle Proof đã implement cho TX verification nhưng **chưa có balance proof API** cho Light Client.
+| Task | Mức độ | Mô tả |
+|---|---|---|
+| Benchmark Script | 🔴 Thesis | Đo TPS, latency, block finality theo `thesis_plan_BFT_Anonymous.md §3` |
+| Stealth TX Overhead | 🔴 Thesis | So sánh latency stealth TX vs TX thường |
+| Multi-node PBFT Demo | 🟡 | Khởi động 4 nodes thực tế, demo fault tolerance (1 node fail) |
+| Smart Peer Selection | 🟢 | Chưa implement – lưu sang sau scope thesis |
 
-**Các API còn thiếu:**
-```
-GET /blockchain/balance/:address       → tính từ blockchain.calculateBalance()
-GET /blockchain/transactions/:address  → blockchain.getConfirmedTransactions()
-GET /block/:index/merkle-proof/:txIndex → block.getMerkleProof(txIndex)
-POST /block/verify-transaction         → verifyMerkleProof()
-POST /sync                             → blockchain.syncWithPeerData()
-```
-
-> [!NOTE]
-> `calculateBalance()` và `getConfirmedTransactions()` đã có, chỉ cần expose qua route.
-
----
-
-## 🔴 KHÔNG CÒN RELEVANT (Đã fix/outdated)
 
 | Item | Lý do |
 |---|---|
@@ -174,6 +138,8 @@ POST /sync                             → blockchain.syncWithPeerData()
 | ~~Inline routes trong BlockchainNode~~ | ✅ Refactored |
 | ~~nodes.js legacy pattern~~ | ✅ Rewritten |
 | ~~WalletService hardcoded GossipService~~ | ✅ Removed |
+| ~~syncOnStartup dùng Longest Chain Rule~~ | ✅ Fixed – `validatePeerBlocksPBFT()` |
+| ~~PBFT_MESSAGE không đăng ký trong MESSAGE_TYPES~~ | ✅ Fixed – bổ sung vào broadcastService.js + gossipService.js |
 
 ---
 
@@ -183,7 +149,9 @@ POST /sync                             → blockchain.syncWithPeerData()
 |---|---|---|
 | Balance source of truth | `blockchain.calculateBalance()` | Đúng theo blockchain design |
 | Account model | Account-based (Ethereum style) | Đơn giản hơn UTXO, phù hợp scope |
-| Consensus | PoW + Longest Chain (hiện tại) → PBFT (mục tiêu) | Thesis yêu cầu BFT |
+| **Consensus** | **PBFT** (PoW deprecated) | Thesis yêu cầu BFT tolerance |
+| **Anonymous TX** | **Stealth Address ECDH** | Monero-style, phù hợp secp256k1 |
 | Peer Discovery | Manual + Gossip announcement | DNS/DHT quá phức tạp cho scope |
 | Storage | JSON file-based | Đủ cho prototype, dễ debug |
-| Mining Difficulty | `config/global.js` → `DEFAULT_DIFFICULTY=4` | Single source of truth |
+| Mining Difficulty | `config/global.js` → `DEFAULT_DIFFICULTY=4` | Single source of truth (PoW deprecated nhưng giữ cho genesis) |
+| EC crypto library | `@noble/secp256k1` v1.7.1 | CJS-compatible, pure JS, đã được audit |

@@ -10,25 +10,33 @@ const MESSAGE_TYPES = {
   BLOCK_RESPONSE: 'BLOCK_RESPONSE',          // Phản hồi với block được yêu cầu
   CHAIN_SYNC_REQUEST: 'CHAIN_SYNC_REQUEST',  // Yêu cầu đồng bộ blockchain
   CHAIN_SYNC_RESPONSE: 'CHAIN_SYNC_RESPONSE', // Phản hồi đồng bộ blockchain
-  
+
   // Network Management Messages
   PEER_DISCOVERY: 'PEER_DISCOVERY',         // Khám phá peer mới
   PEER_ANNOUNCEMENT: 'PEER_ANNOUNCEMENT',   // Thông báo peer mới
   PEER_LEAVE: 'PEER_LEAVE',                 // Thông báo peer rời mạng
   HEARTBEAT: 'HEARTBEAT',                   // Kiểm tra sức khỏe peer
-  
+
   // Mining Messages
   MINING_REQUEST: 'MINING_REQUEST',          // Yêu cầu mining
   MINING_RESPONSE: 'MINING_RESPONSE',        // Phản hồi mining
   DIFFICULTY_ADJUSTMENT: 'DIFFICULTY_ADJUSTMENT', // Điều chỉnh độ khó
-  
+
   // Consensus Messages
   CONSENSUS_VOTE: 'CONSENSUS_VOTE',          // Vote trong consensus
   CONSENSUS_PROPOSAL: 'CONSENSUS_PROPOSAL',  // Proposal trong consensus
   CONSENSUS_FINALIZE: 'CONSENSUS_FINALIZE',  // Finalize consensus
-  
+
   // Custom Messages (cho extension)
-  CUSTOM: 'CUSTOM'                          // Message tùy chỉnh
+  CUSTOM: 'CUSTOM',                         // Message tùy chỉnh
+
+  // === PBFT Consensus Messages ===
+  // Dùng bởi PBFTNode._broadcastPBFTMessage() để lan truyền consensus messages qua Gossip.
+  // Phải được đăng ký ở đây để validateMessage() không reject chúng.
+  PBFT_MESSAGE: 'PBFT_MESSAGE',              // Bao gồm PRE-PREPARE/PREPARE/COMMIT/VIEW-CHANGE
+
+  // CHAIN_SYNC alias (GossipService.handleMessageByType dùng MESSAGE_TYPES.CHAIN_SYNC)
+  CHAIN_SYNC: 'CHAIN_SYNC'                  // Đồng bộ chain (alias cho CHAIN_SYNC_REQUEST)
 };
 
 /**

@@ -1,4 +1,5 @@
 const CryptoService = require('./cryptoService');
+const StealthService = require('./stealthService');
 const fs = require('fs').promises;
 const path = require('path');
 const { logInfo, logError, logWarning } = require('../utils/logger');
@@ -257,12 +258,12 @@ class WalletService {
         nodeId: this.nodeId // Thêm thông tin node tạo transaction
       };
 
-      // Ký transaction với private key (BƯỚC 1.2: Digital Signing)
+      // Bước 1: Hash content TX (hash-then-sign standard)
+      transaction.hash = this.cryptoService.hashTransaction(transaction);
+
+      // Bước 2: Ký transaction trên tx.hash (BƯỚC 1.2: Digital Signing)
       const signature = this.cryptoService.signTransaction(transaction, fromWallet.wallet.privateKey);
       transaction.signature = signature;
-
-      // Tạo hash cho transaction
-      transaction.hash = this.cryptoService.hashTransaction(transaction);
 
       // Validate transaction cơ bản (không cần blockchain)
       if (!this.validateTransactionStructure(transaction)) {
@@ -565,6 +566,114 @@ class WalletService {
     this.activeWallet = null;
     logInfo(`✅ Node ${this.nodeId}: Logged out of wallet`);
   }
+  /**
+   * Tạo Stealth Wallet với 2 key pairs (scan + spend).
+   * Lưu vào file riêng: `{walletName}_stealth.json`
+   *
+   * Phân biệt với wallet thường:
+   *   - Wallet thường: 1 key pair ECDSA (dùng CryptoService PEM format)
+   *   - Stealth wallet: 2 key pairs secp256k1 raw scalar (hex format, dùng @noble/secp256k1)
+   *
+   * @param {string} walletName - Tên wallet stealth
+   * @returns {Object} stealth wallet info (public keys only, không include private keys trong response)
+   */
+  async createStealthWallet(walletName) {
+    try {
+      const stealthKeys = StealthService.generateStealthWallet();
+
+      const stealthWallet = {
+        name: walletName,
+        type: 'stealth',
+        scanPubKey: stealthKeys.scanPubKey,
+        scanPrivKey: stealthKeys.scanPrivKey,   // SENSITIVE: chỉ lưu local
+        spendPubKey: stealthKeys.spendPubKey,
+        spendPrivKey: stealthKeys.spendPrivKey,  // SENSITIVE: chỉ lưu local
+        createdAt: new Date().toISOString()
+      };
+
+      const stealthFile = require('path').join(this.walletsPath, `${walletName}_stealth.json`);
+      await require('fs').promises.writeFile(stealthFile, JSON.stringify(stealthWallet, null, 2), 'utf8');
+
+      logInfo(`✅ Stealth wallet '${walletName}' created for node ${this.nodeId}`);
+
+      // Chỉ trả về public info (private keys không expose qua API)
+      return {
+        success: true,
+        stealthWallet: {
+          name: walletName,
+          type: 'stealth',
+          scanPubKey: stealthKeys.scanPubKey,
+          spendPubKey: stealthKeys.spendPubKey,
+          createdAt: stealthWallet.createdAt
+        }
+      };
+    } catch (error) {
+      logError(`❌ createStealthWallet error:`, error);
+      return { success: false, error: error.message };
+    }
+  }
+
+  /**
+   * Lấy Stealth Address công khai của một wallet (để publish cho sender).
+   * @param {string} walletName
+   * @returns {{ scanPubKey: string, spendPubKey: string } | null}
+   */
+  async getStealthAddress(walletName) {
+    try {
+      const stealthFile = require('path').join(this.walletsPath, `${walletName}_stealth.json`);
+      const raw = await require('fs').promises.readFile(stealthFile, 'utf8');
+      const w = JSON.parse(raw);
+      return { scanPubKey: w.scanPubKey, spendPubKey: w.spendPubKey };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Load full stealth wallet (private keys included – chỉ dùng nội bộ).
+   * @param {string} walletName
+   * @returns {Object|null}
+   */
+  async _loadStealthWallet(walletName) {
+    try {
+      const stealthFile = require('path').join(this.walletsPath, `${walletName}_stealth.json`);
+      const raw = await require('fs').promises.readFile(stealthFile, 'utf8');
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Scan blockchain tìm stealth TX thuộc về wallet.
+   * @param {string} walletName - Tên stealth wallet của receiver
+   * @returns {Array<Object>} - Danh sách stealth TX tìm được
+   */
+  async scanForStealthTX(walletName) {
+    try {
+      if (!this.blockchain) {
+        return { success: false, error: 'Blockchain not available' };
+      }
+
+      const stealthWallet = await this._loadStealthWallet(walletName);
+      if (!stealthWallet) {
+        return { success: false, error: `Stealth wallet '${walletName}' not found` };
+      }
+
+      const txs = StealthService.scanTransactions(
+        this.blockchain,
+        stealthWallet.scanPrivKey,
+        stealthWallet.spendPubKey
+      );
+
+      logInfo(`[WalletService] Stealth scan for '${walletName}': found ${txs.length} TX`);
+      return { success: true, transactions: txs, count: txs.length };
+    } catch (error) {
+      logError(`❌ scanForStealthTX error:`, error);
+      return { success: false, error: error.message };
+    }
+  }
 }
 
-module.exports = WalletService; 
+module.exports = WalletService;
+

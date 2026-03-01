@@ -1,0 +1,590 @@
+# 🏗️ VANET Blockchain Foundation – Kiến Trúc Hệ Thống
+
+> **Trạng thái:** Ổn định – các thành phần đã được triển khai v2.3.  
+> **Cập nhật lần cuối:** 2026-02-27  
+> **Phiên bản:** 2.3.0
+
+---
+
+## 1. Tổng Quan
+
+**VANET Blockchain Foundation** là nền tảng blockchain P2P phục vụ nghiên cứu trong môi trường **VANET (Vehicular Ad-hoc Network)**. Hai tính năng thesis cốt lõi đã hoàn thành:
+
+| Thuộc tính | Giá trị |
+|---|---|
+| **Ngôn ngữ** | Node.js (CommonJS) |
+| **Framework** | Express.js 5.x |
+| **Mật mã** | ECDSA secp256k1, SHA-256, ECDH (@noble/secp256k1) |
+| **Storage** | JSON file-based (prototype) |
+| **Consensus** | **PBFT** (replacing PoW – deprecated) |
+| **Anonymous TX** | **Stealth Address** (ECDH-based OTA) |
+| **TX Signing** | Hash-then-sign standard (v2.2): `tx.hash = SHA-256(content)`, `signature = ECDSA_sign(tx.hash)` |
+| **Testing** | Jest 29 + Supertest – **131 tests, 100% pass** |
+
+---
+
+## 2. Layered Architecture
+
+```
+┌─────────────────────────────────────────────┐
+│             Layer 4 – API Layer             │
+│  /blockchain /wallet /gossip /pbft /nodes   │
+└───────────────────┬─────────────────────────┘
+                    │ depends on
+┌───────────────────▼─────────────────────────┐
+│       Layer 3 – Consensus Layer             │
+│  PBFTService  (3-phase + view change, DI)   │
+└───────────────────┬─────────────────────────┘
+                    │ depends on
+┌───────────────────▼─────────────────────────┐
+│         Layer 2 – Service Layer             │
+│  WalletService  CryptoService  StealthSvc   │
+│  (key/wallet)   (ECDSA,SHA256) (ECDH OTA)   │
+└───────────────────┬─────────────────────────┘
+                    │ depends on
+┌───────────────────▼─────────────────────────┐
+│          Layer 1 – Core Layer               │
+│  Blockchain   Block   Merkle   SortedMempool│
+│  calculateBalance()  validateSingleBlock()  │
+└───────────────────┬─────────────────────────┘
+                    │ depends on
+┌───────────────────▼─────────────────────────┐
+│         Layer 0 – Network Layer             │
+│  GossipService  (P2P broadcast, heartbeat)  │
+│  syncOnStartup()  validatePeerBlocks()      │
+└─────────────────────────────────────────────┘
+```
+
+**Nguyên tắc chính:** Mỗi layer chỉ phụ thuộc vào layer bên dưới, không ngược lại. DI (Dependency Injection) được dùng xuyên suốt để tránh circular dependency.
+
+---
+
+## 3. Các Loại Node
+
+| Loại Node | File | Mô tả |
+|---|---|---|
+| **Full Node** | [blockchainNode.js](file:///d:/Education/HUST/Master/MasterThesis/Blockchain/Foundation/src/node/blockchainNode.js) | Lưu đầy đủ blockchain, P2P, API, auto-sync |
+| **PBFT Node** | [pbftNode.js](file:///d:/Education/HUST/Master/MasterThesis/Blockchain/Foundation/src/node/pbftNode.js) | extends BlockchainNode + PBFTService (DI); override syncOnStartup + setupGossipListeners |
+| **Light Node** | [lightNode.js](file:///d:/Education/HUST/Master/MasterThesis/Blockchain/Foundation/src/node/lightNode.js) | Chỉ lưu block headers, truy vấn qua Light Client API |
+| **Mining Node** | [miningNode.js](file:///d:/Education/HUST/Master/MasterThesis/Blockchain/Foundation/src/node/miningNode.js) | PoW mining – **@deprecated**, thay bằng PBFTNode |
+
+### Node Inheritance
+
+```
+BlockchainNode  (Full Node – base class)
+    └── PBFTNode  (PBFT Consensus – extends BlockchainNode)
+    └── LightNode (Block headers only)
+```
+
+---
+
+## 4. Cấu Trúc Thư Mục
+
+```
+Foundation/
+├── app.js                        ← Entry point (khởi động BlockchainNode / PBFTNode)
+├── src/
+│   ├── config/
+│   │   └── global.js             ← Centralized config: difficulty, ports, genesis hash,
+│   │                                PBFT.VIEW_TIMEOUT_MS, METRICS.TPS_WINDOW_MS
+│   ├── consensus/
+│   │   └── pbftService.js        ← PBFT state machine (PRE-PREPARE/PREPARE/COMMIT + View Change)
+│   ├── core/
+│   │   ├── blockchain.js         ← Blockchain + calculateBalance() + validateSingleBlock()
+│   │   │                            + validatePeerBlocks() + validatePeerBlocksPBFT()
+│   │   ├── block.js              ← Block structure + Merkle root + PBFT fields (view/seq/proposer/commitProofs)
+│   │   ├── merkle.js             ← getMerkleProof() + verifyMerkleProof()
+│   │   ├── sortedMempool.js      ← Time-ordered mempool (FIFO by timestamp, max 10k TX, 1h expiry)
+│   │   ├── transaction.js        ← TX factory: isAnonymous, ephemeralPubKey, submittedAt/committedAt
+│   │   └── blockchainStorage.js  ← JSON file persistence
+│   ├── network/broadcast/
+│   │   ├── interfaces/
+│   │   │   └── broadcastService.js ← Abstract class + MESSAGE_TYPES enum (bao gồm PBFT_MESSAGE)
+│   │   └── protocols/gossip/
+│   │       └── gossipService.js  ← P2P gossip: broadcast, dedup (TTL Map), heartbeat, peer health
+│   ├── node/
+│   │   ├── blockchainNode.js     ← Full node: Express server, routes, syncOnStartup, gossip
+│   │   ├── pbftNode.js           ← PBFT node: DI PBFTService, setupGossipListeners override
+│   │   ├── lightNode.js          ← Light node
+│   │   └── miningNode.js         ← @deprecated (PoW only)
+│   ├── routes/                   ← 7 domain route files (tách từ blockchainNode)
+│   │   ├── blockchain.js         ← Blockchain data + Light Client APIs + Merkle proof + Sync
+│   │   ├── wallet.js             ← Wallet CRUD + Transaction + Stealth Address
+│   │   ├── pbft.js               ← PBFT protocol routes (propose/prepare/commit/view-change/status)
+│   │   ├── gossip.js             ← P2P network management
+│   │   ├── mempool.js            ← Mempool query
+│   │   ├── health.js             ← Health check + /metrics benchmark + database info
+│   │   └── nodes.js              ← Node/peer registry
+│   ├── service/
+│   │   ├── walletService.js      ← Key management + Stealth Wallet; inject blockchain qua DI
+│   │   ├── cryptoService.js      ← ECDSA secp256k1, SHA-256, sign/verify
+│   │   └── stealthService.js     ← ECDH OTA: generateOTA, scanTransactions, derivePrivKey
+│   └── utils/
+│       ├── logger.js             ← logInfo / logError / logWarning (timestamp prefix)
+│       └── blockHash.js          ← computeBlockHash() – shared PBFT block hash utility (v2.3)
+├── test/
+│   ├── consensus/pbftService.test.js      ← 21 tests PBFT state machine
+│   ├── core/
+│   │   ├── blockchain.balance.test.js     ← 13 tests balance + 4 tests validatePeerBlocksPBFT
+│   │   ├── blockchain.pbftSync.test.js    ← 6 tests validatePeerBlocksPBFT T1–T6 (hash recomputation, v2.3)
+│   │   └── block.merkleRoot.test.js       ← 5 tests Merkle
+│   ├── node/
+│   │   ├── syncOnStartup.test.js          ← 6 tests auto-sync
+│   │   ├── resolve.test.js                ← 4 tests chain resolve
+│   │   └── block.lightNode.test.js        ← ~5 tests light node
+│   ├── routes/blockchain.routes.test.js   ← 15 tests API routes
+│   └── service/
+│       ├── gossipService.test.js          ← ~30 tests gossip
+│       └── stealthService.test.js         ← 14 tests stealth address
+├── requirement/
+│   ├── technicalPointImportant.md  ← Lỗ hổng & biện pháp khắc phục
+│   ├── STATUS.md                   ← Done/pending tracker
+│   └── projectTarget.md            ← Function registry
+└── projectReport/
+    ├── architecture.md             ← (file này)
+    ├── api_reference.md            ← Tài liệu API đầy đủ
+    └── project_design_report.md    ← Tính năng, thiết kế, roadmap
+```
+
+---
+
+## 5. Route Organization
+
+```
+Route file          Prefix          Endpoints
+─────────────────────────────────────────────────────────────
+blockchain.js    /blockchain     GET /, /info, /balance/:addr,
+                                 /transactions/:addr,
+                                 /block/:i/merkle-proof/:j,
+                                 /block/:i/validate
+                                 POST /verify-transaction, /sync
+
+wallet.js        /wallet         POST /create, /transaction,
+                                 /send-cross-node, /login, /logout,
+                                 /create-stealth-wallet, /send-anonymous,
+                                 /scan-stealth
+                                 GET  /list, /active,
+                                 /:address/balance,
+                                 /stealth-address/:name
+
+pbft.js          /pbft           POST /propose, /prepare,
+                                 /commit, /view-change,
+                                 /auto-propose/start, /auto-propose/stop
+                                 GET  /status
+
+gossip.js        /gossip         GET  /peers, /status
+                                 POST /peers, /receive, /broadcast,
+                                 /blocks, /transactions, /start, /stop
+                                 DELETE /peers/:url
+
+mempool.js       /mempool        GET  /
+
+health.js        /               GET  /health, /metrics, /database/info
+                                 POST /transaction/broadcast
+
+nodes.js         /nodes          GET  /
+                                 POST /register
+```
+
+Chi tiết từng endpoint: xem [api_reference.md](file:///d:/Education/HUST/Master/MasterThesis/Blockchain/Foundation/projectReport/api_reference.md)
+
+---
+
+## 6. Cấu Trúc Block & Các Thành Phần Core
+
+### 6.1 Block Object – Tất Cả Fields
+
+```javascript
+{
+  // Core fields
+  index:        number,          // Block index (0 = genesis)
+  previousHash: string,          // SHA-256 hash của block trước
+  hash:         string,          // SHA-256(block.key) — xem §6.2
+  nonce:        number,          // @deprecated – PoW nonce, giữ cho genesis + backward-compat
+  transactions: Array<TX>,       // Danh sách TX (có thể rỗng)
+  timestamp:    number,          // Unix ms
+  merkleRoot:   string,          // SHA-256 Merkle root của transactions
+
+  // PBFT Consensus fields (null = PoW / genesis block)
+  view:         number | null,   // View number khi propose
+  sequence:     number | null,   // Sequence number trong view
+  proposer:     string | null,   // nodeId của Primary node
+  commitProofs: Array<{nodeId: string, signature: string | null}>
+                               // ECDSA signature của COMMIT message từ mỗi validator
+                               // nếu signature = null: node kông có private key tể sign
+                               // đủ 2f+1 entries, verify khi sync
+}
+```
+
+### 6.2 Block Hash – Hai Code Paths
+
+> [!IMPORTANT]
+> **Có hai cách tính block hash — chỉ PBFT path được dùng cho consensus:**
+
+| Path | Dùng cho | Hàm | Input |
+|---|---|---|---|
+| **PoW path** (deprecated) | Genesis block | `blockchain.generateHash()` → `sha256(block.key)` | `JSON.stringify(txs) + index + prevHash + nonce + timestamp + merkleRoot [+ pbft suffix]` |
+| **PBFT path** (active) | Tất cả PBFT blocks | `computeBlockHash()` (`src/utils/blockHash.js`) | `JSON.stringify({index, previousHash, merkleRoot, timestamp, transactions})` |
+
+`computeBlockHash()` là **single source of truth** cho PBFT block hash (v2.3) — dùng chung bởi:
+- `pbftService._hashBlock()` (ký/verify consensus messages)
+- `blockchain.validatePeerBlocksPBFT()` (recompute + verify khi sync)
+
+**`commitProofs` không tham gia vào hash.** Hash được tính tại PRE-PREPARE (trước khi có votes). commitProofs được gắn vào block *sau* khi đủ 2f+1 COMMIT votes — là metadata phục vụ sync validation.
+
+**Thứ tự thời gian:**
+```
+Primary tạo block → computeBlockHash() → ký PRE-PREPARE
+  → backups gửi PREPARE + COMMIT votes
+  → đủ 2f+1 → block.commitProofs = [{nodeId:'node-1',signature:'...'}, ...]
+  → blockchain.addBlock() lưu block vào chain
+```
+
+### 6.3 SortedMempool – Cơ Chế Thực Tế
+
+`SortedMempool` sắp xếp transactions theo **timestamp ascending** (cũ nhất trước). Đây là **time-based FIFO** — không phải fee-based priority.
+
+| Thuộc tính | Giá trị |
+|---|---|
+| Storage | `Map<hash, tx>` (O(1) lookup) + `sortedArray` (O(n) insert) |
+| Sort tiêu chí | `tx.timestamp` ascending |
+| Fee priority | ❌ Không có |
+| Max size | 10,000 transactions |
+| Auto-cleanup | TX > 1 giờ bị xóa (disabled mặc định) |
+
+> **Lý do tên "Sorted":** Đề cập đến cơ chế internal (luôn duy trì sorted array), không phải chính sách priority. Trong báo cáo luận văn nên dùng: "time-ordered mempool (FIFO by submission timestamp)".
+
+### 6.4 Transaction Object – Tất Cả Fields
+
+```javascript
+{
+  from:          string,    // SHA-256(senderPublicKey)
+  to:            string,    // SHA-256(receiverPublicKey) hoặc OTA nếu stealth TX
+  amount:        number,
+  timestamp:     number,    // Unix ms khi tạo TX
+  submittedAt:   number,    // Set ngay khi createTransaction() được gọi (= lúc client submit)
+  committedAt:   number|null, // null → set = block.timestamp khi _handlePBFTCommit()
+  signature:     string,    // ECDSA secp256k1 (hex)
+  hash:          string,    // SHA-256 của TX fields
+  // Stealth-only fields (omitted nếu không phải stealth TX)
+  isAnonymous:   true,
+  ephemeralPubKey: string   // R = r×G, compressed 33 bytes → 66 hex chars
+}
+```
+
+**Latency measurement:** `committedAt - submittedAt` = end-to-end latency từ góc client, bao gồm mempool waiting time + PBFT consensus time.
+
+### 6.5 TX Hash và Signature – Chi Tiết Chính Xác
+
+```
+[1] Hash TX trước (hash-then-sign – v2.2):
+    data = JSON.stringify({ from, to, amount, timestamp })    ← 4 fields, KHÔNG include signature
+    tx.hash = SHA-256(data)                                   ← 64 hex chars, stable trước/sau ký
+    ★ ephemeralPubKey không tham gia vào hash
+
+[2] Ký trên hash:
+    tx.signature = ECDSA_sign(tx.hash, senderPrivKey)         ← SHA256withECDSA, base64
+    ★ Không ký trên raw JSON — đúng chuẩn Bitcoin/Ethereum
+```
+
+> [!NOTE]
+> **ephemeralPubKey không tham gia vào hash hay signature.** `tx.hash` là fingerprint thuần của **content** — ổn định trước và sau khi ký. Hash unique vì `tx.to` khác nhau (OTA hex ≠ regular address). ephemeralPubKey được lưu riêng trong TX object cho stealth scan.
+
+---
+
+## 7. Stealth Address – Variant và Giao Thức
+
+### 7.1 Dual-Key Variant (Monero-style)
+
+Implement **Dual-Key Stealth Address** theo cơ chế Monero (van Saberhagen, 2013):
+
+| Key | Cặp | Chức năng |
+|---|---|---|
+| `scanPrivKey` / `scanPubKey` | (s, S=s×G) | Alice dùng để **scan** blockchain |
+| `spendPrivKey` / `spendPubKey` | (p, P=p×G) | Alice dùng để **spend** TX |
+
+**View delegation:** Alice có thể trao `scanPrivKey` cho auditor để scan mà không có quyền spend.
+
+### 7.2 Giao Thức Đầy Đủ
+
+```
+Bob gửi TX ẩn danh cho Alice:
+  r ← random ephemeral scalar
+  R = r × G                         (33 bytes compressed, publish trong TX)
+  shared_secret = r × S             (ECDH với scanPubKey của Alice)
+  t = SHA-256(shared_secret[1:]) mod n
+  OTA = t×G + P                     (one-time address, 33 bytes compressed hex)
+  TX = { to: OTA, ephemeralPubKey: R, isAnonymous: true }
+
+Alice scan:
+  shared_secret' = s × R
+  candidateOTA = SHA-256(shared_secret'[1:]) × G + P
+  nếu candidateOTA === TX.to → TX này của Alice
+
+Alice spend:
+  one_time_privkey = (t + p) mod n
+  verify: one_time_privkey × G = OTA ✓
+```
+
+**ephemeralPubKey format:** Compressed secp256k1 point, **33 bytes → 66 hex chars**.
+
+> [!IMPORTANT]
+> **TX.to trong Stealth TX là EC point (compressed hex, 66 chars), KHÔNG phải hash của EC point.**
+>
+> - `OTA.toHex(true)` trong stealthService.js trả về compressed secp256k1 point hex, là `02/03` prefix + 32-byte x-coordinate
+> - `candidateOTA` được so sánh trực tiếp với `tx.to` bằng string equality (không hash)
+> - Trong API response, field `"to"` trong stealth TX có dạng `"02abc123..."` (66 hex chars)
+
+---
+
+## 8. PBFT – Chi Tiết Cơ Chế
+
+### 8.1 Message Deduplication
+
+Mỗi message được track bằng key: `"TYPE:view:seq:nodeId"`. Message đã thấy → reject ngay, không xử lý lại.
+
+| Loại message | Xử lý |
+|---|---|
+| Duplicate (cùng key) | Reject ngay |
+| Stale view (view < current view) | Reject |
+| **Future view (view > current view)** | **Buffer trong `messageBuffer` Map** (T2) |
+
+**Sau View Change:** `_flushBufferedMessages(newView)` replay tất cả messages đã buffer cho view mới.
+
+### 8.2 View Change – Ai Trigger, Khi Nào
+
+- **Bất kỳ node nào** (kể cả Primary) có thể trigger view change khi timer hết hạn
+- Timer start tại: `propose()` (Primary) và `onPrePrepare()` (Backup)
+- Timer stop khi: đủ 2f+1 PREPARE votes (PREPARED state)
+- Primary được xác định: `primary_index = view mod totalNodes` (round-robin)
+
+```
+Primary fail → backups timeout → gửi VIEW-CHANGE (newView = view+1)
+→ đủ 2f+1 VIEW-CHANGE → view tăng → Primary mới = nodes[newView mod n]
+→ _resetRoundState() → pendingBlock = null
+→ **Nếu Primary mới + mempool có TX: auto-propose ngay (T4)**
+→ Nếu mempool rỗng: Primary mới chờ proposeBlock() tiếp theo
+```
+
+> Transactions từ block cũ vẫn còn trong mempool → không bị mất, sẽ vào block tiếp theo.
+
+### 8.3 Block Proposal Trigger
+
+`proposeBlock()` hỗ trợ hai mode:
+
+| Mode | Cách kích hoạt | Dùng cho |
+|---|---|---|
+| **Manual** | Benchmark script gọi trực tiếp vía HTTP | Đo TPS controlled throughput |
+| **Auto-proposal loop** | `POST /pbft/auto-propose/start` với `{intervalMs, txThreshold}` (T5) | Production-like behavior |
+
+```javascript
+// Auto-proposal: propose mỗi intervalMs nếu là Primary + mempool ≥ threshold
+node.startAutoProposal(intervalMs = 3000, txThreshold = 1);
+node.stopAutoProposal();
+// API equivalent:
+POST /pbft/auto-propose/start  { "intervalMs": 3000, "txThreshold": 1 }
+POST /pbft/auto-propose/stop
+```
+
+> [!NOTE]
+> Khi benchmark dùng **manual mode**: TPS đo được là controlled throughput (script-driven), không phải max throughput của system. Cần note trong benchmark methodology.
+
+---
+
+## 9. Các Quyết Định Thiết Kế Chính
+
+### 9.1 Balance = Blockchain, không phải File
+
+> **Quyết định:** Balance tính từ `blockchain.calculateBalance(address)` — ledger là source of truth duy nhất.
+
+WalletService nhận `blockchain` qua constructor (DI), không lưu balance trong file JSON.
+
+### 9.2 Dependency Injection xuyên suốt
+
+```javascript
+// WalletService nhận blockchain qua constructor, không dùng global
+new WalletService(nodeId, gossipService, mempool)
+
+// PBFTService inject vào PBFTNode qua constructor
+new PBFTService({ nodeId, cryptoService, totalNodes, viewTimeout })
+```
+
+Lợi ích: dễ test (mock), dễ swap implementation, tránh circular dependency.
+
+### 9.3 Route Separation – Domain per File
+
+`BlockchainNode.setupApiRoutes()` trước đây chứa 148 dòng inline routes. Sau refactor: 7 file riêng theo domain, mỗi file nhận dependencies cần thiết qua tham số.
+
+### 9.4 Config tập trung tại global.js
+
+```javascript
+// src/config/global.js — nguồn duy nhất cho tất cả constants
+MINING:   { DEFAULT_DIFFICULTY: 4 }
+PBFT:     { VIEW_TIMEOUT_MS: 2000 }   // benchmark; VANET thực: 10000+
+METRICS:  { TPS_WINDOW_MS: 10000 }
+```
+
+Trước đây có 3 nơi dùng giá trị khác nhau (3 và 4) gây inconsistency.
+
+### 9.5 GossipService là Mediator, không phải Caller
+
+GossipService không gọi WalletService trực tiếp. BlockchainNode là mediator giữa hai service này — tránh circular dependency `GossipService → WalletService → GossipService`.
+
+---
+
+## 10. Deprecated Components
+
+> [!WARNING]
+> Các component dưới đây được giữ lại để backward-compatibility nhưng **không dùng trong code mới**.
+
+| Component | Vị trí | Lý do deprecated | Thay thế bằng |
+|---|---|---|---|
+| `Block.nonce` | [block.js](file:///d:/Education/HUST/Master/MasterThesis/Blockchain/Foundation/src/core/block.js) | Chỉ dùng trong PoW puzzle | Không có (PBFT không cần nonce) |
+| `Blockchain.generateHash()` | [blockchain.js](file:///d:/Education/HUST/Master/MasterThesis/Blockchain/Foundation/src/core/blockchain.js) | PoW mining loop | Block hash set bởi Primary sau PBFT commit |
+| `validateSingleBlock(mode='pow')` | [blockchain.js](file:///d:/Education/HUST/Master/MasterThesis/Blockchain/Foundation/src/core/blockchain.js) | Kiểm tra PoW hash prefix | `validateSingleBlock(mode='pbft')` |
+| `getState().consensusMechanism='PoW'` | [blockchain.js](file:///d:/Education/HUST/Master/MasterThesis/Blockchain/Foundation/src/core/blockchain.js) | Giá trị cũ | Trả về `'PBFT (PoW deprecated)'` |
+| `WalletService.updateBalance()` | [walletService.js](file:///d:/Education/HUST/Master/MasterThesis/Blockchain/Foundation/src/service/walletService.js) | Lưu balance vào file JSON | `blockchain.calculateBalance(address)` |
+| **MiningNode** | [miningNode.js](file:///d:/Education/HUST/Master/MasterThesis/Blockchain/Foundation/src/node/miningNode.js) | Node chuyên PoW mining | `PBFTNode.proposeBlock()` |
+
+**Lý do giữ lại (không xóa):**
+- Genesis block ở mọi node vẫn dùng `generateHash()` để tạo hash PoW hợp lệ ban đầu
+- Nhiều tests cũ dựa vào PoW logic để kiểm tra chain integrity
+- `validateSingleBlock(mode='pow')` vẫn được dùng trong một số route tests
+
+---
+
+## 11. Điểm Kỹ Thuật Cần Xác Nhận – Verified từ Source Code
+
+> Phần này trả lời các câu hỏi kỹ thuật sâu được xác nhận trực tiếp từ code. Cập nhật 2026-02-27.
+
+### 11.1 TX.to trong Stealth TX – EC Point hay Hash?
+
+**EC point compressed hex (66 hex chars) – KHÔNG phải hash.**
+
+```javascript
+// stealthService.js generateOTA:
+const OTA = tG.add(P);
+return { oneTimeAddress: OTA.toHex(true) }  // '02...' hoặc '03...', 33 bytes = 66 hex
+
+// scanTransactions – so sánh string trực tiếp:
+const candidateOTA = tG.add(P).toHex(true);
+if (candidateOTA === tx.to) { ... }  // KHÔNG hash trước khi so sánh
+```
+
+API response: `"to": "02abc123..."` (66 hex chars, compressed secp256k1 point).
+
+---
+
+### 11.2 commitProofs[i].signature – Ký trên Field Nào?
+
+```javascript
+// pbftService.js – onPrepare() gửi COMMIT message:
+const commitPayload = JSON.stringify({ type: 'COMMIT', view, sequence, blockHash });
+commitMsg.signature = myPrivKey ? this.signPayload(commitPayload, myPrivKey) : null;
+
+// onCommit() – verify khi nhận:
+const payload = JSON.stringify({ type: 'COMMIT', view, sequence, blockHash });
+this.verifyPayload(payload, signature, senderPubKey);
+```
+
+`commitProofs[i].signature` = ECDSA_sign(`'{"type":"COMMIT","view":v,"sequence":s,"blockHash":"..."}'`, nodePrivKey).
+**Không ký trên block content** — đúng thiết kế vì block chưa final tại thời điểm COMMIT.
+
+---
+
+### 11.3 TX.hash và TX.signature – Công Thức Chính Xác (v2.2)
+
+```
+Bước 1: Hash content TX (hash-then-sign standard – v2.2):
+  data = JSON.stringify({ from, to, amount, timestamp })   ← 4 fields, KHÔNG include ephemeralPubKey
+  tx.hash = SHA-256(data)                                   ← 64 hex chars, stable trước/sau ký
+
+Bước 2: Ký trên hash:
+  tx.signature = ECDSA_sign(tx.hash, senderPrivKey)         ← SHA256withECDSA, base64
+```
+
+> `tx.hash` là fingerprint thuần của **content** TX — ổn định, không đổi khi thêm signature.
+> `tx.signature` chứng minh người ký biết private key tương ứng với nội dung đã hash.
+> **ephemeralPubKey không tham gia vào hash hay signature.** Hash unique vì `tx.to` khác nhau (OTA hex ≠ regular address).
+
+---
+
+### 11.4 blockHash – Include hay Exclude commitProofs?
+
+**Exclude commitProofs.** Xác nhận từ `computeBlockHash()` (shared utility v2.3):
+
+```javascript
+// src/utils/blockHash.js – single source of truth
+JSON.stringify({ index, previousHash, merkleRoot, timestamp, transactions })
+// commitProofs, view, sequence, proposer: KHÔNG include
+```
+
+`pbftService._hashBlock()` là thin wrapper gọi `computeBlockHash()`. `blockchain.validatePeerBlocksPBFT()` cũng dùng cùng hàm này để recompute và so sánh với `block.hash` trước khi verify signatures (v2.3 fix).
+
+**Hệ quả:** Hai blocks với commitProofs khác nhau có cùng `block.hash`. commitProofs là *proof of consensus*, không phải *part of block identity*.
+
+---
+
+### 11.5 messageTTL 60s – Edge Case Partition Recovery
+
+Khi messages relay lại sau > 60s: entries đã bị xóa → messages được xử lý lại.
+- PBFT messages: bị reject bởi `view !== this.view` check (stale view) → **safe**
+- NEW_BLOCK/NEW_TRANSACTION: được xử lý lại → mempool dedup ngăn duplicate → **safe**
+
+**Không phải limitation.** TTL cleanup là feature (T3), không phải bug. Partition recovery lấy lại khả năng process messages.
+
+---
+
+### 11.6 CONSENSUS_VOTE/PROPOSAL – Legacy, Không Dùng
+
+```javascript
+// broadcastService.js MESSAGE_TYPES:
+CONSENSUS_VOTE: 'CONSENSUS_VOTE',         // ← Legacy – không có handler nào gọi
+CONSENSUS_PROPOSAL: 'CONSENSUS_PROPOSAL', // ← Legacy – placeholder từ thiết kế ban đầu
+PBFT_MESSAGE: 'PBFT_MESSAGE'              // ← Active – PBFTNode._broadcastPBFTMessage()
+```
+
+PBFT code chỉ dùng `PBFT_MESSAGE`. Hai types kia giữ lại cho extensibility.
+
+---
+
+### 11.7 POST /blockchain/sync trên PBFTNode – Dùng Logic Nào?
+
+**PoW-style validation (`validatePeerBlocks`), KHÔNG phải PBFT validation.**
+
+```javascript
+// Route bind vào blockchain instance, không phải node:
+POST /blockchain/sync → blockchain.syncWithPeerData(peerBlocks)
+                      → blockchain.validatePeerBlocks()   ← PoW chain linkage only
+
+// PBFTNode.syncOnStartup() là code path hoàn toàn khác:
+PBFTNode.syncOnStartup() → fetch peers → validatePeerBlocksPBFT()  ← PBFT verify
+```
+
+> [!WARNING]
+> **Security concern cho prototype:** `POST /blockchain/sync` trên PBFTNode
+> không verify commitProofs vì route bind vào `blockchain` object, không phải `node` object.
+> PBFTNode không override được route handler này.
+> **Recommendation:** Chỉ dùng `syncOnStartup()` (auto-sync) cho PBFT nodes.
+> Endpoint `/blockchain/sync` nên được disable hoặc guard trên PBFTNode trong production.
+
+---
+
+### 11.8 Auto-proposal Loop – isPrimary() Check
+
+**isPrimary() được check trước mỗi propose trong loop – đúng.**
+
+```javascript
+// pbftNode.js startAutoProposal():
+this._autoProposalTimer = setInterval(async () => {
+    if (!this.pbftService.isPrimary()) return;  // ← check trước
+    if (this.pbftService.isActive) return;       // ← không double-propose
+    const txs = this.mempool?.getTransactions?.(txThreshold) ?? [];
+    if (txs.length >= txThreshold) {
+        await this.proposeBlock();
+    }
+}, intervalMs);
+```
+
+Sau view change: node mất Primary status → `isPrimary()` = false → loop tự động dừng propose.
+Node mới trở thành Primary → `isPrimary()` = true → loop tiếp tục. **Không cần dừng/restart loop.**

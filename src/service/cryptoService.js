@@ -37,41 +37,32 @@ class CryptoService {
   }
 
   /**
-   * Ký transaction với ECDSA
-   * @param {Object} transaction
+   * Ký transaction với ECDSA (hash-then-sign).
+   * transaction.hash phải được tính trước bằng hashTransaction().
+   * @param {Object} transaction - Đã có transaction.hash
    * @param {string} privateKey
-   * @returns {string}
+   * @returns {string} base64 signature
    */
   signTransaction(transaction, privateKey) {
-    const transactionData = JSON.stringify({
-      from: transaction.from,
-      to: transaction.to,
-      amount: transaction.amount,
-      timestamp: transaction.timestamp
-    });
-
+    // Sign trên tx.hash (pre-computed). Fall-back: tính lại nếu chưa có.
+    const txHash = transaction.hash || this.hashTransaction(transaction);
     const sign = crypto.createSign(this.signatureAlgorithm);
-    sign.update(transactionData);
+    sign.update(txHash);
     return sign.sign(privateKey, 'base64');
   }
 
   /**
-   * Xác thực signature với ECDSA
-   * @param {Object} transaction
+   * Xác thực signature với ECDSA (hash-then-sign).
+   * Verify trên tx.hash — cùng cách signTransaction ký.
+   * @param {Object} transaction - Đã có transaction.hash
    * @param {string} signature
    * @param {string} publicKey
    * @returns {boolean}
    */
   verifyTransaction(transaction, signature, publicKey) {
-    const transactionData = JSON.stringify({
-      from: transaction.from,
-      to: transaction.to,
-      amount: transaction.amount,
-      timestamp: transaction.timestamp
-    });
-
+    const txHash = transaction.hash || this.hashTransaction(transaction);
     const verify = crypto.createVerify(this.signatureAlgorithm);
-    verify.update(transactionData);
+    verify.update(txHash);
     return verify.verify(publicKey, signature, 'base64');
   }
 
@@ -85,17 +76,18 @@ class CryptoService {
   }
 
   /**
-   * Hash transaction
+   * Hash transaction – chỉ hash các content fields.
+   * KHÔNG include `signature` — hash là fingerprint của content, stable trước/sau khi ký.
+   * Công thức: SHA-256( JSON.stringify({from, to, amount, timestamp}) )
    * @param {Object} transaction
-   * @returns {string}
+   * @returns {string} 64-char hex
    */
   hashTransaction(transaction) {
     const transactionData = JSON.stringify({
       from: transaction.from,
       to: transaction.to,
       amount: transaction.amount,
-      timestamp: transaction.timestamp,
-      signature: transaction.signature
+      timestamp: transaction.timestamp
     });
     return this.hash(transactionData);
   }

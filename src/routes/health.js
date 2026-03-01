@@ -1,17 +1,23 @@
+'use strict';
 const express = require('express');
 const { logError, logInfo } = require('../utils/logger');
+const { METRICS } = require('../config/global');
 
 /**
- * Health & utility routes: GET /health, GET /database/info, POST /transaction/broadcast
+ * Health & utility routes
+ * GET  /health              — liveness check
+ * GET  /metrics             — TPS, latency, mempool size (dùng cho benchmark)
+ * GET  /database/info       — storage stats
+ * POST /transaction/broadcast
+ *
  * @param {import('../node/blockchainNode')} blockchainNode
  */
 module.exports = (blockchainNode) => {
     const router = express.Router();
 
-    /**
-     * GET /health
-     * Kiểm tra trạng thái node
-     */
+    // ─────────────────────────────────────────────────────────────────────
+    // GET /health
+    // ─────────────────────────────────────────────────────────────────────
     router.get('/health', (req, res) => {
         res.json({
             success: true,
@@ -22,10 +28,97 @@ module.exports = (blockchainNode) => {
         });
     });
 
-    /**
-     * GET /database/info
-     * Thông tin về database (wallets, blocks, mempool, nodes)
-     */
+    // ─────────────────────────────────────────────────────────────────────
+    // GET /metrics
+    // Tổng hợp số liệu cho benchmark script và monitoring realtime.
+    //
+    // Response format:
+    // {
+    //   nodeId, timestamp,
+    //   blockchain: { totalBlocks, lastBlockIndex, lastBlockTimestamp },
+    //   mempool:    { pendingTxCount },
+    //   tps:        { windowMs, confirmedTxCount, estimatedTps },
+    //   latency:    { avgMs, samples }          ← avg(committedAt - submittedAt)
+    // }
+    //
+    // Cách đo latency:
+    //   - TX.submittedAt set khi createTransaction() (mempool entry time)
+    //   - TX.committedAt set khi block được commit (_handlePBFTCommit)
+    //   - Latency = committedAt - submittedAt (ms)
+    // ─────────────────────────────────────────────────────────────────────
+    router.get('/metrics', (req, res) => {
+        try {
+            const blocks = blockchainNode.blockchain.blocks;
+            const now = Date.now();
+            const windowMs = METRICS?.TPS_WINDOW_MS ?? 10000;
+
+            // TPS: đếm TX trong blocks commit trong rolling window
+            const recentBlocks = blocks.filter(b =>
+                b.timestamp && (now - b.timestamp) <= windowMs
+            );
+            const confirmedTxCount = recentBlocks.reduce(
+                (sum, b) => sum + (Array.isArray(b.transactions) ? b.transactions.length : 0),
+                0
+            );
+            const estimatedTps = +(confirmedTxCount / (windowMs / 1000)).toFixed(4);
+
+            // Latency từ TX timestamps (10 blocks cuối)
+            const last10Blocks = blocks.slice(-10);
+            const latencySamples = [];
+            for (const b of last10Blocks) {
+                if (!Array.isArray(b.transactions)) continue;
+                for (const tx of b.transactions) {
+                    if (tx.committedAt != null && tx.submittedAt != null) {
+                        latencySamples.push(tx.committedAt - tx.submittedAt);
+                    }
+                }
+            }
+            const avgLatencyMs = latencySamples.length > 0
+                ? +(latencySamples.reduce((s, v) => s + v, 0) / latencySamples.length).toFixed(2)
+                : null;
+
+            // Mempool pending count
+            let pendingTxCount = 0;
+            try {
+                const mpInfo = blockchainNode.mempool.getMempoolInfo
+                    ? blockchainNode.mempool.getMempoolInfo()
+                    : {};
+                if (!(mpInfo instanceof Promise)) {
+                    pendingTxCount = Object.keys(mpInfo?.transactions ?? {}).length;
+                }
+            } catch (_) { /* ignore */ }
+
+            const lastBlock = blocks.length > 0 ? blocks[blocks.length - 1] : null;
+
+            res.json({
+                success: true,
+                nodeId: blockchainNode.nodeId,
+                timestamp: now,
+                blockchain: {
+                    totalBlocks: blocks.length,
+                    lastBlockIndex: lastBlock?.index ?? -1,
+                    lastBlockTimestamp: lastBlock?.timestamp ?? null
+                },
+                mempool: { pendingTxCount },
+                tps: {
+                    windowMs,
+                    confirmedTxCount,
+                    estimatedTps
+                },
+                latency: {
+                    avgMs: avgLatencyMs,
+                    samples: latencySamples.length
+                }
+            });
+        } catch (error) {
+            logError('❌ Error computing metrics:', error);
+            res.status(500).json({ success: false, error: error.message });
+        }
+    });
+
+    // ─────────────────────────────────────────────────────────────────────
+    // GET /database/info
+    // ─────────────────────────────────────────────────────────────────────
     router.get('/database/info', async (req, res) => {
         try {
             const storage = blockchainNode.storage;
@@ -52,10 +145,9 @@ module.exports = (blockchainNode) => {
         }
     });
 
-    /**
-     * POST /transaction/broadcast
-     * Nhận transaction từ client, add vào mempool và broadcast qua Gossip
-     */
+    // ─────────────────────────────────────────────────────────────────────
+    // POST /transaction/broadcast
+    // ─────────────────────────────────────────────────────────────────────
     router.post('/transaction/broadcast', async (req, res) => {
         try {
             const { transaction } = req.body;

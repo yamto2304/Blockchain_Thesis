@@ -1,0 +1,652 @@
+'use strict';
+
+const { logInfo, logError } = require('../utils/logger');
+const { computeBlockHash } = require('../utils/blockHash');
+
+/**
+ * PBFTService – Practical Byzantine Fault Tolerance consensus engine.
+ *
+ * Giao thức 3 pha: PRE-PREPARE → PREPARE → COMMIT
+ *
+ * Tính chất:
+ *   - Chịu f node lỗi Byzantine khi tổng n >= 3f + 1 nodes
+ *   - Block finality ngay lập tức sau khi 2f+1 COMMIT votes
+ *   - Mỗi message mang ECDSA digital signature (qua CryptoService)
+ *   - View Change khi Primary không phản hồi trong timeout
+ *
+ * Tài liệu gốc: Castro & Liskov (1999), "Practical Byzantine Fault Tolerance", OSDI
+ *
+ * @class PBFTService
+ */
+class PBFTService {
+    /**
+     * @param {Object} opts
+     * @param {string} opts.nodeId        - ID của node hiện tại
+     * @param {Object} opts.cryptoService - CryptoService instance để sign/verify
+     * @param {number} opts.totalNodes    - Tổng số nodes trong network
+     * @param {number} [opts.viewTimeout=5000] - ms timeout trước khi trigger view change
+     */
+    constructor({ nodeId, cryptoService, totalNodes, viewTimeout = 5000 }) {
+        if (!nodeId) throw new Error('PBFTService: nodeId is required');
+        if (!cryptoService) throw new Error('PBFTService: cryptoService is required');
+        if (!totalNodes || totalNodes < 4) throw new Error('PBFTService: totalNodes must be >= 4 (minimum for f=1)');
+
+        this.nodeId = nodeId;
+        this.cryptoService = cryptoService;
+        this.totalNodes = totalNodes;
+        this.viewTimeout = viewTimeout;
+
+        // f = max số node lỗi Byzantine có thể chịu được (n >= 3f+1)
+        this.f = Math.floor((totalNodes - 1) / 3);
+
+        // === PBFT State ===
+        this.view = 0;          // View number hiện tại (tăng mỗi khi view change)
+        this.sequence = 0;      // Sequence number của block request hiện tại
+        this.isActive = false;  // Đang trong pha consensus hay không
+
+        // === Message Logs ===
+        // Tránh xử lý duplicate message; key = `view:seq:type:nodeId`
+        this.messageLog = new Map();
+
+        // === Vote Sets ===
+        // prepareVotes[viewSeqKey] = Set of nodeIds đã gửi PREPARE
+        this.prepareVotes = new Map();
+        // commitVotes[viewSeqKey] = Set of nodeIds đã gửi COMMIT
+        this.commitVotes = new Map();
+        // commitSignatures["vsKey:nodeId"] = base64 ECDSA signature của COMMIT message (T1)
+        this.commitSignatures = new Map();
+        // viewChangeVotes[newView] = Set of nodeIds đã gửi VIEW-CHANGE
+        this.viewChangeVotes = new Map();
+
+        // === Callbacks (set từ bên ngoài qua setCallbacks) ===
+        this.onBlockCommitted = null;    // (block) => void — gọi khi block commit xong
+        this.onSendMessage = null;       // (message) => void — gọi khi cần broadcast message
+        this.onViewChanged = null;       // (newView, newPrimary) => void
+
+        // === Pending block trong pha consensus ===
+        this.pendingBlock = null;
+
+        // === View Change timeout handle ===
+        this._viewChangeTimer = null;
+
+        // === T2: Message buffer cho future-view messages ===
+        // Key: "view:sequence:type", Value: Array<{message, senderPubKey, myPrivKey}>
+        this.messageBuffer = new Map();
+
+        logInfo(`✅ PBFTService initialized: nodeId=${nodeId}, n=${totalNodes}, f=${this.f}, primary=${this._computePrimary(0)}`);
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    // Helper methods
+    // ════════════════════════════════════════════════════════════════════
+
+    /**
+     * Tính nodeId của Primary cho view v.
+     * Primary = nodes[v mod n] (round-robin theo index).
+     * Trong implementation đơn giản: primary = node số (v mod n).
+     * Thực tế: caller cần cung cấp ordered node list.
+     * @param {number} view
+     * @returns {number} index của primary
+     */
+    _computePrimary(view) {
+        return view % this.totalNodes;
+    }
+
+    /**
+     * Kiểm tra node hiện tại có phải Primary không.
+     * PrimaryIndex = view mod totalNodes, nodeIndex lấy từ nodeId suffix.
+     * Convention nodeId: 'node-0', 'node-1', ... hoặc số nguyên
+     */
+    isPrimary() {
+        const primaryIdx = this._computePrimary(this.view);
+        // Hỗ trợ cả nodeId dạng số và dạng 'node-N'
+        const myIdx = this._getNodeIndex(this.nodeId);
+        return myIdx === primaryIdx;
+    }
+
+    _getNodeIndex(nodeId) {
+        if (typeof nodeId === 'number') return nodeId;
+        // 'node-0' → 0, 'node-3' → 3
+        const match = String(nodeId).match(/(\d+)$/);
+        return match ? parseInt(match[1], 10) : 0;
+    }
+
+    /** Tạo key duy nhất cho một (view, sequence) pair */
+    _vsKey(view, seq) {
+        return `${view}:${seq}`;
+    }
+
+    /**
+     * Tạo message log key để detect duplicate
+     * @param {string} type - Message type
+     * @param {number} view
+     * @param {number} seq
+     * @param {string} senderId
+     */
+    _logKey(type, view, seq, senderId) {
+        return `${type}:${view}:${seq}:${senderId}`;
+    }
+
+    /**
+     * Tạo SHA-256 digest của block data (dùng để sign/verify).
+     * Wrapper của computeBlockHash() từ shared utility — đảm bảo nhất quán
+     * với validatePeerBlocksPBFT() trong Blockchain class.
+     * @param {Object} block
+     * @returns {string} hex digest
+     */
+    _hashBlock(block) {
+        return computeBlockHash(block);
+    }
+
+    /**
+     * Ký message bằng CryptoService
+     * @param {string} payload  - chuỗi cần ký
+     * @param {string} privKey  - PEM private key
+     * @returns {string} base64 signature
+     */
+    signPayload(payload, privKey) {
+        return this.cryptoService.signMessage(payload, privKey);
+    }
+
+    /**
+     * Verify chữ ký message
+     * @param {string} payload
+     * @param {string} signature - base64
+     * @param {string} pubKey    - PEM public key
+     * @returns {boolean}
+     */
+    verifyPayload(payload, signature, pubKey) {
+        try {
+            return this.cryptoService.verifyMessage(payload, signature, pubKey);
+        } catch {
+            return false;
+        }
+    }
+
+    /**
+     * Đặt callbacks từ caller (BlockchainNode)
+     * @param {Object} callbacks
+     * @param {Function} [callbacks.onBlockCommitted]
+     * @param {Function} [callbacks.onSendMessage]
+     * @param {Function} [callbacks.onViewChanged]
+     */
+    setCallbacks({ onBlockCommitted, onSendMessage, onViewChanged }) {
+        if (onBlockCommitted) this.onBlockCommitted = onBlockCommitted;
+        if (onSendMessage) this.onSendMessage = onSendMessage;
+        if (onViewChanged) this.onViewChanged = onViewChanged;
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    // Pha 1 – PRE-PREPARE (Primary → All)
+    // ════════════════════════════════════════════════════════════════════
+
+    /**
+     * Primary gọi `propose()` để bắt đầu round consensus mới.
+     * Tạo PRE-PREPARE message, ký, lưu vào pendingBlock và broadcast.
+     *
+     * @param {Object} block      - Block cần propose (chưa có hash PBFT)
+     * @param {string} privateKey - PEM private key của Primary
+     * @returns {Object} PRE-PREPARE message
+     * @throws {Error} Nếu node hiện tại không phải Primary
+     */
+    propose(block, privateKey) {
+        if (!this.isPrimary()) {
+            throw new Error(`PBFT: Only Primary can call propose(). Current primary index = ${this._computePrimary(this.view)}`);
+        }
+        if (this.isActive) {
+            throw new Error('PBFT: Already in an active consensus round. Wait for current round to finish.');
+        }
+
+        this.sequence += 1;
+        const blockHash = this._hashBlock(block);
+        const vsKey = this._vsKey(this.view, this.sequence);
+
+        // Gán PBFT metadata vào block
+        block.view = this.view;
+        block.sequence = this.sequence;
+        block.proposer = this.nodeId;
+        block.commitProofs = [];
+
+        const message = {
+            type: 'PRE-PREPARE',
+            view: this.view,
+            sequence: this.sequence,
+            blockHash,
+            block,
+            senderId: this.nodeId,
+            timestamp: Date.now()
+        };
+
+        // Ký toàn bộ payload (trừ chính signature)
+        const payload = JSON.stringify({ type: message.type, view: message.view, sequence: message.sequence, blockHash });
+        message.signature = this.signPayload(payload, privateKey);
+
+        // Lưu pending block
+        this.pendingBlock = block;
+        this.isActive = true;
+        this.prepareVotes.set(vsKey, new Set());
+        this.commitVotes.set(vsKey, new Set());
+
+        logInfo(`📤 [PBFT] PRE-PREPARE: view=${this.view}, seq=${this.sequence}, blockHash=${blockHash.substring(0, 16)}...`);
+
+        // Broadcast (nếu callback đã set)
+        if (this.onSendMessage) this.onSendMessage(message);
+
+        // Bắt đầu view-change timer
+        this._startViewChangeTimer();
+
+        return message;
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    // Pha 2 – PREPARE (Backup nhận PRE-PREPARE, broadcast PREPARE)
+    // ════════════════════════════════════════════════════════════════════
+
+    /**
+     * Backup node nhận PRE-PREPARE từ Primary, validate và broadcast PREPARE.
+     *
+     * @param {Object} message   - PRE-PREPARE message object
+     * @param {string} senderPubKey - PEM public key của Primary
+     * @param {string} myPrivKey    - PEM private key của node này (để ký PREPARE)
+     * @returns {{ accepted: boolean, prepare?: Object, reason?: string }}
+     */
+    onPrePrepare(message, senderPubKey, myPrivKey) {
+        const { type, view, sequence, blockHash, block, senderId, signature } = message;
+
+        // Kiểm tra type
+        if (type !== 'PRE-PREPARE') return { accepted: false, reason: 'Wrong message type' };
+
+        // Kiểm tra view number
+        if (view !== this.view) {
+            return { accepted: false, reason: `View mismatch: expected ${this.view}, got ${view}` };
+        }
+
+        // Kiểm tra duplicate
+        const logKey = this._logKey('PRE-PREPARE', view, sequence, senderId);
+        if (this.messageLog.has(logKey)) {
+            return { accepted: false, reason: 'Duplicate PRE-PREPARE, ignoring' };
+        }
+        this.messageLog.set(logKey, true);
+
+        // Verify signature
+        const payload = JSON.stringify({ type: 'PRE-PREPARE', view, sequence, blockHash });
+        if (senderPubKey && !this.verifyPayload(payload, signature, senderPubKey)) {
+            return { accepted: false, reason: 'Invalid PRE-PREPARE signature' };
+        }
+
+        // Verify blockHash matches block content
+        const computedHash = this._hashBlock(block);
+        if (computedHash !== blockHash) {
+            return { accepted: false, reason: 'Block hash mismatch in PRE-PREPARE' };
+        }
+
+        // Chấp nhận: lưu pending block và khởi tạo vote sets
+        this.pendingBlock = block;
+        this.sequence = sequence;
+        this.isActive = true;
+
+        const vsKey = this._vsKey(view, sequence);
+        if (!this.prepareVotes.has(vsKey)) this.prepareVotes.set(vsKey, new Set());
+        if (!this.commitVotes.has(vsKey)) this.commitVotes.set(vsKey, new Set());
+
+        // Tạo PREPARE message
+        const prepareMsg = {
+            type: 'PREPARE',
+            view,
+            sequence,
+            blockHash,
+            senderId: this.nodeId,
+            timestamp: Date.now()
+        };
+        const preparePayload = JSON.stringify({ type: 'PREPARE', view, sequence, blockHash });
+        prepareMsg.signature = myPrivKey ? this.signPayload(preparePayload, myPrivKey) : null;
+
+        logInfo(`📥 [PBFT] PRE-PREPARE accepted from ${senderId}. Broadcasting PREPARE. view=${view}, seq=${sequence}`);
+
+        if (this.onSendMessage) this.onSendMessage(prepareMsg);
+        this._startViewChangeTimer();
+
+        return { accepted: true, prepare: prepareMsg };
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    // Pha 2 cont. – Accumulate PREPARE votes
+    // ════════════════════════════════════════════════════════════════════
+
+    /**
+     * Nhận PREPARE message từ một node bất kỳ.
+     * Khi đủ 2f+1 votes → trạng thái PREPARED, broadcast COMMIT.
+     *
+     * @param {Object} message      - PREPARE message
+     * @param {string} senderPubKey - PEM public key của sender
+     * @param {string} myPrivKey    - PEM private key để ký COMMIT
+     * @returns {{ accepted: boolean, prepared?: boolean, commit?: Object, reason?: string }}
+     */
+    onPrepare(message, senderPubKey, myPrivKey) {
+        const { type, view, sequence, blockHash, senderId, signature } = message;
+
+        if (type !== 'PREPARE') return { accepted: false, reason: 'Wrong message type' };
+        if (view !== this.view) return { accepted: false, reason: `View mismatch: ${view} !== ${this.view}` };
+
+        // Duplicate check
+        const logKey = this._logKey('PREPARE', view, sequence, senderId);
+        if (this.messageLog.has(logKey)) return { accepted: false, reason: 'Duplicate PREPARE' };
+        this.messageLog.set(logKey, true);
+
+        // Verify signature
+        if (senderPubKey) {
+            const payload = JSON.stringify({ type: 'PREPARE', view, sequence, blockHash });
+            if (!this.verifyPayload(payload, signature, senderPubKey)) {
+                return { accepted: false, reason: 'Invalid PREPARE signature' };
+            }
+        }
+
+        const vsKey = this._vsKey(view, sequence);
+        if (!this.prepareVotes.has(vsKey)) this.prepareVotes.set(vsKey, new Set());
+        this.prepareVotes.get(vsKey).add(senderId);
+
+        const voteCount = this.prepareVotes.get(vsKey).size;
+        const required = 2 * this.f + 1;
+
+        logInfo(`📊 [PBFT] PREPARE from ${senderId}: ${voteCount}/${required} votes (view=${view}, seq=${sequence})`);
+
+        // Kiểm tra đủ votes chưa (PREPARED state)
+        if (voteCount >= required) {
+            logInfo(`✅ [PBFT] PREPARED state reached! view=${view}, seq=${sequence}`);
+            this._stopViewChangeTimer();
+
+            // Broadcast COMMIT
+            const commitMsg = {
+                type: 'COMMIT',
+                view,
+                sequence,
+                blockHash,
+                senderId: this.nodeId,
+                timestamp: Date.now()
+            };
+            const commitPayload = JSON.stringify({ type: 'COMMIT', view, sequence, blockHash });
+            commitMsg.signature = myPrivKey ? this.signPayload(commitPayload, myPrivKey) : null;
+
+            if (this.onSendMessage) this.onSendMessage(commitMsg);
+
+            return { accepted: true, prepared: true, commit: commitMsg };
+        }
+
+        return { accepted: true, prepared: false };
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    // Pha 3 – COMMIT
+    // ════════════════════════════════════════════════════════════════════
+
+    /**
+     * Nhận COMMIT message. Khi đủ 2f+1 → block committed (finality).
+     *
+     * @param {Object} message      - COMMIT message
+     * @param {string} senderPubKey - PEM public key của sender
+     * @returns {{ accepted: boolean, committed?: boolean, block?: Object, reason?: string }}
+     */
+    onCommit(message, senderPubKey) {
+        const { type, view, sequence, blockHash, senderId, signature } = message;
+
+        if (type !== 'COMMIT') return { accepted: false, reason: 'Wrong message type' };
+        if (view !== this.view) return { accepted: false, reason: `View mismatch: ${view} !== ${this.view}` };
+
+        // Duplicate check
+        const logKey = this._logKey('COMMIT', view, sequence, senderId);
+        if (this.messageLog.has(logKey)) return { accepted: false, reason: 'Duplicate COMMIT' };
+        this.messageLog.set(logKey, true);
+
+        // Verify signature
+        if (senderPubKey) {
+            const payload = JSON.stringify({ type: 'COMMIT', view, sequence, blockHash });
+            if (!this.verifyPayload(payload, signature, senderPubKey)) {
+                return { accepted: false, reason: 'Invalid COMMIT signature' };
+            }
+        }
+
+        const vsKey = this._vsKey(view, sequence);
+        if (!this.commitVotes.has(vsKey)) this.commitVotes.set(vsKey, new Set());
+        this.commitVotes.get(vsKey).add(senderId);
+
+        // Lưu signature để embed vào commitProofs – T1
+        if (signature) {
+            this.commitSignatures.set(`${vsKey}:${senderId}`, signature);
+        }
+
+        const voteCount = this.commitVotes.get(vsKey).size;
+        const required = 2 * this.f + 1;
+
+        logInfo(`📊 [PBFT] COMMIT from ${senderId}: ${voteCount}/${required} votes`);
+
+        if (voteCount >= required && this.pendingBlock) {
+            logInfo(`🎉 [PBFT] COMMITTED! Block ${this.pendingBlock.index} committed. view=${view}, seq=${sequence}`);
+            this._stopViewChangeTimer();
+
+            // Ghi commitProofs vào block: Array<{nodeId, signature}> – T1
+            const committedBlock = this.pendingBlock;
+            committedBlock.commitProofs = Array.from(this.commitVotes.get(vsKey)).map(nId => ({
+                nodeId: nId,
+                signature: this.commitSignatures.get(`${vsKey}:${nId}`) || null
+            }));
+
+            // Reset state cho round tiếp theo
+            this._resetRoundState();
+
+            if (this.onBlockCommitted) this.onBlockCommitted(committedBlock);
+            return { accepted: true, committed: true, block: committedBlock };
+        }
+
+        return { accepted: true, committed: false };
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    // View Change – Xử lý Primary fail
+    // ════════════════════════════════════════════════════════════════════
+
+    /**
+     * Bắt đầu View Change khi timeout (không nhận được progress từ Primary).
+     * Broadcast VIEW-CHANGE message với newView = this.view + 1.
+     * @param {string} [myPrivKey] - PEM private key để ký
+     * @returns {Object} VIEW-CHANGE message
+     */
+    startViewChange(myPrivKey) {
+        const newView = this.view + 1;
+        logInfo(`⚠️  [PBFT] Starting VIEW-CHANGE: view ${this.view} → ${newView} (timeout or explicit trigger)`);
+
+        const message = {
+            type: 'VIEW-CHANGE',
+            newView,
+            senderId: this.nodeId,
+            timestamp: Date.now()
+        };
+
+        const payload = JSON.stringify({ type: 'VIEW-CHANGE', newView, senderId: this.nodeId });
+        message.signature = myPrivKey ? this.signPayload(payload, myPrivKey) : null;
+
+        if (this.onSendMessage) this.onSendMessage(message);
+        return message;
+    }
+
+    /**
+     * Nhận VIEW-CHANGE vote từ một node.
+     * Khi đủ 2f+1 votes → chuyển sang view mới, bầu Primary mới.
+     *
+     * @param {Object} message      - VIEW-CHANGE message
+     * @param {string} [senderPubKey]
+     * @returns {{ accepted: boolean, viewChanged?: boolean, newView?: number }}
+     */
+    onViewChange(message, senderPubKey) {
+        const { type, newView, senderId, signature } = message;
+
+        if (type !== 'VIEW-CHANGE') return { accepted: false, reason: 'Wrong message type' };
+        if (newView <= this.view) return { accepted: false, reason: `New view ${newView} <= current view ${this.view}` };
+
+        // Verify signature
+        if (senderPubKey) {
+            const payload = JSON.stringify({ type: 'VIEW-CHANGE', newView, senderId });
+            if (!this.verifyPayload(payload, signature, senderPubKey)) {
+                return { accepted: false, reason: 'Invalid VIEW-CHANGE signature' };
+            }
+        }
+
+        if (!this.viewChangeVotes.has(newView)) this.viewChangeVotes.set(newView, new Set());
+        this.viewChangeVotes.get(newView).add(senderId);
+
+        const voteCount = this.viewChangeVotes.get(newView).size;
+        const required = 2 * this.f + 1;
+
+        logInfo(`📊 [PBFT] VIEW-CHANGE for view ${newView}: ${voteCount}/${required} votes`);
+
+        if (voteCount >= required) {
+            // Chuyển sang view mới
+            const oldView = this.view;
+            this.view = newView;
+            this._stopViewChangeTimer();
+            this._resetRoundState();
+
+            const newPrimaryIdx = this._computePrimary(newView);
+            logInfo(`🔄 [PBFT] VIEW-CHANGE COMMITTED: view ${oldView} → ${newView}. New primary index: ${newPrimaryIdx}`);
+
+            // T2: Flush các messages đã buffer cho view mới
+            this._flushBufferedMessages(newView);
+
+            if (this.onViewChanged) this.onViewChanged(newView, newPrimaryIdx);
+            return { accepted: true, viewChanged: true, newView, newPrimaryIdx };
+        }
+
+        return { accepted: true, viewChanged: false };
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    // View Change Timer
+    // ════════════════════════════════════════════════════════════════════
+
+    _startViewChangeTimer() {
+        this._stopViewChangeTimer();
+        this._viewChangeTimer = setTimeout(() => {
+            logInfo(`⏰ [PBFT] View-change timeout fired. view=${this.view}`);
+            this.startViewChange();
+        }, this.viewTimeout);
+    }
+
+    _stopViewChangeTimer() {
+        if (this._viewChangeTimer) {
+            clearTimeout(this._viewChangeTimer);
+            this._viewChangeTimer = null;
+        }
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    // State management
+    // ════════════════════════════════════════════════════════════════════
+
+    _resetRoundState() {
+        this.pendingBlock = null;
+        this.isActive = false;
+        this.commitSignatures.clear(); // T1: clear signatures khi reset round
+        this.messageBuffer.clear();    // T2: clear buffered messages khi reset
+        // Giữ prepareVotes/commitVotes cho audit log, nhưng clear old entries
+        // (trong production nên dùng checkpoint protocol)
+        logInfo(`[PBFT] Round state reset. Ready for next round.`);
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    // T2 – Message Buffer (future-view messages)
+    // ════════════════════════════════════════════════════════════════════
+
+    /**
+     * Buffer một message cho future view để replay sau khi view change.
+     * @param {number} view - View của message
+     * @param {number} sequence
+     * @param {string} type - message.type
+     * @param {Object} message
+     * @param {string} senderPubKey
+     * @param {string} [myPrivKey]
+     */
+    _bufferMessage(view, sequence, type, message, senderPubKey, myPrivKey) {
+        const bufKey = `${view}:${sequence}:${type}`;
+        if (!this.messageBuffer.has(bufKey)) this.messageBuffer.set(bufKey, []);
+        this.messageBuffer.get(bufKey).push({ message, senderPubKey, myPrivKey });
+        logInfo(`[PBFT][T2] Buffered future ${type} for view=${view}, seq=${sequence}`);
+    }
+
+    /**
+     * Replay tất cả messages đã buffer cho view mới sau view change.
+     * Được gọi ngay sau khi view change được committed.
+     * @param {number} newView
+     */
+    _flushBufferedMessages(newView) {
+        let flushed = 0;
+        for (const [bufKey, entries] of this.messageBuffer.entries()) {
+            const [viewStr, , type] = bufKey.split(':');
+            if (parseInt(viewStr) !== newView) continue;
+            for (const { message, senderPubKey, myPrivKey } of entries) {
+                try {
+                    if (type === 'PRE-PREPARE') this.onPrePrepare(message, senderPubKey, myPrivKey);
+                    else if (type === 'PREPARE') this.onPrepare(message, senderPubKey, myPrivKey);
+                    else if (type === 'COMMIT') this.onCommit(message, senderPubKey);
+                    flushed++;
+                } catch (err) {
+                    logError(`[PBFT][T2] Error flushing buffered ${type}:`, err.message);
+                }
+            }
+            this.messageBuffer.delete(bufKey);
+        }
+        if (flushed > 0) logInfo(`[PBFT][T2] Flushed ${flushed} buffered messages for view=${newView}`);
+    }
+
+    /** 
+     * Trả về trạng thái đầy đủ của PBFT service.
+     * Được dùng bởi GET /pbft/status và benchmark scripts.
+     *
+     * Response format:
+     * {
+     *   nodeId:             string   — ID của node này
+     *   view:               number   — View number hiện tại (tăng mỗi view change)
+     *   sequence:           number   — Sequence number của block đã propose gần nhất
+     *   isPrimary:          boolean  — Node này có phải Primary không
+     *   primaryIndex:       number   — Index (0-based) của Primary trong view hiện tại
+     *   currentPrimaryNode: string   — Tên Primary theo convention "node-{idx}"
+     *   isActive:           boolean  — Đang trong consensus round hay không
+     *   totalNodes:         number   — Tổng số nodes trong cluster
+     *   f:                  number   — Số node Byzantine tối đa có thể chịu
+     *   requiredVotes:      number   — Votes cần để đạt consensus (2f+1)
+     *   hasPendingBlock:    boolean  — Có block đang chờ commit không
+     *   pendingBlockIndex:  number|null  — Block index đang trong consensus (null nếu không active)
+     *   pendingBlockSeq:    number|null  — PBFT sequence của block đang chờ
+     *   currentPrepareVotes: number  — Số PREPARE votes đã nhận trong round hiện tại
+     *   currentCommitVotes:  number  — Số COMMIT votes đã nhận trong round hiện tại
+     * }
+     */
+    getStatus() {
+        const vsKey = this._vsKey(this.view, this.sequence);
+        const prepareCount = this.prepareVotes.has(vsKey)
+            ? this.prepareVotes.get(vsKey).size
+            : 0;
+        const commitCount = this.commitVotes.has(vsKey)
+            ? this.commitVotes.get(vsKey).size
+            : 0;
+        const primaryIdx = this._computePrimary(this.view);
+
+        return {
+            nodeId: this.nodeId,
+            view: this.view,
+            sequence: this.sequence,
+            isPrimary: this.isPrimary(),
+            primaryIndex: primaryIdx,
+            currentPrimaryNode: `node-${primaryIdx}`,
+            isActive: this.isActive,
+            totalNodes: this.totalNodes,
+            f: this.f,
+            requiredVotes: 2 * this.f + 1,
+            hasPendingBlock: this.pendingBlock !== null,
+            pendingBlockIndex: this.pendingBlock ? (this.pendingBlock.index ?? null) : null,
+            pendingBlockSeq: this.isActive ? this.sequence : null,
+            currentPrepareVotes: prepareCount,
+            currentCommitVotes: commitCount
+        };
+    }
+}
+
+module.exports = PBFTService;
