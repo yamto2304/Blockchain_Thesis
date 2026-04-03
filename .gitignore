@@ -30,3 +30,6 @@ build/
 .ipynb_checkpoints/
 
 .github/
+
+# AI agent data
+.ai/

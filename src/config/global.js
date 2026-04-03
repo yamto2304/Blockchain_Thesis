@@ -43,5 +43,32 @@ module.exports = {
   METRICS: {
     TPS_WINDOW_MS: 10000,        // Rolling window đo TPS (10 giây)
     LATENCY_HISTOGRAM_BUCKETS: [50, 100, 200, 500, 1000, 2000, 5000] // ms buckets
+  },
+
+  // === POC-BFT CONFIGURATION (v3.0) ===
+  // Fix A: WEIGHT_SNAPSHOT_DELAY – Primary dùng weights tại height N-k để đảm bảo
+  //         tất cả validators dùng cùng bảng weight (k=10 phù hợp localhost benchmark)
+  // Fix B: HANDOFF_CS_CAP – giới hạn CS từ external certificate (chống Byzantine RSU)
+  POC_BFT: {
+    CS_WEIGHTS: {
+      ALPHA:  0.5,          // Trọng số battery quality (BatteryCS)
+      BETA:   0.3,          // Trọng số deposit duration
+      GAMMA:  0.2,          // Trọng số reliability score
+      LAMBDA: 1/86400000    // Normalize duration từ ms → ngày
+    },
+    WEIGHTED_QUORUM:       2/3,     // Quorum threshold thay vì 2f+1 count
+    WEIGHT_SNAPSHOT_DELAY: 10,      // ★ Fix A – số block lag khi lấy snapshot
+    HANDOFF_CS_CAP:        0.3,     // ★ Fix B – max capped CS từ external certificate
+    HANDOFF_CS_TTL_MS:     300000,  // CS certificate TTL: 5 phút
+    EQUAL_WEIGHT_FALLBACK: true,    // Khi tất cả CS=0 → equal weight (đảm bảo liveness)
+    KNOWN_VALIDATORS:      {}       // ⚠️ PHẢI điền nodeId → publicKey TRƯỚC KHI DEPLOY
+                                    // Quy trình: start 4 nodes → lấy nodeId từ /wallet/info
+                                    // → điền vào đây → restart
+  },
+
+  // === STATION ORACLE CONFIGURATION ===
+  STATION: {
+    WHITELIST:              {},     // Map<stationId, publicKey> – register trước khi deploy
+    MAX_MEASUREMENT_AGE_MS: 60000  // Measurement cũ hơn 1 phút bị reject
   }
 };

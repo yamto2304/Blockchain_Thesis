@@ -2,7 +2,7 @@
 
 > **Base URL:** `http://localhost:{PORT}` (mặc định: 3000)  
 > **Content-Type:** `application/json` (tất cả requests và responses)  
-> **Cập nhật lần cuối:** 2026-02-26 | **Phiên bản:** 2.1.0
+> **Cập nhật lần cuối:** 2026-03-30 | **Phiên bản:** 2.3.0 (PoC-BFT)
 
 ---
 
@@ -12,11 +12,12 @@
 |---|---|---|
 | [Blockchain](#1-blockchain) | `/blockchain` | 8 |
 | [Wallet](#2-wallet) | `/wallet` | 10 |
-| [PBFT Consensus](#3-pbft-consensus) | `/pbft` | 5 |
+| [PBFT Consensus](#3-pbft-consensus) | `/pbft` | 10 (+2 v2.3) |
 | [Health & Metrics](#4-health--metrics) | `/` | 4 |
 | [Gossip Network](#5-gossip-network) | `/gossip` | 10 |
 | [Nodes](#6-nodes) | `/nodes` | 2 |
 | [Mempool](#7-mempool) | `/mempool` | 1 |
+| [**Battery NFT ★v2.3**](#8-battery-nft) | `/battery` | 7 |
 
 ---
 
@@ -1187,3 +1188,278 @@ Danh sách `MESSAGE_TYPES` hợp lệ trong Gossip protocol (`broadcastService.j
 **Điểm quan trọng về `to` trong Stealth TX:**
 `to` = **OTA (One-Time Address)** = EC point `t×G + P` (compressed hex). Đây không phải stealth address của receiver mà là địa chỉ one-time được tính từ ECDH shared secret. Mỗi lần Bob gửi TX cho cùng một Alice, OTA hoàn toàn khác nhau (vì `r` random mỗi lần) → **unlinkability**.
 
+---
+
+## 8. Battery NFT ★ v2.3
+
+> [!NOTE]
+> Các endpoint write (`/mint`, `/deposit`, `/measure`, `/return`) chỉ hoạt động trên **StationNode** (oracle node tại trạm sạc).  
+> Các endpoint read (`GET /:id`, `/owner/:nodeId`, `/cs/:nodeId`) hoạt động trên bất kỳ node nào có `batteryStateStore`.
+
+### `POST /battery/mint`
+
+Đăng ký battery NFT mới lên chain. Station là oracle – chỉ station được mint.
+
+**Request body:**
+```json
+{
+  "batteryId":          "BAT-CATL-001",
+  "ownerNodeId":        "vehicle-node-1",
+  "nominalCapacity":    75,
+  "maxCycle":           500,
+  "manufacturer":       "CATL",
+  "initialCycleCount":  0,
+  "initialHealthScore": 100
+}
+```
+
+**Response `201`:**
+```json
+{
+  "success": true,
+  "txHash":    "sha256hexhash...",
+  "batteryId": "BAT-CATL-001"
+}
+```
+
+**Errors:**
+| Code | Mô tả |
+|---|---|
+| `400` | Thiếu field bắt buộc |
+| `403` | Non-StationNode không được mint |
+
+---
+
+### `GET /battery/:batteryId`
+
+Lấy thông tin battery từ `BatteryStateStore` (O(1) lookup, Fix D).
+
+**Response:**
+```json
+{
+  "success": true,
+  "battery": {
+    "batteryId":      "BAT-CATL-001",
+    "ownerNodeId":    "vehicle-node-1",
+    "cycleCount":     150,
+    "healthScore":    88,
+    "depositStatus":  "available",
+    "nominalCapacity": 75,
+    "maxCycle":        500,
+    "manufacturer":   "CATL",
+    "mintedAt":       1740240000000,
+    "lastUpdatedAt":  1740250000000
+  }
+}
+```
+
+**Errors:**
+| Code | Mô tả |
+|---|---|
+| `404` | Battery not found |
+| `503` | BatteryStateStore chưa khởi tạo |
+
+---
+
+### `POST /battery/:batteryId/deposit`
+
+Vehicle gửi battery vào slot vật lý của station.
+
+**Request body:**
+```json
+{
+  "ownerNodeId": "vehicle-node-1",
+  "slotId":      "slot-3"
+}
+```
+> `slotId` tùy chọn – nếu bỏ qua, station tự chọn slot trống đầu tiên.
+
+**Response:**
+```json
+{
+  "success": true,
+  "slotId":  "slot-3",
+  "txHash":  "sha256hexhash..."
+}
+```
+
+**Errors:**
+| Code | Mô tả |
+|---|---|
+| `400` | Battery không on-chain / đã đang sử dụng |
+| `400` | Không còn slot trống |
+| `403` | Non-StationNode |
+
+---
+
+### `POST /battery/:batteryId/measure`
+
+Station oracle đo lường battery và tạo BATTERY_MEASURE TX có chữ ký.  
+Pre-check monotonic invariant (Fix C): reject nếu `cycleCount` mới < giá trị on-chain.
+
+**Request body:**
+```json
+{
+  "cycleCount":  160,
+  "healthScore": 85
+}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "txHash": "sha256hexhash..."
+}
+```
+
+**Errors:**
+| Code | Mô tả |
+|---|---|
+| `400` | `Invariant violation: cycleCount X < current Y` |
+| `400` | `healthScore must be in [0, 100]` |
+| `404` | Battery not found on-chain |
+| `403` | Non-StationNode |
+
+---
+
+### `POST /battery/:batteryId/return`
+
+Station trả battery về cho owner sau khi sạc xong. Release slot vật lý, tạo BATTERY_RETURN TX.
+
+**Request body:**
+```json
+{
+  "ownerNodeId": "vehicle-node-1"
+}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "txHash": "sha256hexhash..."
+}
+```
+
+---
+
+### `GET /battery/owner/:nodeId`
+
+Lấy tất cả batteries của một node (O(k), từ owner index trong BatteryStateStore).
+
+**Response:**
+```json
+{
+  "success":   true,
+  "nodeId":    "vehicle-node-1",
+  "count":     2,
+  "batteries": [
+    { "batteryId": "BAT-CATL-001", "cycleCount": 160, "healthScore": 85 },
+    { "batteryId": "BAT-CATL-002", "cycleCount": 320, "healthScore": 72 }
+  ]
+}
+```
+
+---
+
+### `GET /battery/cs/:nodeId`
+
+Lấy Contribution Score (CS) của một node (dùng cho PoC-BFT weighted voting debug).
+
+**Response:**
+```json
+{
+  "success":     true,
+  "nodeId":      "vehicle-node-1",
+  "nodeCS":      0.72,
+  "components": {
+    "batteryCount":  2,
+    "avgHealth":     0.785,
+    "depositRatio":  0.5
+  }
+}
+```
+
+**Errors:**
+| Code | Mô tả |
+|---|---|
+| `503` | CooperationService không khả dụng (non-station node) |
+
+---
+
+## Appendix – PBFT v2.3 Endpoints Mới
+
+### `GET /pbft/publicKey`
+
+Trả về public key của node (dùng để peer exchange trước sync).
+
+**Response:**
+```json
+{
+  "success":   true,
+  "nodeId":    "node-3000",
+  "publicKey": "-----BEGIN PUBLIC KEY-----\n..."
+}
+```
+
+---
+
+### `GET /pbft/cs-certificate` ★ v2.3
+
+Xuất CS certificate đã ký của StationNode – dùng khi handoff sang zone mới (Fix B).
+
+**Response:**
+```json
+{
+  "success": true,
+  "certificate": {
+    "nodeId":    "station-001",
+    "nodeCS":    0.72,
+    "issuedAt":  1740250000000,
+    "expiresAt": 1740336400000,
+    "signature": "base64ecdsasig..."
+  }
+}
+```
+
+**Errors:**
+| Code | Mô tả |
+|---|---|
+| `503` | CooperationService not available |
+
+---
+
+### `GET /pbft/consensus-mode` ★ v2.3
+
+Cho biết node đang chạy PoC-BFT weighted mode hay equal-weight PBFT.
+
+**Response:**
+```json
+{
+  "success":       true,
+  "nodeId":        "node-3000",
+  "mode":          "weighted_poc_bft",
+  "weightedQuorum": 0.6667
+}
+```
+> `mode` = `"equal_weight_pbft"` nếu `cooperationService` chưa inject.
+
+---
+
+### `POST /pbft/auto-propose/start` / `POST /pbft/auto-propose/stop` ★ v2.1
+
+Bắt đầu / dừng auto-proposal loop (T5).
+
+**Start request body:**
+```json
+{
+  "intervalMs":   3000,
+  "txThreshold":  1
+}
+```
+
+**Response:**
+```json
+{ "success": true, "message": "Auto-proposal started", "intervalMs": 3000, "txThreshold": 1 }
+```

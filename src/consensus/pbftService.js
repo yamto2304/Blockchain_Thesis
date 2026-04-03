@@ -2,6 +2,7 @@
 
 const { logInfo, logError } = require('../utils/logger');
 const { computeBlockHash } = require('../utils/blockHash');
+const { POC_BFT } = require('../config/global');
 
 /**
  * PBFTService – Practical Byzantine Fault Tolerance consensus engine.
@@ -25,16 +26,22 @@ class PBFTService {
      * @param {Object} opts.cryptoService - CryptoService instance để sign/verify
      * @param {number} opts.totalNodes    - Tổng số nodes trong network
      * @param {number} [opts.viewTimeout=5000] - ms timeout trước khi trigger view change
+     * @param {Object} [opts.cooperationService=null] - CooperationService instance (optional)
+     *   Nếu null → fallback về equal-weight / round-robin (backward compat với 21 tests cũ)
+     * @param {Object} [opts.blockchain=null] - Blockchain instance (để tính snapshotHeight)
      */
-    constructor({ nodeId, cryptoService, totalNodes, viewTimeout = 5000 }) {
+    constructor({ nodeId, cryptoService, totalNodes, viewTimeout = 5000,
+                  cooperationService = null, blockchain = null }) {
         if (!nodeId) throw new Error('PBFTService: nodeId is required');
         if (!cryptoService) throw new Error('PBFTService: cryptoService is required');
         if (!totalNodes || totalNodes < 4) throw new Error('PBFTService: totalNodes must be >= 4 (minimum for f=1)');
 
-        this.nodeId = nodeId;
-        this.cryptoService = cryptoService;
-        this.totalNodes = totalNodes;
-        this.viewTimeout = viewTimeout;
+        this.nodeId              = nodeId;
+        this.cryptoService        = cryptoService;
+        this.totalNodes           = totalNodes;
+        this.viewTimeout          = viewTimeout;
+        this.cooperationService   = cooperationService; // ★ Fix A
+        this.blockchain           = blockchain;          // ★ Fix A
 
         // f = max số node lỗi Byzantine có thể chịu được (n >= 3f+1)
         this.f = Math.floor((totalNodes - 1) / 3);
@@ -98,8 +105,17 @@ class PBFTService {
      * Convention nodeId: 'node-0', 'node-1', ... hoặc số nguyên
      */
     isPrimary() {
+        // ★ Fix A: CS-based election với KNOWN_VALIDATORS whitelist
+        if (this.cooperationService) {
+            const validators = Object.keys(POC_BFT.KNOWN_VALIDATORS || {});
+            if (validators.length > 0) {
+                // Có KNOWN_VALIDATORS → dùng CS-based election
+                return this.cooperationService.electPrimary(validators) === this.nodeId;
+            }
+            // KNOWN_VALIDATORS rỗng → fallback round-robin (documented as Lỗ hổng 17)
+        }
+        // Backward compat: round-robin như PBFT gốc
         const primaryIdx = this._computePrimary(this.view);
-        // Hỗ trợ cả nodeId dạng số và dạng 'node-N'
         const myIdx = this._getNodeIndex(this.nodeId);
         return myIdx === primaryIdx;
     }
@@ -198,7 +214,6 @@ class PBFTService {
         }
 
         this.sequence += 1;
-        const blockHash = this._hashBlock(block);
         const vsKey = this._vsKey(this.view, this.sequence);
 
         // Gán PBFT metadata vào block
@@ -206,6 +221,23 @@ class PBFTService {
         block.sequence = this.sequence;
         block.proposer = this.nodeId;
         block.commitProofs = [];
+
+        // ★ Fix A: Primary embed weight snapshot vào block TRƯỚC KHI tính hash
+        if (this.cooperationService && this.blockchain) {
+            const snapshotHeight = Math.max(
+                0,
+                (this.blockchain.blocks?.length ?? 1) - 1 - POC_BFT.WEIGHT_SNAPSHOT_DELAY
+            );
+            block.weightSnapshot       = this.cooperationService.computeWeightsAtHeight(snapshotHeight);
+            block.weightSnapshotHeight = snapshotHeight;
+        } else {
+            // null-safe: backward compat với blocks cũ
+            block.weightSnapshot       = block.weightSnapshot       ?? null;
+            block.weightSnapshotHeight = block.weightSnapshotHeight ?? null;
+        }
+
+        // Block hash tính SAU KHI set snapshot (snapshot tham gia vào hash → tamper-proof)
+        const blockHash = this._hashBlock(block);
 
         const message = {
             type: 'PRE-PREPARE',
@@ -345,13 +377,18 @@ class PBFTService {
         if (!this.prepareVotes.has(vsKey)) this.prepareVotes.set(vsKey, new Set());
         this.prepareVotes.get(vsKey).add(senderId);
 
-        const voteCount = this.prepareVotes.get(vsKey).size;
-        const required = 2 * this.f + 1;
+        // ★ Fix A: Weighted quorum thay vì plain vote count
+        const votingNodeIds = Array.from(this.prepareVotes.get(vsKey));
+        const weightSum = votingNodeIds.reduce(
+            (sum, nId) => sum + this._getWeightFromBlock(this.pendingBlock, nId),
+            0.0
+        );
+        const QUORUM = POC_BFT.WEIGHTED_QUORUM; // 2/3
 
-        logInfo(`📊 [PBFT] PREPARE from ${senderId}: ${voteCount}/${required} votes (view=${view}, seq=${sequence})`);
+        logInfo(`📊 [PBFT] PREPARE from ${senderId}: weightSum=${weightSum.toFixed(3)} (threshold=${QUORUM}, view=${view}, seq=${sequence})`);
 
-        // Kiểm tra đủ votes chưa (PREPARED state)
-        if (voteCount >= required) {
+        // Kiểm tra đủ quorum chưa (PREPARED state)
+        if (weightSum >= QUORUM) {
             logInfo(`✅ [PBFT] PREPARED state reached! view=${view}, seq=${sequence}`);
             this._stopViewChangeTimer();
 
@@ -414,12 +451,17 @@ class PBFTService {
             this.commitSignatures.set(`${vsKey}:${senderId}`, signature);
         }
 
-        const voteCount = this.commitVotes.get(vsKey).size;
-        const required = 2 * this.f + 1;
+        // ★ Fix A: Weighted quorum cho COMMIT phase
+        const votingNodeIds = Array.from(this.commitVotes.get(vsKey));
+        const weightSum = votingNodeIds.reduce(
+            (sum, nId) => sum + this._getWeightFromBlock(this.pendingBlock, nId),
+            0.0
+        );
+        const QUORUM = POC_BFT.WEIGHTED_QUORUM; // 2/3
 
-        logInfo(`📊 [PBFT] COMMIT from ${senderId}: ${voteCount}/${required} votes`);
+        logInfo(`📊 [PBFT] COMMIT from ${senderId}: weightSum=${weightSum.toFixed(3)} (threshold=${QUORUM})`);
 
-        if (voteCount >= required && this.pendingBlock) {
+        if (weightSum >= QUORUM && this.pendingBlock) {
             logInfo(`🎉 [PBFT] COMMITTED! Block ${this.pendingBlock.index} committed. view=${view}, seq=${sequence}`);
             this._stopViewChangeTimer();
 
@@ -644,8 +686,31 @@ class PBFTService {
             pendingBlockIndex: this.pendingBlock ? (this.pendingBlock.index ?? null) : null,
             pendingBlockSeq: this.isActive ? this.sequence : null,
             currentPrepareVotes: prepareCount,
-            currentCommitVotes: commitCount
+            currentCommitVotes: commitCount,
+            consensusMode: this.getConsensusMode(),              // ★ Fix A
+            weightedQuorum: POC_BFT.WEIGHTED_QUORUM              // ★ Fix A
         };
+    }
+
+    /**
+     * ★ Fix A: Trả về weight của một node từ block.weightSnapshot.
+     * Nếu block không có snapshot (null) → fallback equal weight 1/n.
+     *
+     * @param {Object|null} block
+     * @param {string} nodeId
+     * @returns {number} weight ∈ [0, 1]
+     */
+    _getWeightFromBlock(block, nodeId) {
+        if (!block?.weightSnapshot) return 1.0 / this.totalNodes;
+        return block.weightSnapshot[nodeId] ?? 0.0;
+    }
+
+    /**
+     * Trả về consensus mode hiện tại.
+     * @returns {'weighted_poc_bft'|'equal_weight_pbft'}
+     */
+    getConsensusMode() {
+        return this.cooperationService ? 'weighted_poc_bft' : 'equal_weight_pbft';
     }
 }
 

@@ -168,6 +168,13 @@ class PBFTNode extends BlockchainNode {
         // để có thể verify ECDSA signatures trong commitProofs khi validate chain
         await this._exchangePeerPublicKeys(peers);
 
+        // ── Bước 0b: Exchange CS certificates với peers (GAP-1) ─────────────────
+        // Chỉ chạy nếu node có cooperationService (StationNode). Phải sau step 0
+        // vì cần peerPublicKeys đã populate để verify ECDSA signature của cert.
+        if (this.cooperationService) {
+            await this._exchangeCSCertificates(peers);
+        }
+
         // Fetch block count từ tất cả peers song song
         const results = await Promise.allSettled(
             peers.map(async peer => {
@@ -268,6 +275,61 @@ class PBFTNode extends BlockchainNode {
             logInfo(`🔑 [PBFTNode] ${this.nodeId}: Registered ${registered} peer public key(s) via auto key-exchange`);
         } else {
             logInfo(`⚠️  [PBFTNode] ${this.nodeId}: No peer public keys fetched — ECDSA sig verify will be skipped during sync`);
+        }
+    }
+
+    /**
+     * Fetch CS certificates từ tất cả peers và import vào cooperationService.
+     * Implements GAP-1 – CS Handoff tự động khi node join zone.
+     *
+     * Điều kiện verify:
+     *   - cert phải chưa hết hạn (verifyCSCertificate kiểm tra expiresAt)
+     *   - Nếu đã có publicKey của peer → verify ECDSA signature
+     *   - Nếu chưa có publicKey → skip verify (graceful degradation)
+     *
+     * @param {Array<{url: string}>} peers
+     */
+    async _exchangeCSCertificates(peers) {
+        const results = await Promise.allSettled(
+            peers.map(async peer => {
+                try {
+                    const res = await fetch(`${peer.url}/pbft/cs-certificate`);
+                    if (!res.ok) return null;
+                    const data = await res.json();
+                    if (data?.success && data.certificate) {
+                        return data.certificate;
+                    }
+                    return null;
+                } catch {
+                    return null; // peer offline hoặc không hỗ trợ endpoint — bỏ qua
+                }
+            })
+        );
+
+        let imported = 0;
+        for (const result of results) {
+            if (result.status !== 'fulfilled' || !result.value) continue;
+
+            const cert = result.value;
+            if (!cert.nodeId || cert.nodeCS === undefined) continue;
+
+            // Verify signature nếu có publicKey của peer
+            const issuerPublicKey = this.peerPublicKeys.get(cert.nodeId);
+            const { valid, reason } = this.cooperationService.verifyCSCertificate(cert, issuerPublicKey);
+
+            if (!valid) {
+                logInfo(`⚠️  [PBFTNode] ${this.nodeId}: CS cert from ${cert.nodeId} rejected – ${reason}`);
+                continue;
+            }
+
+            this.cooperationService.importExternalCS(cert.nodeId, cert.nodeCS, cert.nodeId);
+            imported++;
+        }
+
+        if (imported > 0) {
+            logInfo(`🤝 [PBFTNode] ${this.nodeId}: Imported ${imported} CS certificate(s) from peers`);
+        } else {
+            logInfo(`ℹ️  [PBFTNode] ${this.nodeId}: No CS certificates imported (peers offline, no cooperationService, or on-chain data takes priority)`);
         }
     }
 

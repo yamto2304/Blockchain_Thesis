@@ -1,8 +1,8 @@
 # 🏗️ VANET Blockchain Foundation – Kiến Trúc Hệ Thống
 
-> **Trạng thái:** Ổn định – các thành phần đã được triển khai v2.3.  
-> **Cập nhật lần cuối:** 2026-02-27  
-> **Phiên bản:** 2.3.0
+> **Trạng thái:** Ổn định – các thành phần đã được triển khai v2.3 PoC-BFT.  
+> **Cập nhật lần cuối:** 2026-04-02  
+> **Phiên bản:** 2.3.0 (PoC-BFT)
 
 ---
 
@@ -16,10 +16,11 @@
 | **Framework** | Express.js 5.x |
 | **Mật mã** | ECDSA secp256k1, SHA-256, ECDH (@noble/secp256k1) |
 | **Storage** | JSON file-based (prototype) |
-| **Consensus** | **PBFT** (replacing PoW – deprecated) |
+| **Consensus** | **PoC-BFT** (Weighted PBFT, v2.3) |
+| **Battery NFT** | **BatteryStateStore + BatteryNFT** (v2.3: Fix C+D) |
 | **Anonymous TX** | **Stealth Address** (ECDH-based OTA) |
 | **TX Signing** | Hash-then-sign standard (v2.2): `tx.hash = SHA-256(content)`, `signature = ECDSA_sign(tx.hash)` |
-| **Testing** | Jest 29 + Supertest – **131 tests, 100% pass** |
+| **Testing** | Jest 29 + Supertest – 172 tests, 100% pass (v2.3, +41 new) |
 
 ---
 
@@ -29,22 +30,25 @@
 ┌─────────────────────────────────────────────┐
 │             Layer 4 – API Layer             │
 │  /blockchain /wallet /gossip /pbft /nodes   │
-└───────────────────┬─────────────────────────┘
+│  /battery (v2.3)                            │
+└───────────────────┴───────────────────────┐
                     │ depends on
-┌───────────────────▼─────────────────────────┐
+┌───────────────────▼───────────────────────┐
 │       Layer 3 – Consensus Layer             │
-│  PBFTService  (3-phase + view change, DI)   │
-└───────────────────┬─────────────────────────┘
+│  PoC-BFTService (weighted PBFT v2.3)        │
+│  + CooperationService (CS computation)      │
+└───────────────────┴───────────────────────┐
                     │ depends on
-┌───────────────────▼─────────────────────────┐
+┌───────────────────▼───────────────────────┐
 │         Layer 2 – Service Layer             │
 │  WalletService  CryptoService  StealthSvc   │
 │  (key/wallet)   (ECDSA,SHA256) (ECDH OTA)   │
-└───────────────────┬─────────────────────────┘
+└───────────────────┴───────────────────────┐
                     │ depends on
-┌───────────────────▼─────────────────────────┐
+┌───────────────────▼───────────────────────┐
 │          Layer 1 – Core Layer               │
 │  Blockchain   Block   Merkle   SortedMempool│
+│  BatteryStateStore (v2.3)  BatteryNFT       │
 │  calculateBalance()  validateSingleBlock()  │
 └───────────────────┬─────────────────────────┘
                     │ depends on
@@ -64,7 +68,8 @@
 | Loại Node | File | Mô tả |
 |---|---|---|
 | **Full Node** | [blockchainNode.js](file:///d:/Education/HUST/Master/MasterThesis/Blockchain/Foundation/src/node/blockchainNode.js) | Lưu đầy đủ blockchain, P2P, API, auto-sync |
-| **PBFT Node** | [pbftNode.js](file:///d:/Education/HUST/Master/MasterThesis/Blockchain/Foundation/src/node/pbftNode.js) | extends BlockchainNode + PBFTService (DI); override syncOnStartup + setupGossipListeners |
+| **PBFT Node** | [pbftNode.js](file:///d:/Education/HUST/Master/MasterThesis/Blockchain/Foundation/src/node/pbftNode.js) | extends BlockchainNode + PBFTService (DI); override syncOnStartup (key-exchange + CS-handoff) + setupGossipListeners |
+| **Station Node** | [stationNode.js](file:///d:/Education/HUST/Master/MasterThesis/Blockchain/Foundation/src/node/stationNode.js) | **[v2.3]** extends PBFTNode + CooperationService; battery oracle, slashing detection |
 | **Light Node** | [lightNode.js](file:///d:/Education/HUST/Master/MasterThesis/Blockchain/Foundation/src/node/lightNode.js) | Chỉ lưu block headers, truy vấn qua Light Client API |
 | **Mining Node** | [miningNode.js](file:///d:/Education/HUST/Master/MasterThesis/Blockchain/Foundation/src/node/miningNode.js) | PoW mining – **@deprecated**, thay bằng PBFTNode |
 
@@ -73,6 +78,7 @@
 ```
 BlockchainNode  (Full Node – base class)
     └── PBFTNode  (PBFT Consensus – extends BlockchainNode)
+         └── StationNode  (Battery oracle – extends PBFTNode) ◄ [v2.3]
     └── LightNode (Block headers only)
 ```
 
@@ -88,10 +94,12 @@ Foundation/
 │   │   └── global.js             ← Centralized config: difficulty, ports, genesis hash,
 │   │                                PBFT.VIEW_TIMEOUT_MS, METRICS.TPS_WINDOW_MS
 │   ├── consensus/
-│   │   └── pbftService.js        ← PBFT state machine (PRE-PREPARE/PREPARE/COMMIT + View Change)
+│   │   └── pbftService.js        ← PoC-BFT state machine (weighted PBFT, Fix A: weightSnapshot in hash)
 │   ├── core/
 │   │   ├── blockchain.js         ← Blockchain + calculateBalance() + validateSingleBlock()
-│   │   │                            + validatePeerBlocks() + validatePeerBlocksPBFT()
+│   │   │                            + validatePeerBlocks() + validatePeerBlocksPBFT() (Fix C+D)
+│   │   ├── batteryStateStore.js  ← [v2.3 NEW] O(1) derived state index (Fix D)
+│   │   ├── batteryNFT.js         ← [v2.3 NEW] Battery NFT structure + TX_TYPE enum + monotonic invariant
 │   │   ├── block.js              ← Block structure + Merkle root + PBFT fields (view/seq/proposer/commitProofs)
 │   │   ├── merkle.js             ← getMerkleProof() + verifyMerkleProof()
 │   │   ├── sortedMempool.js      ← Time-ordered mempool (FIFO by timestamp, max 10k TX, 1h expiry)
@@ -104,13 +112,16 @@ Foundation/
 │   │       └── gossipService.js  ← P2P gossip: broadcast, dedup (TTL Map), heartbeat, peer health
 │   ├── node/
 │   │   ├── blockchainNode.js     ← Full node: Express server, routes, syncOnStartup, gossip
-│   │   ├── pbftNode.js           ← PBFT node: DI PBFTService, setupGossipListeners override
+│   │   ├── pbftNode.js           ← PBFT node: DI PBFTService, syncOnStartup (key-exchange + CS-handoff), setupGossipListeners override
+│   │   ├── stationNode.js        ← [v2.3 NEW] Station oracle: CooperationService inject, battery ops
 │   │   ├── lightNode.js          ← Light node
 │   │   └── miningNode.js         ← @deprecated (PoW only)
-│   ├── routes/                   ← 7 domain route files (tách từ blockchainNode)
+│   ├── routes/                   ← 9 domain route files (v2.3 +2)
 │   │   ├── blockchain.js         ← Blockchain data + Light Client APIs + Merkle proof + Sync
 │   │   ├── wallet.js             ← Wallet CRUD + Transaction + Stealth Address
-│   │   ├── pbft.js               ← PBFT protocol routes (propose/prepare/commit/view-change/status)
+│   │   ├── pbft.js               ← PBFT protocol routes (/cs-certificate, /consensus-mode added v2.3)
+│   │   ├── battery.js            ← [v2.3 NEW] Battery NFT REST API (8 endpoints)
+│   │   ├── station.js            ← [v2.3 NEW] Station-specific REST API (4 endpoints: slots, batteries, receive, release)
 │   │   ├── gossip.js             ← P2P network management
 │   │   ├── mempool.js            ← Mempool query
 │   │   ├── health.js             ← Health check + /metrics benchmark + database info
@@ -118,15 +129,20 @@ Foundation/
 │   ├── service/
 │   │   ├── walletService.js      ← Key management + Stealth Wallet; inject blockchain qua DI
 │   │   ├── cryptoService.js      ← ECDSA secp256k1, SHA-256, sign/verify
+│   │   ├── cooperationService.js ← [v2.3 NEW] CS computation + cert (Fix A+B)
 │   │   └── stealthService.js     ← ECDH OTA: generateOTA, scanTransactions, derivePrivKey
 │   └── utils/
 │       ├── logger.js             ← logInfo / logError / logWarning (timestamp prefix)
-│       └── blockHash.js          ← computeBlockHash() – shared PBFT block hash utility (v2.3)
+│       └── blockHash.js          ← computeBlockHash() – PBFT block hash (v2.3: Fix A, +weightSnapshot)
 ├── test/
-│   ├── consensus/pbftService.test.js      ← 21 tests PBFT state machine
+│   ├── consensus/
+│   │   ├── pbftService.test.js      ← 21 tests PBFT state machine
+│   │   └── weightedPBFT.test.js     ← [v2.3 NEW] 9 tests weighted quorum + Fix A
 │   ├── core/
-│   │   ├── blockchain.balance.test.js     ← 13 tests balance + 4 tests validatePeerBlocksPBFT
+│   │   ├── blockchain.balance.test.js     ← 13 tests balance
 │   │   ├── blockchain.pbftSync.test.js    ← 6 tests validatePeerBlocksPBFT T1–T6 (hash recomputation, v2.3)
+│   │   ├── batteryStateStore.test.js      ← [v2.3 NEW] 7 tests BatteryStateStore (Fix D)
+│   │   ├── batteryNFT.test.js             ← [v2.3 NEW] 9 tests invariant + Fix C+D
 │   │   └── block.merkleRoot.test.js       ← 5 tests Merkle
 │   ├── node/
 │   │   ├── syncOnStartup.test.js          ← 6 tests auto-sync
@@ -134,15 +150,23 @@ Foundation/
 │   │   └── block.lightNode.test.js        ← ~5 tests light node
 │   ├── routes/blockchain.routes.test.js   ← 15 tests API routes
 │   └── service/
-│       ├── gossipService.test.js          ← ~30 tests gossip
+│       ├── cooperationService.test.js     ← [v2.3 NEW] 16 tests CS computation + Fix B
+│       ├── gossipService.test.js          ← 27 tests gossip
 │       └── stealthService.test.js         ← 14 tests stealth address
 ├── requirement/
-│   ├── technicalPointImportant.md  ← Lỗ hổng & biện pháp khắc phục
 │   ├── STATUS.md                   ← Done/pending tracker
-│   └── projectTarget.md            ← Function registry
-└── projectReport/
-    ├── architecture.md             ← (file này)
+│   ├── v2.0/                       ← Spec v2.0 (PBFT baseline)
+│   ├── v2.1/                       ← Spec v2.1 (hardening)
+│   ├── v2.2/                       ← Spec v2.2 (TX hash/sign refactor)
+│   └── v2.3/                       ← Spec v2.3 (PoC-BFT, bản hiện tại)
+│       ├── task.md                 ← Task list đầy đủ v2.3
+│       ├── poc_bft_implementation_spec.md
+│       └── poc_bft_implementation_spec_v2.md (bản ưu tiên)
+└── docs/
+    ├── architecture.md             ← (file này) – kiến trúc hệ thống
     ├── api_reference.md            ← Tài liệu API đầy đủ
+    ├── data-flow-diagrams.md       ← Sơ đồ luồng dữ liệu
+    ├── technicalPointImportant.md  ← Lỗ hổng & biện pháp khắc phục
     └── project_design_report.md    ← Tính năng, thiết kế, roadmap
 ```
 
@@ -152,7 +176,15 @@ Foundation/
 
 ```
 Route file          Prefix          Endpoints
-─────────────────────────────────────────────────────────────
+─────────────────────────────────────────────────────────────────────────────────
+battery.js ★v2.3 /battery        POST /mint, /:id/deposit,
+                                 /:id/measure, /:id/rent, /:id/return
+                                 GET  /:id, /owner/:nodeId, /cs/:nodeId
+                                 [write ops: StationNode only]
+station.js ★v2.3 /station        GET  /slots, /batteries
+                                 POST /receive-battery, /release-battery
+                                 [StationNode only]
+
 blockchain.js    /blockchain     GET /, /info, /balance/:addr,
                                  /transactions/:addr,
                                  /block/:i/merkle-proof/:j,
@@ -170,7 +202,9 @@ wallet.js        /wallet         POST /create, /transaction,
 pbft.js          /pbft           POST /propose, /prepare,
                                  /commit, /view-change,
                                  /auto-propose/start, /auto-propose/stop
-                                 GET  /status
+                                 GET  /status, /publicKey,
+                                 /cs-certificate ★v2.3,
+                                 /consensus-mode ★v2.3
 
 gossip.js        /gossip         GET  /peers, /status
                                  POST /peers, /receive, /broadcast,
@@ -186,7 +220,7 @@ nodes.js         /nodes          GET  /
                                  POST /register
 ```
 
-Chi tiết từng endpoint: xem [api_reference.md](file:///d:/Education/HUST/Master/MasterThesis/Blockchain/Foundation/projectReport/api_reference.md)
+Chi tiết từng endpoint: xem [api_reference.md](./api_reference.md)
 
 ---
 
@@ -213,6 +247,10 @@ Chi tiết từng endpoint: xem [api_reference.md](file:///d:/Education/HUST/Mas
                                // ECDSA signature của COMMIT message từ mỗi validator
                                // nếu signature = null: node kông có private key tể sign
                                // đủ 2f+1 entries, verify khi sync
+
+  // PoC-BFT v2.3 fields (★ Fix A – tamper-proof weights)
+  weightSnapshot:       Object | null,  // Map nodeId → weight (normalized) tại propose time
+  weightSnapshotHeight: number | null,  // Block height dùng để snapshot
 }
 ```
 
@@ -224,11 +262,13 @@ Chi tiết từng endpoint: xem [api_reference.md](file:///d:/Education/HUST/Mas
 | Path | Dùng cho | Hàm | Input |
 |---|---|---|---|
 | **PoW path** (deprecated) | Genesis block | `blockchain.generateHash()` → `sha256(block.key)` | `JSON.stringify(txs) + index + prevHash + nonce + timestamp + merkleRoot [+ pbft suffix]` |
-| **PBFT path** (active) | Tất cả PBFT blocks | `computeBlockHash()` (`src/utils/blockHash.js`) | `JSON.stringify({index, previousHash, merkleRoot, timestamp, transactions})` |
+| **PBFT/PoC-BFT path** (active) | Tất cả PBFT blocks | `computeBlockHash()` (`src/utils/blockHash.js`) | `JSON.stringify({index, previousHash, merkleRoot, timestamp, transactions, weightSnapshot, weightSnapshotHeight})` |
 
 `computeBlockHash()` là **single source of truth** cho PBFT block hash (v2.3) — dùng chung bởi:
 - `pbftService._hashBlock()` (ký/verify consensus messages)
 - `blockchain.validatePeerBlocksPBFT()` (recompute + verify khi sync)
+
+**★ Fix A (v2.3):** `weightSnapshot` + `weightSnapshotHeight` tham gia vào hash. Nếu Primary fake snapshot, block.hash không khớp → validators reject tại `onPrePrepare()`. Null-safe: backward compatible với blocks cũ.
 
 **`commitProofs` không tham gia vào hash.** Hash được tính tại PRE-PREPARE (trước khi có votes). commitProofs được gắn vào block *sau* khi đủ 2f+1 COMMIT votes — là metadata phục vụ sync validation.
 
@@ -389,6 +429,30 @@ POST /pbft/auto-propose/stop
 > [!NOTE]
 > Khi benchmark dùng **manual mode**: TPS đo được là controlled throughput (script-driven), không phải max throughput của system. Cần note trong benchmark methodology.
 
+### 8.4 Weighted Quorum – Weight Snapshot Pattern
+
+### Why Use Snapshot at N−k Instead of Realtime?
+- **Consistency**: Using a snapshot ensures all validators use the same weight table for a given block height.
+- **Security**: Prevents manipulation of weights during consensus rounds.
+- **Performance**: Reduces computational overhead by avoiding recalculations during runtime.
+
+### Why Include Weight Snapshot in Block Hash?
+- **Integrity**: Ensures the block hash reflects the exact state of the network at the time of proposal.
+- **Validation**: Validators can independently verify the snapshot without relying on external data.
+
+---
+
+### 8.5 CS-based Primary Election
+
+### Primary Election Algorithm
+- **Objective**: Select the node with the highest Contribution Score (CS) as the primary.
+- **Algorithm**: `primary = argmax(CS[nodeId])`.
+- **Requirement**: Validators must use the `KNOWN_VALIDATORS` whitelist to ensure only trusted nodes participate.
+
+### Why Not Use Dynamic Peer List?
+- **Stability**: A fixed peer list prevents frequent changes that could disrupt consensus.
+- **Security**: Reduces the risk of Sybil attacks by limiting participation to known validators.
+
 ---
 
 ## 9. Các Quyết Định Thiết Kế Chính
@@ -514,9 +578,18 @@ Bước 2: Ký trên hash:
 **Exclude commitProofs.** Xác nhận từ `computeBlockHash()` (shared utility v2.3):
 
 ```javascript
-// src/utils/blockHash.js – single source of truth
-JSON.stringify({ index, previousHash, merkleRoot, timestamp, transactions })
-// commitProofs, view, sequence, proposer: KHÔNG include
+// src/utils/blockHash.js – single source of truth (v2.3)
+JSON.stringify({
+    index,
+    previousHash,
+    merkleRoot,          // '' nếu không có
+    timestamp,
+    transactions,        // [] nếu không có
+    weightSnapshot,      // ★ Fix A: CS weights tại propose time (null nếu equal-weight)
+    weightSnapshotHeight // ★ Fix A: block height của snapshot (null nếu equal-weight)
+})
+// KHÔNG include: commitProofs, view, sequence, proposer
+// commitProofs được gắn vào block SAU khi đủ 2f+1 COMMIT votes → không phải part of block identity
 ```
 
 `pbftService._hashBlock()` là thin wrapper gọi `computeBlockHash()`. `blockchain.validatePeerBlocksPBFT()` cũng dùng cùng hàm này để recompute và so sánh với `block.hash` trước khi verify signatures (v2.3 fix).
@@ -588,3 +661,122 @@ this._autoProposalTimer = setInterval(async () => {
 
 Sau view change: node mất Primary status → `isPrimary()` = false → loop tự động dừng propose.
 Node mới trở thành Primary → `isPrimary()` = true → loop tiếp tục. **Không cần dừng/restart loop.**
+
+---
+
+### 11.9 Battery TX Types – Cấu Trúc Đầy Đủ
+
+Tất cả battery operations được ghi vào blockchain thông qua **typed transactions** — dùng lại cơ sở hạ tầng TX hiện có, chỉ thêm fields `txType` và `batteryData`.
+
+```javascript
+// TX với battery extension fields:
+{
+  from:          string,    // nodeId của bên gửi (station hoặc vehicle)
+  to:            string,    // nodeId của bên nhận
+  amount:        0,         // Luôn 0 cho battery operations (không transfer coin)
+  timestamp:     number,
+  hash:          string,    // SHA-256 của {from,to,amount,timestamp}
+  signature:     string,    // ECDSA_sign(hash, senderPrivKey)
+  txType:        string,    // ★ Battery extension: xem TX_TYPE enum bên dưới
+  batteryData:   Object,    // ★ Battery extension: payload tùy theo txType
+}
+```
+
+| `txType` | Ai ký | Mô tả | `batteryData` fields |
+|---|---|---|---|
+| `BATTERY_MINT` | Station | Đăng ký battery NFT mới | `batteryId, ownerNodeId, nominalCapacity, maxCycle, manufacturer, initialCycleCount, initialHealthScore` |
+| `BATTERY_DEPOSIT` | Station | Vehicle gửi pin vào station | `batteryId, stationNodeId, slotId` |
+| `BATTERY_RENT` | Station | Xe thuê pin từ station | `batteryId, renterNodeId, stationNodeId` |
+| `BATTERY_RETURN` | Station | Xe/station trả pin | `batteryId, stationNodeId` |
+| `BATTERY_MEASURE` | Station | Station đo cycleCount + health | `batteryId, cycleCount, healthScore, measuredAt` |
+| `BATTERY_SLASH` | Station | Báo cáo fraud (cycleCount giảm) → mark `isSlashed=true` on-chain | `batteryId, reporterNodeId, fraudCycle, trueCycle` |
+
+**Invariant bất biến:** `cycleCount` trong `BATTERY_MEASURE` MONOTONIC NON-DECREASING. Enforce tại 2 nơi:
+1. `blockchain.validateSingleBlock()` — dùng `batteryStateStore.getBattery()` O(1) ★ Fix D
+2. `blockchain.validatePeerBlocksPBFT()` — dùng accumulated Map khi sync từ peer ★ Fix C
+
+---
+
+### 11.10 BatteryStateStore – Index Pattern
+
+`BatteryStateStore` là **derived state index** (không phải source of truth). Source of truth là `blockchain.blocks`.
+
+```
+blockchain.blocks → applyBlock() incremental → BatteryStateStore (in-memory)
+                                                 ├── batteries: Map<batteryId, BatteryNFT>
+                                                 └── ownerIndex: Map<nodeId, Set<batteryId>>
+```
+
+| Operation | Complexity | Trước Fix D |
+|---|---|---|
+| `getBattery(batteryId)` | O(1) | O(N × txs/block) |
+| `getBatteriesByOwner(nodeId)` | O(k) | O(N × txs/block) |
+| `applyBlock(block)` — incremental update | O(txs per block) | — |
+
+**Idempotent guard:** `lastAppliedHeight` đảm bảo cùng block không bị apply 2 lần.
+
+**Restart recovery:** `blockchain.restoreFromStorage()` rebuild store bằng cách iterate qua toàn bộ `blockchain.blocks` (replay).
+
+---
+
+### 11.11 Weight Snapshot – Cơ Chế và Tham Số
+
+**Vấn đề gốc (trước Fix A):** `normalizeWeights()` tính realtime → mỗi validator tính tại thời điểm khác nhau → bảng weights không đồng nhất → weighted quorum không thể đạt được dù tổng weight đủ.
+
+**Giải pháp:** Primary embed snapshot tại `height = blocks.length - 1 - WEIGHT_SNAPSHOT_DELAY` vào block header. Snapshot tham gia vào block hash → tamper-proof.
+
+```
+block.weightSnapshot       = { "node-3001": 0.6, "node-3002": 0.4 }  // normalized, tổng = 1.0
+block.weightSnapshotHeight = 15                                        // WEIGHT_SNAPSHOT_DELAY = 10
+```
+
+| Tham số | Giá trị mặc định | Ý nghĩa |
+|---|---|---|
+| `WEIGHT_SNAPSHOT_DELAY` | 10 | Số blocks lag. Đủ thời gian để snapshot đã được sync trên toàn mạng |
+| `WEIGHTED_QUORUM` | 2/3 | Ngưỡng tổng weight để đạt quorum (thay vì count 2f+1) |
+| `EQUAL_WEIGHT_FALLBACK` | true | Khi tất cả CS=0 → equal weight, đảm bảo liveness (mạng mới) |
+
+**Lỗ hổng 14:** `WEIGHT_SNAPSHOT_DELAY = 10` phù hợp localhost benchmark (latency ~1ms). VANET thực tế (latency 50-200ms) cần tune lại.
+
+---
+
+### 11.12 CS Certificate Handoff – Cơ Chế và Giới Hạn
+
+Khi vehicle di chuyển sang zone mới (RSU mới), vehicle chưa có on-chain batteries tại zone đó → NodeCS = 0 → bị xem như node mới, mất ảnh hưởng voting.
+
+**Giải pháp handoff:**
+1. Vehicle export signed CS certificate từ zone cũ: `GET /pbft/cs-certificate`
+2. Zone mới verify và import: `cooperationService.importExternalCS(nodeId, certCS, issuerId)`
+3. External CS bị **cap tại 0.3** (Fix B) — chống Byzantine RSU cấp CS vô hạn
+
+```
+Security reasoning:
+  4 validators, each honest node ~25% weight
+  External node (capped 0.3) → weight ≈ 0.3/1.3 ≈ 23%
+  Không thể đơn độc qua quorum 2/3 = 66.7%
+```
+
+**Trạng thái hiện tại:** Đã implement đầy đủ (2026-04-02). Endpoint `GET /pbft/cs-certificate` xuất signed cert. `importExternalCS()` trong CooperationService import cert với cap 0.3. `PBFTNode._exchangeCSCertificates(peers)` tự động fetch cert từ tất cả peers trong `syncOnStartup()` (Bước 0b, sau `_exchangePeerPublicKeys` để dùng peerPublicKeys verify ECDSA). CS Handoff hoạt động tự động khi vehicle join zone mới.
+
+**Lỗ hổng 16:** Sau 5 phút cert hết hạn → external CS về 0 → equal weight fallback. Không mất liveness nhưng mất ảnh hưởng voting.
+
+---
+
+### 11.13 KNOWN_VALIDATORS – Cấu Hình Bắt Buộc Trước Deploy
+
+```javascript
+// src/config/global.js
+POC_BFT: {
+    KNOWN_VALIDATORS: {}  // ⚠️ PHẢI điền trước khi deploy weighted PBFT
+}
+```
+
+**Khi rỗng:** `isPrimary()` fallback về round-robin (backward compat). Weighted CS-based election KHÔNG hoạt động.
+
+**Quy trình điền:**
+1. Start 4 nodes
+2. Lấy nodeId từ `GET /wallet/info` hoặc `GET /pbft/publicKey`
+3. Điền vào `KNOWN_VALIDATORS: { "node-3001": "<pubkey>", ... }`
+4. Restart tất cả nodes
+
+Đây là **lỗ hổng mở #13B** — cần giải quyết trước benchmark chính thức.

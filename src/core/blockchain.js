@@ -3,6 +3,7 @@ const { Block } = require('./block')
 const { GENESIS_PREVIOUS_HASH, MINING } = require('../config/global')
 const { logInfo, logError } = require('../utils/logger');
 const { computeBlockHash } = require('../utils/blockHash');
+const BatteryStateStore = require('./batteryStateStore'); // ★ Fix D
 
 const DIFFICULTY = MINING.DEFAULT_DIFFICULTY;
 const DIFFICULTY_PREFIX = '0'.repeat(DIFFICULTY);
@@ -13,6 +14,7 @@ class Blockchain {
         this.blocks = []
         this.storage = null
         this.nodeId = null
+        this.batteryStateStore = new BatteryStateStore(); // ★ Fix D – incremental index
 
         if (genesisBlock) {
             this.addBlock(genesisBlock)
@@ -44,6 +46,13 @@ class Blockchain {
             } else {
                 logInfo(`📭 Node ${this.nodeId}: No blocks found in storage, starting fresh`)
             }
+
+            // ★ Fix D: Rebuild BatteryStateStore từ blocks khi restore
+            this.batteryStateStore = new BatteryStateStore();
+            for (const block of this.blocks) {
+                this.batteryStateStore.applyBlock(block);
+            }
+            logInfo(`✅ Node ${this.nodeId}: BatteryStateStore rebuilt (${this.batteryStateStore.size} batteries)`);
 
             // Khôi phục blockchain state
             const state = await this.storage.loadState()
@@ -89,6 +98,7 @@ class Blockchain {
             block.hash = this.generateHash(block)
         }
         this.blocks.push(block)
+        this.batteryStateStore.applyBlock(block); // ★ Fix D – incremental update O(txs)
 
         // Lưu block mới vào storage nếu có (chỉ khi không phải là genesis block đã có)
         if (this.storage && this.blocks.length > 1) {
@@ -247,6 +257,11 @@ class Blockchain {
             const requiredProofs = 2 * f + 1;
             const { cryptoService, peerPublicKeys } = options;
 
+            // ★ Fix C: Accumulated batteryStateMap để check invariant khi sync từ peer.
+            // KHÔNG dùng this.batteryStateStore vì chain peer chưa ở local.
+            // Map này được build từ chính các blocks đang validate → self-contained.
+            const batteryStateMap = new Map(); // batteryId → cycleCount
+
             // Kiểm tra commitProofs cho mỗi block (bỏ qua genesis index=0)
             for (let i = 1; i < peerBlocks.length; i++) {
                 const block = peerBlocks[i];
@@ -284,7 +299,7 @@ class Blockchain {
                             continue; // skip nếu thiếu thông tin (không có trong registry)
                         }
                         try {
-                            const payload = `COMMIT:${block.view}:${block.sequence}:${blockHash}`;
+                        const payload = JSON.stringify({ type: 'COMMIT', view: block.view, sequence: block.sequence, blockHash });
                             if (cryptoService.verifyMessage(payload, proof.signature, pubKey)) {
                                 validSigCount++;
                             } else {
@@ -297,6 +312,23 @@ class Blockchain {
                     if (validSigCount < requiredProofs) {
                         logError(`❌ [PBFT sync] Block ${block.index} has only ${validSigCount} valid sigs, need ${requiredProofs}`);
                         return false;
+                    }
+                }
+
+                // ★ Fix C: Battery monotonic invariant check qua accumulated map
+                for (const tx of (block.transactions || [])) {
+                    if (tx.txType === 'BATTERY_MEASURE' && tx.batteryData) {
+                        const { batteryId, cycleCount } = tx.batteryData;
+                        if (!batteryId || cycleCount === undefined) {
+                            logError(`❌ [sync] BATTERY_MEASURE TX thiếu batteryId/cycleCount tại block ${block.index}`);
+                            return false;
+                        }
+                        const prev = batteryStateMap.get(batteryId) ?? 0;
+                        if (cycleCount < prev) {
+                            logError(`❌ [sync] Invariant violation block ${block.index}: ${batteryId} cycleCount ${cycleCount} < ${prev}`);
+                            return false; // REJECT TOÀN BỘ CHAIN
+                        }
+                        batteryStateMap.set(batteryId, cycleCount);
                     }
                 }
             }
@@ -437,6 +469,20 @@ class Blockchain {
                 }
             }
             // ──────────────────────────────────────────────────────────────────────
+
+            // ★ Fix D: BATTERY_MEASURE invariant check dùng batteryStateStore (O(1))
+            if (block.transactions) {
+                for (const tx of block.transactions) {
+                    if (tx.txType === 'BATTERY_MEASURE' && tx.batteryData) {
+                        const { batteryId, cycleCount } = tx.batteryData;
+                        const onChain = this.batteryStateStore.getBattery(batteryId);
+                        if (onChain && cycleCount !== undefined && cycleCount < onChain.cycleCount) {
+                            logError(`❌ [BatteryNFT] Invariant violation in validateSingleBlock: cycleCount decreased for ${batteryId} (${cycleCount} < ${onChain.cycleCount})`);
+                            return false;
+                        }
+                    }
+                }
+            }
 
             logInfo(`✅ Block validation passed [${consensusMode}]: Block ${block.index} (${block.hash.substring(0, 20)}...)`);
             return true;

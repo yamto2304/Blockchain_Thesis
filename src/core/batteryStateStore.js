@@ -1,0 +1,211 @@
+'use strict';
+
+/**
+ * BatteryStateStore – In-memory incremental index cho Battery NFT state.
+ *
+ * Fix D: Thay thế _getBatteriesByOwner() scan O(N blocks) mỗi query.
+ * Store được cập nhật incremental O(txs per block) khi addBlock() được gọi.
+ * Query getBatteriesByOwner() chỉ mất O(k) với k = số batteries của owner.
+ *
+ * Lưu ý: Store này là DERIVED STATE (index), không phải source of truth.
+ * Source of truth vẫn là blockchain.blocks. Khi restart, store được rebuild
+ * từ blocks (xem restoreFromStorage() trong blockchain.js).
+ *
+ * @module core/batteryStateStore
+ */
+
+/**
+ * @class BatteryStateStore
+ */
+class BatteryStateStore {
+    constructor() {
+        /** @type {Map<string, Object>} batteryId → BatteryNFT object */
+        this.batteries = new Map();
+        /** @type {Map<string, Set<string>>} nodeId → Set<batteryId> */
+        this.ownerIndex = new Map();
+        /** Guard idempotent apply – tránh apply cùng block 2 lần */
+        this.lastAppliedHeight = -1;
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    // Block application
+    // ════════════════════════════════════════════════════════════════════
+
+    /**
+     * Apply tất cả battery transactions trong một block vào store.
+     * Idempotent: nếu block.index <= lastAppliedHeight thì bỏ qua.
+     *
+     * @param {Object} block - Block object với block.transactions, block.index
+     */
+    applyBlock(block) {
+        if (!block || block.index === undefined) return;
+        if (block.index <= this.lastAppliedHeight) return; // idempotent guard
+
+        for (const tx of (block.transactions || [])) {
+            if (!tx || !tx.txType) continue;
+            switch (tx.txType) {
+                case 'BATTERY_MINT':    this._applyMint(tx);    break;
+                case 'BATTERY_MEASURE': this._applyMeasure(tx); break;
+                case 'BATTERY_DEPOSIT': this._applyDeposit(tx); break;
+                case 'BATTERY_RETURN':  this._applyReturn(tx);  break;
+                case 'BATTERY_RENT':    this._applyRent(tx);    break;
+                case 'BATTERY_SLASH':   this._applySlash(tx);   break;
+                default: break;
+            }
+        }
+        this.lastAppliedHeight = block.index;
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    // Private apply methods
+    // ════════════════════════════════════════════════════════════════════
+
+    _applyMint(tx) {
+        const d = tx.batteryData;
+        if (!d || !d.batteryId) return;
+
+        const battery = {
+            batteryId:       d.batteryId,
+            ownerNodeId:     d.ownerNodeId,
+            ownerStealth:    d.ownerStealth    || null,
+            nominalCapacity: d.nominalCapacity || 0,
+            maxCycle:        d.maxCycle        || 500,
+            manufacturer:    d.manufacturer    || '',
+            createdAt:       d.createdAt       || tx.timestamp || Date.now(),
+            // Mutable fields
+            cycleCount:      d.initialCycleCount  || 0,
+            healthScore:     d.initialHealthScore || 100,
+            lastStation:     d.stationNodeId      || null,
+            lastMeasuredAt:  d.createdAt          || Date.now(),
+            // Status
+            depositStatus:   'active',
+            currentStation:  null,
+            depositedAt:     null,
+        };
+
+        this.batteries.set(battery.batteryId, battery);
+        this._addToOwnerIndex(battery.ownerNodeId, battery.batteryId);
+    }
+
+    _applyMeasure(tx) {
+        const d = tx.batteryData;
+        if (!d || !d.batteryId) return;
+        const battery = this.batteries.get(d.batteryId);
+        if (!battery) return;
+
+        // Không check invariant ở đây – invariant đã được enforce tại validateSingleBlock()
+        // trước khi block được push vào chain.
+        if (d.cycleCount  !== undefined) battery.cycleCount  = d.cycleCount;
+        if (d.healthScore !== undefined) battery.healthScore = d.healthScore;
+        if (tx.from)                     battery.lastStation   = tx.from;
+        if (d.measuredAt !== undefined)  battery.lastMeasuredAt = d.measuredAt;
+    }
+
+    _applyDeposit(tx) {
+        const d = tx.batteryData;
+        if (!d || !d.batteryId) return;
+        const battery = this.batteries.get(d.batteryId);
+        if (!battery) return;
+
+        battery.depositStatus  = 'deposited';
+        battery.currentStation = d.stationNodeId || tx.to || null;
+        battery.depositedAt    = tx.timestamp || Date.now();
+    }
+
+    _applyReturn(tx) {
+        const d = tx.batteryData;
+        if (!d || !d.batteryId) return;
+        const battery = this.batteries.get(d.batteryId);
+        if (!battery) return;
+
+        battery.depositStatus  = 'returned';
+        battery.currentStation = null;
+    }
+
+    _applyRent(tx) {
+        const d = tx.batteryData;
+        if (!d || !d.batteryId) return;
+        const battery = this.batteries.get(d.batteryId);
+        if (!battery) return;
+
+        battery.depositStatus = 'rented';
+        if (d.renterNodeId) battery.ownerNodeId = d.renterNodeId;
+    }
+
+    _applySlash(tx) {
+        const d = tx.batteryData;
+        if (!d || !d.batteryId) return;
+        const battery = this.batteries.get(d.batteryId);
+        if (!battery) return;
+
+        battery.isSlashed    = true;
+        battery.slashedAt    = tx.timestamp || Date.now();
+        battery.slashedBy    = d.reporterNodeId || tx.from || null;
+    }
+
+    _addToOwnerIndex(nodeId, batteryId) {
+        if (!nodeId) return;
+        if (!this.ownerIndex.has(nodeId)) {
+            this.ownerIndex.set(nodeId, new Set());
+        }
+        this.ownerIndex.get(nodeId).add(batteryId);
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    // Public query methods
+    // ════════════════════════════════════════════════════════════════════
+
+    /**
+     * Lấy battery state hiện tại. O(1).
+     * @param {string} batteryId
+     * @returns {Object|null}
+     */
+    getBattery(batteryId) {
+        return this.batteries.get(batteryId) || null;
+    }
+
+    /**
+     * Lấy tất cả batteries của một node. O(k).
+     * @param {string} nodeId
+     * @returns {Object[]}
+     */
+    getBatteriesByOwner(nodeId) {
+        const ids = this.ownerIndex.get(nodeId);
+        if (!ids) return [];
+        const result = [];
+        for (const batteryId of ids) {
+            const b = this.batteries.get(batteryId);
+            if (b) result.push(b);
+        }
+        return result;
+    }
+
+    /**
+     * Build temporary snapshot tại block height cụ thể.
+     * Chỉ gọi khi Primary propose block – không recurring.
+     * Dùng để tính computeWeightsAtHeight() trong CooperationService.
+     *
+     * @param {number} height - Block index cần snapshot (inclusive)
+     * @param {Object} blockchain - Blockchain instance có .blocks array
+     * @returns {BatteryStateStore} Temporary store chỉ reflect blocks[0..height]
+     */
+    getSnapshotAtHeight(height, blockchain) {
+        const snap = new BatteryStateStore();
+        const blocks = blockchain.blocks || [];
+        for (const block of blocks) {
+            if (block.index > height) break;
+            snap.applyBlock(block);
+        }
+        return snap;
+    }
+
+    /**
+     * Số lượng batteries trong store.
+     * @returns {number}
+     */
+    get size() {
+        return this.batteries.size;
+    }
+}
+
+module.exports = BatteryStateStore;

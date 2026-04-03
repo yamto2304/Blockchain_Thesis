@@ -2,7 +2,7 @@
 
 > **Mục đích:** Ghi lại các lỗ hổng đã phát hiện trong quá trình phát triển, nguyên nhân gốc rễ, và cách khắc phục. Tài liệu này hướng đến người đọc không nhất thiết phải hiểu code.
 >
-> **Cập nhật lần cuối:** 2026-02-27 (v2.3 – Hash Recomputation Fix)
+> **Cập nhật lần cuối:** 2026-04-02 (v2.3 – thêm TODO-1/TODO-2 từ gap_analysis_v2.3.md)
 
 ---
 
@@ -27,6 +27,13 @@
 | **11** | **TX hash/sign không đúng chuẩn: sign raw JSON, hash include signature** | 🟡 Trung bình | 2026-02-27 | 2026-02-27 (v2.2) |
 | **12** | **`validatePeerBlocksPBFT()` không recompute hash trước khi verify commitProofs** | 🟠 Cao | 2026-02-27 | 2026-02-27 (v2.3) |
 | **13** | **`peerPublicKeys` không có validator whitelist — attacker có thể tự register key** | 🟠 Cao | 2026-02-27 | ⚠️ #13A ✅ vá (v2.3.1) / #13B ❌ mở |
+
+### Việc Cần Thực Hiện (Need Implement)
+
+| # | Tên | Mức độ | Ngày ghi nhận | Trạng thái |
+|---|---|---|---|---|
+| TODO-1 | Benchmark script `benchmark/poc_bft_eval.js` (RQ1 + RQ6) | 🔴 Cao | 2026-04-02 | ❌ Chưa implement |
+| TODO-2 | Điền `KNOWN_VALIDATORS` trong `global.js` trước benchmark | 🔴 Cao | 2026-04-02 | ⏳ Operational step |
 
 ### Lỗi Kỹ Thuật (Implementation Bugs)
 
@@ -737,3 +744,300 @@ Cần public key thực của 4 nodes → phải chạy nodes, lấy key từ `/
 
 > 📅 **Phát hiện:** 2026-02-27 | **Vá:** ❌ Chưa vá | **Ưu tiên:** Cần fix trước benchmark evaluation
 
+---
+
+## V2.3 — PoC-BFT Extension (2026-03-30)
+
+> Phiên bản 2.3 implement **Proof-of-Contribution BFT (PoC-BFT)** — mở rộng PBFT với weighted voting dựa trên Contribution Score (CS) của battery NFTs.
+>
+> **172 tests pass (16 suites)** sau khi apply tất cả changes.
+
+### 4 Critical Fixes – Tổng Quan
+
+| Fix | Tên | File thay đổi | Bảo vệ chống |
+|---|---|---|---|
+| **A** | Weight Snapshot trong Block Hash | `blockHash.js`, `pbftService.js` | Primary fake weights cho validators khác |
+| **B** | CS Capping (External Cert) | `cooperationService.js` | Byzantine RSU forging inflated CS |
+| **C** | Monotonic Invariant (Peer Sync) | `blockchain.js` | Attacker giảm cycleCount qua peer sync |
+| **D** | BatteryStateStore (O(1) Lookup) | `blockchain.js`, `batteryStateStore.js` | CPU bottleneck O(N) block scan |
+
+---
+
+### Fix A — Weight Snapshot Tham Gia Vào Block Hash
+
+**Mức độ:** 🟠 Cao (Consensus divergence attack)
+
+#### Vấn đề
+
+Trong weighted PBFT, Primary node tính bảng CS weights và embed vào block header để validators dùng khi tính quorum. Nếu `weightSnapshot` không tham gia vào `block.hash`, Primary có thể gửi block với snapshot A đến Validator 1 và snapshot B đến Validator 2. Hai validators dùng weights khác nhau → không bao giờ đạt quorum trên cùng giá trị → **liveness failure**.
+
+#### Cách khắc phục
+
+`computeBlockHash()` trong `blockHash.js` bổ sung `weightSnapshot` và `weightSnapshotHeight` vào JSON được hash. Hệ quả: nếu Primary thay đổi snapshot sau khi ký, block.hash sẽ không còn khớp với commitProofs → tất cả validators reject tại bước hash verification trong `onPrePrepare()`.
+
+Null-safe: blocks cũ không có snapshot fields sẽ hash `null`, đảm bảo backward compatibility.
+
+```javascript
+// blockHash.js – thêm 2 fields vào hash input
+JSON.stringify({
+    index, previousHash, merkleRoot, timestamp, transactions,
+    weightSnapshot:       block.weightSnapshot       ?? null,  // ★ Fix A
+    weightSnapshotHeight: block.weightSnapshotHeight ?? null,  // ★ Fix A
+})
+```
+
+`pbftService.propose()` embed snapshot TRƯỚC KHI tính hash:
+
+```javascript
+block.weightSnapshot       = cooperationService.computeWeightsAtHeight(snapshotHeight);
+block.weightSnapshotHeight = snapshotHeight;
+const blockHash = this._hashBlock(block);  // hash bao gồm snapshot
+```
+
+> 📅 **Vá:** 2026-03-30 (`blockHash.js` + `pbftService.js`)
+
+---
+
+### Fix B — CS Capping: Bảo Vệ Chống Byzantine RSU
+
+**Mức độ:** 🟠 Cao (Byzantine attack vector)
+
+#### Vấn đề
+
+Khi vehicle di chuyển sang zone mới, nó mang theo CS certificate từ zone cũ. Nếu RSU zone cũ là Byzantine, nó có thể cấp certificate với `nodeCS = 1.0` (tối đa). Vehicle dùng certificate này để chiếm quorum trong zone mới với weight tùy ý.
+
+#### Cách khắc phục: `cooperationService.js` – Fix B
+
+Hai quy tắc trong `importExternalCS()`:
+
+1. **On-chain ưu tiên tuyệt đối:** Nếu node đã có batteries deposited on-chain → ignore cert, tính từ chain.
+2. **Cap tại `HANDOFF_CS_CAP = 0.3`:** External CS bị giới hạn, dù cert ghi bất cứ giá trị nào.
+
+```javascript
+const CAP = POC_BFT.HANDOFF_CS_CAP; // 0.3
+externalCSStore.set(nodeId, { cappedCS: Math.min(externalNodeCS, CAP), ... });
+```
+
+**Phân tích bảo mật:** Với 4 validators, node mới có capped CS 0.3 → weight ≈ 0.3/(0.3+0.7×3) ≈ 12.5% → không thể đơn độc đạt quorum 2/3.
+
+> 📅 **Vá:** 2026-03-30 (`cooperationService.js`, `config/global.js`)
+
+---
+
+### Fix C — Monotonic Invariant: Kiểm Tra Khi Sync Từ Peer
+
+**Mức độ:** 🔴 Nghiêm trọng (Chain tampering via sync)
+
+#### Vấn đề
+
+`cycleCount` của battery NFT chỉ được tăng theo thời gian (vì pin không thể tự trẻ lại). Nếu attacker tạo chain với block chứa TX giảm `cycleCount` và inject vào node qua sync, node sẽ accept chain giả mạo này mà không phát hiện.
+
+#### Cách khắc phục: `blockchain.validatePeerBlocksPBFT()`
+
+Thêm accumulated `batteryStateMap` (riêng biệt với `this.batteryStateStore`, tránh side effects):
+
+```javascript
+const batteryStateMap = new Map(); // batteryId → cycleCount (tích lũy qua blocks)
+for (const tx of block.transactions) {
+    if (tx.txType === 'BATTERY_MEASURE') {
+        const prev = batteryStateMap.get(batteryId) ?? 0;
+        if (cycleCount < prev) {
+            return false; // REJECT TOÀN BỘ CHAIN
+        }
+        batteryStateMap.set(batteryId, cycleCount);
+    }
+}
+```
+
+> 📅 **Vá:** 2026-03-30 (`blockchain.js validatePeerBlocksPBFT()`)
+
+---
+
+### Fix D — BatteryStateStore: O(1) Lookup Thay Vì O(N) Scan
+
+**Mức độ:** 🟠 Cao (Performance / CPU bottleneck)
+
+#### Vấn đề
+
+Mỗi block proposal cần biết current trạng thái của tất cả batteries để tính CS. Cách cũ: scan toàn bộ chain để tìm TX liên quan → O(N blocks × M txs/block). Với chain dài → hàng giây chờ đợi mỗi lần propose hoặc validate.
+
+#### Giải pháp: `BatteryStateStore` (Derived State Index)
+
+```javascript
+class BatteryStateStore {
+    batteries  = new Map(); // batteryId → BatteryNFT object
+    ownerIndex = new Map(); // ownerNodeId → Set<batteryId>
+    lastAppliedHeight = -1; // idempotent guard
+
+    applyBlock(block) { /* skip nếu block.index <= lastAppliedHeight */ }
+    getBattery(id) { }          // O(1)
+    getBatteriesByOwner(id) { } // O(k)
+    getSnapshotAtHeight(h, bc) { } // rebuild tạm thời, dùng cho Fix A
+}
+```
+
+**Rebuild khi restart (derived state pattern):**
+
+```javascript
+// blockchain.js restoreFromStorage()
+this.batteryStateStore = new BatteryStateStore();
+for (const block of this.blocks) {
+    this.batteryStateStore.applyBlock(block); // O(total_txs), chỉ làm 1 lần lúc startup
+}
+```
+
+**Incremental update** mỗi block commit: `addBlock()` gọi `batteryStateStore.applyBlock(block)` — O(txs trong block đó).
+
+> 📅 **Vá:** 2026-03-30 (`batteryStateStore.js` [NEW] + `blockchain.js`)
+
+---
+
+### Kết quả v2.3
+
+| Metric | Trước v2.3 | Sau v2.3 |
+|---|---|---|
+| Tests | 131 pass (12 suites) | **172 pass (16 suites)** (+41 tests mới) |
+| Battery state lookup | O(N) chain scan | **O(1) BatteryStateStore** |
+| Weight snapshot | Không có | **Embed vào block hash (tamper-proof)** |
+| External CS safety | Không giới hạn | **Capped tại 0.3 (Byzantine RSU protection)** |
+| cycleCount invariant | Không kiểm tra | **Enforced tại sync + validateSingleBlock** |
+| CS-based primary election | Không có | **CooperationService.electPrimary()** |
+| Consensus mode | equal_weight_pbft | **weighted_poc_bft (fallback: equal)** |
+
+**Files mới:**
+- `src/core/batteryStateStore.js` – O(1) state index
+- `src/core/batteryNFT.js` – Battery NFT + TX_TYPE enum
+- `src/service/cooperationService.js` – CS computation + cert
+- `src/node/stationNode.js` – Station oracle node
+- `src/routes/battery.js` – Battery REST API (7 endpoints)
+
+**Files sửa đổi:** `blockHash.js`, `blockchain.js`, `pbftService.js`, `pbft.js` routes, `global.js`, `src/core/index.js`
+
+> 📅 **Version:** v2.3 | **Ngày:** 2026-03-30
+
+---
+
+## VIỆC CẦN THỰC HIỆN (Need Implement)
+
+> Các mục dưới đây là những task còn lại chưa hoàn thành tính đến 2026-04-02. Chuyển từ `gap_analysis_v2.3.md`.
+
+---
+
+### [TODO-1] Benchmark Script (`benchmark/poc_bft_eval.js`) — ⚠️ NEED IMPLEMENT
+
+**Mức độ ưu tiên:** 🔴 Cao – bắt buộc cho Section 5 (Evaluation) của luận văn.
+
+**Spec yêu cầu** (task.md Phase 5):
+```
+benchmark/
+  poc_bft_eval.js    ← Script đánh giá hiệu năng
+  results.json       ← Output kết quả
+```
+
+**Cần đo 2 research questions:**
+- **RQ1:** Weighted vs Equal-weight consensus latency (avg, p50, p95, TPS) – so sánh 2 chế độ trên cùng workload 1000 TX
+- **RQ6:** Odometer Fraud Rejection rate – gửi 100 MEASURE TX với `cycleCount` giảm, expect 100% bị reject
+
+**Thực tế hiện tại:**
+- Thư mục `benchmark/` không tồn tại
+- Endpoint `/health/metrics` có sẵn để đọc số liệu runtime
+- `getConsensusMode()` trả về `'weighted_poc_bft'` / `'equal_weight_pbft'` để phân biệt chế độ
+
+**Hướng implement:**
+1. Tạo `benchmark/poc_bft_eval.js` – Node.js script, không cần framework
+2. RQ1: Spawn 2 cluster (weighted vs equal-weight), gửi 1000 TX mỗi cluster, đo latency từ submit → block commit
+3. RQ6: Dùng cluster có `batteryStateStore`, gửi 100 MEASURE TX với `cycleCount < currentCycleCount`, verify tất cả bị reject tại `validateSingleBlock`
+4. Output `benchmark/results.json`
+
+> 📅 **Phát hiện:** 2026-04-02 | **Trạng thái:** ❌ Chưa implement
+
+#### Metrics cần đo — Định nghĩa chính xác
+
+| Metric | Định nghĩa | Cách đo trong project |
+|---|---|---|
+| **Throughput (TPS)** | Số giao dịch được xác nhận thành công / giây | `tx_confirmed / (end_time - start_time)` |
+| **Latency** | Thời gian từ lúc TX submit đến khi commit vào block | `timestamp(commit) - timestamp(submit)` |
+| **Execution Time** | Thời gian hệ thống xử lý hoàn chỉnh một TX (bao gồm consensus) | Đo từ khi PBFT propose đến khi block committed |
+| **Scalability** | Throughput/Latency thay đổi khi tăng số node | Chạy với 4, 7, 10 nodes → so sánh TPS |
+| **Fault Tolerance** | Hệ thống có tiếp tục khi f node lỗi không | Kill 1 node → hệ thống 3f+1 vẫn chạy? |
+| **Stealth TX Overhead** | Chi phí thêm khi dùng anonymous TX so với TX thường | `Latency(stealth) - Latency(normal)` và `size(stealth TX) - size(normal TX)` |
+
+#### 4 kịch bản thực nghiệm
+
+**Kịch bản 1 – Throughput vs. Transaction Load**
+- Setup: 4 nodes (1 Primary + 3 Backup), localhost
+- Biến độc lập: số TX = 10, 50, 100, 200, 500
+- Đo: TPS, tỉ lệ TX thành công, latency trung bình
+- Lặp lại 3 lần mỗi điểm, lấy trung bình
+
+**Kịch bản 2 – Scalability (tăng số node)**
+- Setup: 4 → 7 → 10 nodes, cố định 100 TX/lần
+- Đo: TPS, latency, số PBFT message phát sinh
+- Kỳ vọng: TPS giảm khi n tăng vì O(n²) messages
+
+**Kịch bản 3 – Fault Tolerance**
+- Kill 1 node (f=1) → verify hệ thống vẫn commit block
+- Kill 2 nodes (vượt f) → verify hệ thống dừng đúng
+- Verify View Change trigger đúng
+
+**Kịch bản 4 – Anonymous Transaction Overhead**
+- 100 TX thường vs 100 Stealth TX → so sánh latency + kích thước TX (bytes)
+- Đo thời gian scan blockchain (receiver scan N blocks)
+
+#### Cần thêm vào hệ thống để đo được
+- `txSubmittedAt` và `txCommittedAt` timestamp trong Transaction object
+- Logger trong PBFTService: log thời gian từ propose → commit
+
+#### Trình bày kết quả trong luận văn
+1. Mô tả môi trường thực nghiệm: CPU, RAM, OS, số node, loại mạng
+2. Bảng số liệu thô và số liệu trung bình sau nhiều lần chạy
+3. Biểu đồ tối thiểu: TPS vs. #TX (kịch bản 1), Latency vs. #Nodes (kịch bản 2)
+4. So sánh với tài liệu: PBFT (Hyperledger Fabric) ~1000 TPS trong lab — giải thích tại sao thấp hơn là bình thường
+
+> 📚 **Tài liệu cite:**
+> - Dabbagh et al. (2021) – framework metrics và benchmark comparison
+> - Dinh et al. (2017) – BLOCKBENCH framework
+> - Hao et al. (2018) – kết quả PBFT vs PoW benchmark
+
+#### Câu hỏi phản biện cần chuẩn bị
+
+> *"PBFT có độ phức tạp O(n²) messages. Trong VANET khi xe di chuyển liên tục ra/vào vùng phủ sóng giữa chừng của pha PREPARE — hệ thống PBFT xử lý thế nào? View-change protocol có đủ nhanh không?"*
+
+> *"Scan blockchain là O(n) với n = số block. Khi VANET có hàng nghìn TX/ngày, thời gian scan tăng tuyến tính — bạn xử lý vấn đề performance này thế nào?"*
+
+> *"Kết quả TPS của bạn thấp hơn Hyperledger Fabric trong nghiên cứu của Hao et al. (2018). Bạn có thể giải thích tại sao và trong điều kiện nào hệ thống của bạn sẽ cho kết quả tương đương không?"*
+
+---
+
+### [TODO-2] Điền `KNOWN_VALIDATORS` Trước Benchmark — ⚠️ NEED IMPLEMENT
+
+**Mức độ ưu tiên:** 🔴 Cao – bắt buộc để weighted PBFT hoạt động đúng nghĩa trong benchmark.
+
+**Vấn đề:**
+`POC_BFT.KNOWN_VALIDATORS = {}` (rỗng) trong `src/config/global.js` → `isPrimary()` fallback về round-robin thay vì CS-based election → benchmark không đo được weighted election behavior.
+
+**Quy trình thực hiện (manual, chỉ làm được sau khi start nodes):**
+```bash
+# Bước 1: Start 4 nodes (port 3001-3004)
+
+# Bước 2: Lấy nodeId + publicKey từ mỗi node
+curl http://localhost:3001/pbft/publicKey
+curl http://localhost:3002/pbft/publicKey
+curl http://localhost:3003/pbft/publicKey
+curl http://localhost:3004/pbft/publicKey
+# → mỗi response: { nodeId: "...", publicKey: "-----BEGIN PUBLIC KEY-----..." }
+
+# Bước 3: Điền vào src/config/global.js
+KNOWN_VALIDATORS: {
+  "<nodeId-3001>": "-----BEGIN PUBLIC KEY-----...",
+  "<nodeId-3002>": "-----BEGIN PUBLIC KEY-----...",
+  "<nodeId-3003>": "-----BEGIN PUBLIC KEY-----...",
+  "<nodeId-3004>": "-----BEGIN PUBLIC KEY-----..."
+}
+
+# Bước 4: Restart tất cả nodes
+```
+
+**Lý do không tự động hóa được:** `nodeId` và `publicKey` được generate tại runtime (ECDSA keypair), không có giá trị cố định để hard-code trước khi deploy.
+
+> 📅 **Phát hiện:** 2026-04-02 | **Trạng thái:** ⏳ Operational step – thực hiện khi setup benchmark cluster

@@ -170,5 +170,45 @@ module.exports = function pbftRoutes(pbftService, node = null) {
         res.json({ success: true, message: 'Auto-proposal stopped' });
     });
 
+    // ──────────────────────────────────────────────────────────────────
+    // GET /pbft/cs-certificate  (Fix B – CS handoff)
+    // Xuất signed CS certificate của node này để chia sẻ với zone mới.
+    // ──────────────────────────────────────────────────────────────────
+    router.get('/cs-certificate', (req, res) => {
+        try {
+            if (!node?.cooperationService) {
+                return res.status(503).json({
+                    success: false,
+                    error: 'CooperationService not available (non-station node or not initialized)',
+                });
+            }
+            const cert = node.cooperationService.exportCSCertificate(
+                node.nodeId,
+                node._nodePrivateKey
+            );
+            return res.json({ success: true, certificate: cert });
+        } catch (err) {
+            logError('[PBFT Route] /cs-certificate error:', err);
+            return res.status(500).json({ success: false, error: err.message });
+        }
+    });
+
+    // ──────────────────────────────────────────────────────────────────
+    // GET /pbft/consensus-mode  (Fix A – debug weighted quorum state)
+    // ──────────────────────────────────────────────────────────────────
+    router.get('/consensus-mode', (req, res) => {
+        try {
+            const mode = pbftService.getConsensusMode ? pbftService.getConsensusMode() : 'equal_weight_pbft';
+            res.json({
+                success: true,
+                mode,
+                nodeId: pbftService.nodeId,
+                weightedQuorum: mode === 'weighted_poc_bft' ? (2/3) : null,
+            });
+        } catch (err) {
+            res.status(500).json({ success: false, error: err.message });
+        }
+    });
+
     return router;
 };
