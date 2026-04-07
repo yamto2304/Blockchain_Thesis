@@ -33,3 +33,4 @@ build/
 
 # AI agent data
 .ai/
+.claude/

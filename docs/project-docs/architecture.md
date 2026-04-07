@@ -1,8 +1,8 @@
 # 🏗️ VANET Blockchain Foundation – Kiến Trúc Hệ Thống
 
-> **Trạng thái:** Ổn định – các thành phần đã được triển khai v2.3 PoC-BFT.  
-> **Cập nhật lần cuối:** 2026-04-02  
-> **Phiên bản:** 2.3.0 (PoC-BFT)
+> **Trạng thái:** Ổn định – v2.3.1 Application-level Smart Contract đã triển khai.  
+> **Cập nhật lần cuối:** 2026-04-04  
+> **Phiên bản:** 2.3.1 (PoC-BFT + Smart Contract)
 
 ---
 
@@ -17,10 +17,11 @@
 | **Mật mã** | ECDSA secp256k1, SHA-256, ECDH (@noble/secp256k1) |
 | **Storage** | JSON file-based (prototype) |
 | **Consensus** | **PoC-BFT** (Weighted PBFT, v2.3) |
-| **Battery NFT** | **BatteryStateStore + BatteryNFT** (v2.3: Fix C+D) |
+| **Battery NFT** | **BatteryStateStore + BatteryNFT + SmartContract** (v2.3.1) |
+| **Smart Contract** | **Application-level contract** trong PBFT pipeline (v2.3.1) |
 | **Anonymous TX** | **Stealth Address** (ECDH-based OTA) |
 | **TX Signing** | Hash-then-sign standard (v2.2): `tx.hash = SHA-256(content)`, `signature = ECDSA_sign(tx.hash)` |
-| **Testing** | Jest 29 + Supertest – 172 tests, 100% pass (v2.3, +41 new) |
+| **Testing** | Jest 29 + Supertest – 193 tests, 100% pass (v2.3.1, +21 new) |
 
 ---
 
@@ -30,13 +31,23 @@
 ┌─────────────────────────────────────────────┐
 │             Layer 4 – API Layer             │
 │  /blockchain /wallet /gossip /pbft /nodes   │
-│  /battery (v2.3)                            │
+│  /battery (async TX submission, v2.3.1)     │
 └───────────────────┴───────────────────────┐
                     │ depends on
 ┌───────────────────▼───────────────────────┐
 │       Layer 3 – Consensus Layer             │
 │  PoC-BFTService (weighted PBFT v2.3)        │
 │  + CooperationService (CS computation)      │
+│  ★ PBFTNode._handlePBFTCommit():            │
+│    execute contract → addBlock → applyState │
+└───────────────────┴───────────────────────┐
+                    │ depends on
+┌───────────────────▼───────────────────────┐
+│   Contract Layer ★ NEW v2.3.1              │
+│  BatteryNFTContract  (6 handlers, pure fn) │
+│  batterySchema.js    (Zod input validation)│
+│  ContractRegistry    (txType → contract)   │
+│  SmartContractEngine (dispatcher)          │
 └───────────────────┴───────────────────────┐
                     │ depends on
 ┌───────────────────▼───────────────────────┐
@@ -48,7 +59,8 @@
 ┌───────────────────▼───────────────────────┐
 │          Layer 1 – Core Layer               │
 │  Blockchain   Block   Merkle   SortedMempool│
-│  BatteryStateStore (v2.3)  BatteryNFT       │
+│  BatteryStateStore  BatteryNFT (TX_TYPE)    │
+│  ContractRegistry   SmartContractEngine     │  ← file ở src/core/, serve Contract Layer
 │  calculateBalance()  validateSingleBlock()  │
 └───────────────────┬─────────────────────────┘
                     │ depends on
@@ -95,11 +107,16 @@ Foundation/
 │   │                                PBFT.VIEW_TIMEOUT_MS, METRICS.TPS_WINDOW_MS
 │   ├── consensus/
 │   │   └── pbftService.js        ← PoC-BFT state machine (weighted PBFT, Fix A: weightSnapshot in hash)
+│   ├── contract/                   ← [v2.3.1 NEW] Application-level smart contracts
+│   │   ├── batteryNFTContract.js ← Business logic: 6 handlers pure function
+│   │   └── batterySchema.js      ← Zod input validation schemas cho 6 TX types
 │   ├── core/
 │   │   ├── blockchain.js         ← Blockchain + calculateBalance() + validateSingleBlock()
 │   │   │                            + validatePeerBlocks() + validatePeerBlocksPBFT() (Fix C+D)
-│   │   ├── batteryStateStore.js  ← [v2.3 NEW] O(1) derived state index (Fix D)
-│   │   ├── batteryNFT.js         ← [v2.3 NEW] Battery NFT structure + TX_TYPE enum + monotonic invariant
+│   │   ├── batteryStateStore.js  ← [v2.3] O(1) derived state; [v2.3.1] +applyStateChange()
+│   │   ├── batteryNFT.js         ← [v2.3] TX_TYPE enum + createBatteryNFT factory
+│   │   ├── contractRegistry.js   ← [v2.3.1 NEW] Map txType → contract instance
+│   │   ├── smartContractEngine.js ← [v2.3.1 NEW] Dispatcher + ContractError
 │   │   ├── block.js              ← Block structure + Merkle root + PBFT fields (view/seq/proposer/commitProofs)
 │   │   ├── merkle.js             ← getMerkleProof() + verifyMerkleProof()
 │   │   ├── sortedMempool.js      ← Time-ordered mempool (FIFO by timestamp, max 10k TX, 1h expiry)
@@ -138,11 +155,14 @@ Foundation/
 │   ├── consensus/
 │   │   ├── pbftService.test.js      ← 21 tests PBFT state machine
 │   │   └── weightedPBFT.test.js     ← [v2.3 NEW] 9 tests weighted quorum + Fix A
+│   ├── contract/                          ← [v2.3.1 NEW]
+│   │   └── batteryContract.test.js        ← 11 tests BatteryNFTContract (pure fn, business rules)
 │   ├── core/
 │   │   ├── blockchain.balance.test.js     ← 13 tests balance
 │   │   ├── blockchain.pbftSync.test.js    ← 6 tests validatePeerBlocksPBFT T1–T6 (hash recomputation, v2.3)
-│   │   ├── batteryStateStore.test.js      ← [v2.3 NEW] 7 tests BatteryStateStore (Fix D)
-│   │   ├── batteryNFT.test.js             ← [v2.3 NEW] 9 tests invariant + Fix C+D
+│   │   ├── batteryStateStore.test.js      ← [v2.3] 7 tests; [v2.3.1] +3 applyStateChange tests → tổng 10 tests
+│   │   ├── batteryNFT.test.js             ← [v2.3.1 REWRITE] 6 tests TX_TYPE enum + factory interface
+│   │   ├── contractEngine.test.js         ← [v2.3.1 NEW] 10 tests Registry + Engine
 │   │   └── block.merkleRoot.test.js       ← 5 tests Merkle
 │   ├── node/
 │   │   ├── syncOnStartup.test.js          ← 6 tests auto-sync
@@ -251,6 +271,13 @@ Chi tiết từng endpoint: xem [api_reference.md](./api_reference.md)
   // PoC-BFT v2.3 fields (★ Fix A – tamper-proof weights)
   weightSnapshot:       Object | null,  // Map nodeId → weight (normalized) tại propose time
   weightSnapshotHeight: number | null,  // Block height dùng để snapshot
+
+  // Smart Contract v2.3.1 fields (★ THAM GIA VÀO HASH — enforces independent verification)
+  contractResults: Array<{             // Output từ SmartContractEngine.executeBlock()
+    txHash:      string,               // hash của TX đã execute
+    stateChange: Object,               // battery state mới (pure function output)
+    events:      Array<Object>         // events emitted bởi contract
+  }> | undefined                       // undefined = block cũ (pre-v2.3.1), fallback parse TX
 }
 ```
 
@@ -262,7 +289,7 @@ Chi tiết từng endpoint: xem [api_reference.md](./api_reference.md)
 | Path | Dùng cho | Hàm | Input |
 |---|---|---|---|
 | **PoW path** (deprecated) | Genesis block | `blockchain.generateHash()` → `sha256(block.key)` | `JSON.stringify(txs) + index + prevHash + nonce + timestamp + merkleRoot [+ pbft suffix]` |
-| **PBFT/PoC-BFT path** (active) | Tất cả PBFT blocks | `computeBlockHash()` (`src/utils/blockHash.js`) | `JSON.stringify({index, previousHash, merkleRoot, timestamp, transactions, weightSnapshot, weightSnapshotHeight})` |
+| **PBFT/PoC-BFT path** (active) | Tất cả PBFT blocks | `computeBlockHash()` (`src/utils/blockHash.js`) | `JSON.stringify({index, previousHash, merkleRoot, timestamp, transactions, weightSnapshot, weightSnapshotHeight, contractResults})` |
 
 `computeBlockHash()` là **single source of truth** cho PBFT block hash (v2.3) — dùng chung bởi:
 - `pbftService._hashBlock()` (ký/verify consensus messages)
@@ -272,12 +299,16 @@ Chi tiết từng endpoint: xem [api_reference.md](./api_reference.md)
 
 **`commitProofs` không tham gia vào hash.** Hash được tính tại PRE-PREPARE (trước khi có votes). commitProofs được gắn vào block *sau* khi đủ 2f+1 COMMIT votes — là metadata phục vụ sync validation.
 
+**`contractResults` THAM GIA vào hash.** ★ v2.3.1 — Đây là thay đổi thiết kế quan trọng: nếu không vào hash, Primary có thể gắn `contractResults` tùy ý mà backup không detect được. Khi vào hash → Primary tính sai contract output → hash không khớp với kết quả backup tự tính → backup reject tại bước verify hash trong `onPrePrepare()`. Được normalize trước khi hash: chỉ lấy `{ txHash, stateChange, events }` theo thứ tự cố định. Khi restart, `BatteryStateStore` rebuild qua `applyBlock()` → đọc `contractResults` nếu có, fallback parse TX nếu không.
+
 **Thứ tự thời gian:**
 ```
-Primary tạo block → computeBlockHash() → ký PRE-PREPARE
-  → backups gửi PREPARE + COMMIT votes
-  → đủ 2f+1 → block.commitProofs = [{nodeId:'node-1',signature:'...'}, ...]
-  → blockchain.addBlock() lưu block vào chain
+Primary tạo block → contractEngine.executeBlock() → block.contractResults = [...]
+  → computeBlockHash(block)  ← contractResults VÀO HASH
+  → ký PRE-PREPARE
+  → mỗi backup: re-execute contract → verify match → verify hash → gửi PREPARE
+  → đủ 2f+1 PREPARE + COMMIT → block.commitProofs = [{nodeId:'node-1',signature:'...'}, ...]
+  → blockchain.addBlock() lưu block vào chain → applyStateChange() cập nhật state
 ```
 
 ### 6.3 SortedMempool – Cơ Chế Thực Tế

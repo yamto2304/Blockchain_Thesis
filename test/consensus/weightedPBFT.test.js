@@ -191,7 +191,7 @@ describe('Weighted PBFT – Backward Compatibility', () => {
 // ═══════════════════════════════════════════════════════════════════════════
 describe('Weighted PBFT – propose() + snapshot embed', () => {
     // ── T7 ──────────────────────────────────────────────────────────────────
-    test('T7: propose() với cooperationService → block có weightSnapshot + snapshotHeight', () => {
+    test('T7: propose() với cooperationService → block có weightSnapshot + snapshotHeight', async () => {
         const cs = makeMockCS();
         const fakeBc = { blocks: new Array(15).fill(null) }; // 15 blocks
         const pbft = makePBFT(0, { cooperationService: cs, blockchain: fakeBc });
@@ -199,7 +199,7 @@ describe('Weighted PBFT – propose() + snapshot embed', () => {
         pbft.cooperationService.electPrimary.mockReturnValueOnce('node-0');
 
         const block = makeBlock(1);
-        pbft.propose(block, 'priv-key');
+        await pbft.propose(block, 'priv-key');
         pbft._stopViewChangeTimer(); // cleanup timer trước khi test kết thúc
 
         expect(block.weightSnapshot).toBeDefined();

@@ -31,7 +31,8 @@ class PBFTService {
      * @param {Object} [opts.blockchain=null] - Blockchain instance (để tính snapshotHeight)
      */
     constructor({ nodeId, cryptoService, totalNodes, viewTimeout = 5000,
-                  cooperationService = null, blockchain = null }) {
+                  cooperationService = null, blockchain = null,
+                  contractEngine = null }) {
         if (!nodeId) throw new Error('PBFTService: nodeId is required');
         if (!cryptoService) throw new Error('PBFTService: cryptoService is required');
         if (!totalNodes || totalNodes < 4) throw new Error('PBFTService: totalNodes must be >= 4 (minimum for f=1)');
@@ -42,6 +43,7 @@ class PBFTService {
         this.viewTimeout          = viewTimeout;
         this.cooperationService   = cooperationService; // ★ Fix A
         this.blockchain           = blockchain;          // ★ Fix A
+        this.contractEngine       = contractEngine;      // ★ v2.3.1: smart contract enforcement
 
         // f = max số node lỗi Byzantine có thể chịu được (n >= 3f+1)
         this.f = Math.floor((totalNodes - 1) / 3);
@@ -205,7 +207,7 @@ class PBFTService {
      * @returns {Object} PRE-PREPARE message
      * @throws {Error} Nếu node hiện tại không phải Primary
      */
-    propose(block, privateKey) {
+    async propose(block, privateKey) {
         if (!this.isPrimary()) {
             throw new Error(`PBFT: Only Primary can call propose(). Current primary index = ${this._computePrimary(this.view)}`);
         }
@@ -231,12 +233,24 @@ class PBFTService {
             block.weightSnapshot       = this.cooperationService.computeWeightsAtHeight(snapshotHeight);
             block.weightSnapshotHeight = snapshotHeight;
         } else {
-            // null-safe: backward compat với blocks cũ
             block.weightSnapshot       = block.weightSnapshot       ?? null;
             block.weightSnapshotHeight = block.weightSnapshotHeight ?? null;
         }
 
-        // Block hash tính SAU KHI set snapshot (snapshot tham gia vào hash → tamper-proof)
+        // ★ v2.3.1: Primary chạy contract TRƯỚC KHI tính hash
+        // contractResults tham gia vào hash → backup nodes có thể independently verify
+        if (this.contractEngine) {
+            try {
+                block.contractResults = await this.contractEngine.executeBlock(block);
+            } catch (err) {
+                // TX invalid theo contract → không thể propose block này
+                throw new Error(`Contract execution failed during propose: ${err.message}`);
+            }
+        } else {
+            block.contractResults = block.contractResults ?? [];
+        }
+
+        // Block hash tính SAU KHI set contractResults (contractResults tham gia vào hash)
         const blockHash = this._hashBlock(block);
 
         const message = {
@@ -282,7 +296,7 @@ class PBFTService {
      * @param {string} myPrivKey    - PEM private key của node này (để ký PREPARE)
      * @returns {{ accepted: boolean, prepare?: Object, reason?: string }}
      */
-    onPrePrepare(message, senderPubKey, myPrivKey) {
+    async onPrePrepare(message, senderPubKey, myPrivKey) {
         const { type, view, sequence, blockHash, block, senderId, signature } = message;
 
         // Kiểm tra type
@@ -306,7 +320,30 @@ class PBFTService {
             return { accepted: false, reason: 'Invalid PRE-PREPARE signature' };
         }
 
-        // Verify blockHash matches block content
+        // ★ v2.3.1: Backup tự chạy lại contract TRƯỚC KHI verify hash
+        // Đây là điểm cốt lõi của smart contract enforcement by consensus:
+        // mỗi validator independently verify contract output, không tin Primary
+        if (this.contractEngine) {
+            let localResults;
+            try {
+                localResults = await this.contractEngine.executeBlock(block);
+            } catch (err) {
+                // Contract invalid theo backup's state → reject block
+                logError(`[PBFT] Contract execution failed at backup ${this.nodeId}: ${err.message}`);
+                return { accepted: false, reason: `CONTRACT_INVALID: ${err.message}` };
+            }
+
+            // So sánh contractResults của Primary với kết quả backup tự tính
+            // Dùng JSON comparison đơn giản — pure function đảm bảo determinism
+            const primaryResults   = JSON.stringify(block.contractResults ?? []);
+            const localResultsJson = JSON.stringify(localResults);
+            if (primaryResults !== localResultsJson) {
+                logError(`[PBFT] Contract results mismatch at backup ${this.nodeId}`);
+                return { accepted: false, reason: 'CONTRACT_RESULTS_MISMATCH' };
+            }
+        }
+
+        // Verify blockHash matches block content (bao gồm contractResults đã verify)
         const computedHash = this._hashBlock(block);
         if (computedHash !== blockHash) {
             return { accepted: false, reason: 'Block hash mismatch in PRE-PREPARE' };

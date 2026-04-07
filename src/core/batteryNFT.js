@@ -7,7 +7,8 @@
  * Invariant cốt lõi: cycleCount MONOTONIC NON-DECREASING (không bao giờ giảm).
  *
  * Transactions được ghi vào blockchain thông thường với thêm field txType + batteryData.
- * Không có smart contract riêng – dùng typed transactions trong mempool hiện có.
+ * Business rules (cycleCount monotonic, ownership checks) được enforce bởi
+ * BatteryNFTContract trong SmartContractEngine, không phải tại đây.
  *
  * @module core/batteryNFT
  */
@@ -117,37 +118,4 @@ function createBatteryNFT({
     };
 }
 
-// ═══════════════════════════════════════════════════════════════════════
-// Mutation with invariant enforcement
-// ═══════════════════════════════════════════════════════════════════════
-
-/**
- * Apply measurement từ station vào BatteryNFT object, enforce monotonic invariant.
- *
- * @param {BatteryNFT} battery          - Current battery state
- * @param {Object}     measurement
- * @param {number}     measurement.cycleCount
- * @param {number}     measurement.healthScore
- * @param {number}     [measurement.measuredAt]
- * @param {string}     stationNodeId    - Station thực hiện đo
- * @returns {BatteryNFT|null}  Updated copy nếu OK, null nếu vi phạm invariant
- */
-function applyMeasurement(battery, measurement, stationNodeId) {
-    const { cycleCount, healthScore, measuredAt = Date.now() } = measurement;
-
-    // ★ MONOTONIC INVARIANT: cycleCount không được giảm
-    if (cycleCount < battery.cycleCount) return null;
-
-    // Health score bounds
-    if (healthScore < 0 || healthScore > 100) return null;
-
-    return {
-        ...battery,
-        cycleCount,
-        healthScore,
-        lastStation:    stationNodeId || battery.lastStation,
-        lastMeasuredAt: measuredAt,
-    };
-}
-
-module.exports = { TX_TYPE, createBatteryNFT, applyMeasurement };
+module.exports = { TX_TYPE, createBatteryNFT };

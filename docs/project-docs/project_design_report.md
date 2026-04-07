@@ -1,7 +1,7 @@
 # 📊 VANET Blockchain Foundation – Project Design Report
 
-> **Ngày cập nhật:** 2026-03-30
-> **Phiên bản:** 2.3.0 (PoC-BFT: Weighted Consensus + Battery NFT)
+> **Ngày cập nhật:** 2026-04-07
+> **Phiên bản:** 2.3.1 (PoC-BFT + Smart Contract Application-level)
 
 ---
 
@@ -9,6 +9,7 @@
 
 | Phiên bản | Ngày | Thay đổi chính |
 |---|---|---|
+| **v2.3.1** | **2026-04-06** | **Application-level Smart Contract: BatteryNFTContract (6 handlers pure fn), ContractRegistry, SmartContractEngine, batterySchema.js (Zod); contractResults VÀO block hash (independent verification); BatteryStateStore +applyStateChange(); Battery REST API 8 endpoints; +21 tests = 193 total** |
 | **v2.3.0** | **2026-03-30** | **PoC-BFT: Fix A (weightSnapshot in hash), Fix B (CS cap 0.3), Fix C (cycleCount monotonic invariant), Fix D (BatteryStateStore O(1)); BatteryNFT, CooperationService, StationNode, Battery REST API (7 endpoints); +41 tests = 172 total (16 suites)** |
 | v2.3.0-pre | 2026-02-27 | Hash recomputation fix: `src/utils/blockHash.js` [NEW shared utility]; `validatePeerBlocksPBFT()` recompute + compare block.hash trước verify commitProofs; 2 tests mới T5/T6 (131 tests tổng, 12 suites) |
 | v2.2.0 | 2026-02-27 | TX hash-then-sign standard: hashTransaction bỏ signature, signTransaction ký trên tx.hash, verifyTransaction verify trên tx.hash; thêm 8 tests mới (129 tests tổng) |

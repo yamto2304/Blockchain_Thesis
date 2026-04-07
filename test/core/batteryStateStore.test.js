@@ -5,8 +5,9 @@
  *
  * Test incremental index (Fix D): applyBlock, idempotent guard,
  * getBattery, getBatteriesByOwner, getSnapshotAtHeight, rebuild.
+ * v2.3.1: thêm tests cho applyStateChange() và contractResults path.
  *
- * 7 test cases.
+ * 7 + 3 test cases.
  */
 
 const BatteryStateStore = require('../../src/core/batteryStateStore');
@@ -157,5 +158,72 @@ describe('BatteryStateStore', () => {
         expect(restored.getBattery('BAT-2').cycleCount).toBe(0);
         expect(restored.batteries.size).toBe(2);
         expect(restored.lastAppliedHeight).toBe(2);
+    });
+
+    // ── T8 (v2.3.1) ─────────────────────────────────────────────────────────
+    test('T8: applyStateChange với stateChange MINT → battery được lưu vào Map', () => {
+        const stateChange = {
+            batteryId:      'BAT-SC-001',
+            ownerNodeId:    'vehicle-1',
+            cycleCount:     0,
+            healthScore:    100,
+            depositStatus:  'active',
+            currentStation: null,
+            depositedAt:    null,
+        };
+
+        store.applyStateChange(stateChange);
+
+        const b = store.getBattery('BAT-SC-001');
+        expect(b).not.toBeNull();
+        expect(b.ownerNodeId).toBe('vehicle-1');
+        expect(b.depositStatus).toBe('active');
+
+        // ownerIndex cũng được cập nhật
+        const owned = store.getBatteriesByOwner('vehicle-1');
+        expect(owned.some(x => x.batteryId === 'BAT-SC-001')).toBe(true);
+    });
+
+    // ── T9 (v2.3.1) ─────────────────────────────────────────────────────────
+    test('T9: applyBlock với block.contractResults → dùng stateChange thay vì parse TX', () => {
+        const stateChange = {
+            batteryId:      'BAT-SC-002',
+            ownerNodeId:    'vehicle-2',
+            cycleCount:     50,
+            healthScore:    90,
+            depositStatus:  'active',
+            currentStation: null,
+            depositedAt:    null,
+        };
+
+        const block = {
+            index: 1,
+            transactions: [{ txType: 'BATTERY_MINT', batteryData: { batteryId: 'BAT-SC-002' } }],
+            contractResults: [{ txHash: 'h1', stateChange, events: [] }],
+        };
+
+        store.applyBlock(block);
+
+        const b = store.getBattery('BAT-SC-002');
+        expect(b).not.toBeNull();
+        expect(b.cycleCount).toBe(50); // từ stateChange, không phải TX data
+    });
+
+    // ── T10 (v2.3.1) ────────────────────────────────────────────────────────
+    test('T10: applyStateChange cập nhật ownerIndex khi ownerNodeId thay đổi (RENT)', () => {
+        // Trước: BAT-SC-003 thuộc vehicle-3
+        store.applyStateChange({
+            batteryId: 'BAT-SC-003', ownerNodeId: 'vehicle-3',
+            cycleCount: 0, healthScore: 100, depositStatus: 'deposited',
+        });
+
+        // Sau RENT: ownerNodeId đổi sang vehicle-4
+        store.applyStateChange({
+            batteryId: 'BAT-SC-003', ownerNodeId: 'vehicle-4',
+            cycleCount: 0, healthScore: 100, depositStatus: 'rented',
+        });
+
+        expect(store.getBatteriesByOwner('vehicle-3')).toHaveLength(0); // đã rời đi
+        expect(store.getBatteriesByOwner('vehicle-4')).toHaveLength(1); // chủ mới
     });
 });

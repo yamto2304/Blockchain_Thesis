@@ -95,10 +95,10 @@ describe('PBFTService – Constructor & Helpers', () => {
 // ══════════════════════════════════════════════════════════════════════════
 describe('PBFTService – Pha 1: PRE-PREPARE (propose)', () => {
     // ── Test 6 ──────────────────────────────────────────────────────────────
-    test('T6: propose() tạo PRE-PREPARE message đúng format', () => {
+    test('T6: propose() tạo PRE-PREPARE message đúng format', async () => {
         const pbft = makePBFT(0); // node-0, view=0 → primary
         const block = makeBlock(1);
-        const msg = pbft.propose(block, 'fake-private-key');
+        const msg = await pbft.propose(block, 'fake-private-key');
 
         expect(msg.type).toBe('PRE-PREPARE');
         expect(msg.view).toBe(0);
@@ -111,24 +111,24 @@ describe('PBFTService – Pha 1: PRE-PREPARE (propose)', () => {
     });
 
     // ── Test 7 ──────────────────────────────────────────────────────────────
-    test('T7: propose() ném lỗi khi node không phải Primary', () => {
+    test('T7: propose() ném lỗi khi node không phải Primary', async () => {
         const backup = makePBFT(1); // node-1, view=0 → backup
-        expect(() => backup.propose(makeBlock(), 'key')).toThrow('Only Primary can call propose()');
+        await expect(backup.propose(makeBlock(), 'key')).rejects.toThrow('Only Primary can call propose()');
     });
 
     // ── Test 8 ──────────────────────────────────────────────────────────────
-    test('T8: propose() ném lỗi khi đang trong round active', () => {
+    test('T8: propose() ném lỗi khi đang trong round active', async () => {
         const pbft = makePBFT(0);
-        pbft.propose(makeBlock(), 'key');
-        expect(() => pbft.propose(makeBlock(2), 'key')).toThrow('Already in an active consensus round');
+        await pbft.propose(makeBlock(), 'key');
+        await expect(pbft.propose(makeBlock(2), 'key')).rejects.toThrow('Already in an active consensus round');
     });
 
     // ── Test 9 ──────────────────────────────────────────────────────────────
-    test('T9: propose() tăng sequence number mỗi round', () => {
+    test('T9: propose() tăng sequence number mỗi round', async () => {
         const pbft = makePBFT(0);
-        const msg1 = pbft.propose(makeBlock(1), 'key');
+        const msg1 = await pbft.propose(makeBlock(1), 'key');
         pbft._resetRoundState();
-        const msg2 = pbft.propose(makeBlock(2), 'key');
+        const msg2 = await pbft.propose(makeBlock(2), 'key');
         expect(msg1.sequence).toBe(1);
         expect(msg2.sequence).toBe(2);
     });
@@ -136,33 +136,33 @@ describe('PBFTService – Pha 1: PRE-PREPARE (propose)', () => {
 
 // ══════════════════════════════════════════════════════════════════════════
 describe('PBFTService – Pha 2: PREPARE votes', () => {
-    function setupPrepareScenario() {
+    async function setupPrepareScenario() {
         // Primary = node-0, Backups = node-1, node-2, node-3
         const primary = makePBFT(0);
         const backup1 = makePBFT(1);
 
         const block = makeBlock(1);
-        const prePrep = primary.propose(block, 'primary-key');
+        const prePrep = await primary.propose(block, 'primary-key');
 
         // Backup1 nhận PRE-PREPARE → tạo PREPARE
-        const result = backup1.onPrePrepare(prePrep, null, 'backup1-key');
+        const result = await backup1.onPrePrepare(prePrep, null, 'backup1-key');
         return { primary, backup1, prePrep, prepareMsg: result.prepare };
     }
 
     // ── Test 10 ─────────────────────────────────────────────────────────────
-    test('T10: onPrePrepare() chấp nhận PRE-PREPARE hợp lệ và trả về PREPARE', () => {
-        const { backup1, prePrep } = setupPrepareScenario();
-        const result = makePBFT(2).onPrePrepare(prePrep, null, 'key');
+    test('T10: onPrePrepare() chấp nhận PRE-PREPARE hợp lệ và trả về PREPARE', async () => {
+        const { prePrep } = await setupPrepareScenario();
+        const result = await makePBFT(2).onPrePrepare(prePrep, null, 'key');
         expect(result.accepted).toBe(true);
         expect(result.prepare).toBeDefined();
         expect(result.prepare.type).toBe('PREPARE');
     });
 
     // ── Test 11 ─────────────────────────────────────────────────────────────
-    test('T11: onPrePrepare() từ chối duplicate PRE-PREPARE', () => {
-        const { backup1, prePrep } = setupPrepareScenario();
+    test('T11: onPrePrepare() từ chối duplicate PRE-PREPARE', async () => {
+        const { backup1, prePrep } = await setupPrepareScenario();
         // backup1 đã nhận ở setup, gửi lại sẽ bị reject
-        const dup = backup1.onPrePrepare(prePrep, null, 'key');
+        const dup = await backup1.onPrePrepare(prePrep, null, 'key');
         expect(dup.accepted).toBe(false);
         expect(dup.reason).toContain('Duplicate');
     });

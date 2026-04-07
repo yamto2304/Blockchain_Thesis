@@ -2,7 +2,7 @@
 
 > **Base URL:** `http://localhost:{PORT}` (mặc định: 3000)  
 > **Content-Type:** `application/json` (tất cả requests và responses)  
-> **Cập nhật lần cuối:** 2026-03-30 | **Phiên bản:** 2.3.0 (PoC-BFT)
+> **Cập nhật lần cuối:** 2026-04-04 | **Phiên bản:** 2.3.1 (PoC-BFT + Smart Contract)
 
 ---
 
@@ -17,7 +17,7 @@
 | [Gossip Network](#5-gossip-network) | `/gossip` | 10 |
 | [Nodes](#6-nodes) | `/nodes` | 2 |
 | [Mempool](#7-mempool) | `/mempool` | 1 |
-| [**Battery NFT ★v2.3**](#8-battery-nft) | `/battery` | 7 |
+| [**Battery NFT ★v2.3.1**](#8-battery-nft) | `/battery` | 8 |
 
 ---
 
@@ -1190,15 +1190,21 @@ Danh sách `MESSAGE_TYPES` hợp lệ trong Gossip protocol (`broadcastService.j
 
 ---
 
-## 8. Battery NFT ★ v2.3
+## 8. Battery NFT ★ v2.3.1
 
 > [!NOTE]
-> Các endpoint write (`/mint`, `/deposit`, `/measure`, `/return`) chỉ hoạt động trên **StationNode** (oracle node tại trạm sạc).  
+> Các endpoint write (`/mint`, `/deposit`, `/measure`, `/return`, `/rent`) chỉ hoạt động trên **StationNode** (oracle node tại trạm sạc).  
 > Các endpoint read (`GET /:id`, `/owner/:nodeId`, `/cs/:nodeId`) hoạt động trên bất kỳ node nào có `batteryStateStore`.
+>
+> **★ v2.3.1 — Tất cả write operations là async.** TX được submit vào mempool → PBFT consensus → SmartContractEngine validate → block finalize. Kết quả phản ánh trong state sau ~2–5s.
 
 ### `POST /battery/mint`
 
 Đăng ký battery NFT mới lên chain. Station là oracle – chỉ station được mint.
+
+> **★ v2.3.1 — Async operation:** Response trả về ngay `{ txHash, status: 'pending' }`. Battery state chỉ có sau khi PBFT commit (~2–5s). Client cần poll `GET /battery/:batteryId` để confirm.
+>
+> Contract validation (Zod schema + business rules) được enforce bởi `BatteryNFTContract` tại consensus layer trước khi block finalize. Nếu TX invalid → block bị reject → battery không xuất hiện trong state.
 
 **Request body:**
 ```json
@@ -1221,6 +1227,8 @@ Danh sách `MESSAGE_TYPES` hợp lệ trong Gossip protocol (`broadcastService.j
   "batteryId": "BAT-CATL-001"
 }
 ```
+
+> **Note:** Response trên là từ StationNode khi submit TX vào mempool — battery chưa on-chain tại thời điểm này. Poll `GET /battery/BAT-CATL-001` sau ~2–5s để xác nhận.
 
 **Errors:**
 | Code | Mô tả |
@@ -1295,7 +1303,7 @@ Vehicle gửi battery vào slot vật lý của station.
 ### `POST /battery/:batteryId/measure`
 
 Station oracle đo lường battery và tạo BATTERY_MEASURE TX có chữ ký.  
-Pre-check monotonic invariant (Fix C): reject nếu `cycleCount` mới < giá trị on-chain.
+Pre-check monotonic invariant tại StationNode (reject nhanh trước khi broadcast). Invariant cũng được enforce lại tại contract layer (`BatteryNFTContract._handleMeasure()`) trước khi block finalize — hai tầng bảo vệ.
 
 **Request body:**
 ```json

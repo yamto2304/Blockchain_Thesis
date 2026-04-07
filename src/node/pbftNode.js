@@ -5,6 +5,11 @@ const PBFTService = require('../consensus/pbftService');
 const CryptoService = require('../service/cryptoService');
 const { logInfo, logError } = require('../utils/logger');
 const { PBFT: PBFT_CONFIG } = require('../config/global');
+const ContractRegistry = require('../core/contractRegistry');
+const { SmartContractEngine } = require('../core/smartContractEngine');
+const BatteryNFTContract = require('../contract/batteryNFTContract');
+const batterySchemas = require('../contract/batterySchema');
+const { TX_TYPE } = require('../core/batteryNFT');
 
 /**
  * PBFTNode – Full node sử dụng PBFT consensus thay thế PoW.
@@ -71,6 +76,17 @@ class PBFTNode extends BlockchainNode {
         this.peerPublicKeys = new Map();
         this.peerPublicKeys.set(nodeId, keyPair.publicKey);
 
+        // === Smart Contract Engine (DI) ===
+        // Khởi tạo sau khi blockchain (và batteryStateStore) đã sẵn sàng trong super()
+        const contractRegistry = new ContractRegistry();
+        const batteryContract  = new BatteryNFTContract(batterySchemas);
+        Object.values(TX_TYPE).forEach(type => contractRegistry.register(type, batteryContract));
+        this.contractEngine = new SmartContractEngine(contractRegistry, this.blockchain.batteryStateStore);
+
+        // Inject contractEngine vào PBFTService để enforce trong consensus pipeline
+        // (propose + onPrePrepare — mọi validator chạy độc lập)
+        this.pbftService.contractEngine = this.contractEngine;
+
         logInfo(`✅ PBFTNode ${nodeId} initialized (PBFT mode, n=${pbftConfig.totalNodes})`);
     }
 
@@ -119,7 +135,9 @@ class PBFTNode extends BlockchainNode {
 
                 switch (message.type) {
                     case 'PRE-PREPARE':
-                        this.pbftService.onPrePrepare(message, senderPubKey, this._nodePrivateKey);
+                        // onPrePrepare là async (chạy contract) — fire-and-forget với error log
+                        this.pbftService.onPrePrepare(message, senderPubKey, this._nodePrivateKey)
+                            .catch(err => logError('[PBFTNode] onPrePrepare error:', err.message));
                         break;
                     case 'PREPARE':
                         this.pbftService.onPrepare(message, senderPubKey, this._nodePrivateKey);
@@ -382,7 +400,7 @@ class PBFTNode extends BlockchainNode {
         // Set PBFT metadata (proposer etc.)
         block.proposer = this.nodeId;
 
-        const message = this.pbftService.propose(block, this._nodePrivateKey);
+        const message = await this.pbftService.propose(block, this._nodePrivateKey);
         logInfo(`📤 [PBFTNode] ${this.nodeId} proposed block ${block.index}`);
         return message;
     }
@@ -407,8 +425,17 @@ class PBFTNode extends BlockchainNode {
                 }
             }
 
+            // [Smart Contract v2.3.1] contractResults đã được execute + verify
+            // bởi tất cả validators trong pha PRE-PREPARE (onPrePrepare).
+            // Tại đây chỉ cần apply stateChange từ block.contractResults đã confirmed.
             this.blockchain.addBlock(block);
             await this.blockchain.saveToStorage();
+
+            for (const result of (block.contractResults || [])) {
+                if (result.stateChange) {
+                    this.blockchain.batteryStateStore?.applyStateChange(result.stateChange);
+                }
+            }
 
             // Xóa các TX trong block khỏi mempool
             if (block.transactions && this.mempool.removeTransactions) {

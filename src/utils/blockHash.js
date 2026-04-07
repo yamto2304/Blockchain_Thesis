@@ -23,12 +23,16 @@ const crypto = require('crypto');
  *
  * Fields được hash (theo thứ tự cố định):
  *   index, previousHash, merkleRoot, timestamp, transactions,
- *   weightSnapshot, weightSnapshotHeight
+ *   weightSnapshot, weightSnapshotHeight, contractResults
  *
  * ★ Fix A: weightSnapshot + weightSnapshotHeight tham gia vào hash.
- * Hệ quả: nếu Primary fake weightSnapshot, block.hash sẽ không khớp
- * → tất cả validators reject block tại onPrePrepare() hash verification.
- * Null-safe: backward compatible với blocks cũ (không có snapshot field).
+ * ★ v2.3.1: contractResults tham gia vào hash — đảm bảo mọi validator
+ *   đều independently verify contract output trước khi vote PREPARE.
+ *   Nếu Primary tính sai contract output, hash sẽ không khớp với kết quả
+ *   backup tự tính → backup reject tại onPrePrepare().
+ *
+ * contractResults được normalize trước khi hash: chỉ lấy
+ * { txHash, stateChange, events } theo thứ tự cố định, bỏ metadata thừa.
  *
  * @param {Object} block
  * @param {number}   block.index
@@ -36,19 +40,28 @@ const crypto = require('crypto');
  * @param {string}   [block.merkleRoot]
  * @param {number}   block.timestamp
  * @param {Array}    block.transactions
- * @param {Object|null} [block.weightSnapshot]         - ★ Fix A: CS weights tại propose time
- * @param {number|null} [block.weightSnapshotHeight]   - ★ Fix A: Block height của snapshot
+ * @param {Object|null} [block.weightSnapshot]
+ * @param {number|null} [block.weightSnapshotHeight]
+ * @param {Array|null}  [block.contractResults]       - ★ v2.3.1: contract outputs
  * @returns {string} hex digest (64 chars)
  */
 function computeBlockHash(block) {
+    // Normalize contractResults: chỉ lấy các fields xác định, đảm bảo deterministic
+    const contractResults = (block.contractResults ?? []).map(r => ({
+        txHash:      r.txHash      ?? null,
+        stateChange: r.stateChange ?? null,
+        events:      r.events      ?? [],
+    }));
+
     const data = JSON.stringify({
         index:               block.index,
         previousHash:        block.previousHash,
         merkleRoot:          block.merkleRoot ?? '',
         timestamp:           block.timestamp,
         transactions:        block.transactions ?? [],
-        weightSnapshot:      block.weightSnapshot      ?? null,  // ★ Fix A
-        weightSnapshotHeight: block.weightSnapshotHeight ?? null, // ★ Fix A
+        weightSnapshot:      block.weightSnapshot       ?? null,
+        weightSnapshotHeight: block.weightSnapshotHeight ?? null,
+        contractResults,                                           // ★ v2.3.1
     });
     return crypto.createHash('sha256').update(data).digest('hex');
 }

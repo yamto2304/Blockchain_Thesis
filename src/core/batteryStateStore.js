@@ -35,25 +35,63 @@ class BatteryStateStore {
      * Apply tất cả battery transactions trong một block vào store.
      * Idempotent: nếu block.index <= lastAppliedHeight thì bỏ qua.
      *
-     * @param {Object} block - Block object với block.transactions, block.index
+     * Ưu tiên: nếu block có contractResults (từ SmartContractEngine) thì dùng
+     * contractResults thay vì parse trực tiếp từ transactions. contractResults
+     * là derived data đã được validate bởi contract trước khi block finalize.
+     *
+     * @param {Object} block - Block object với block.transactions, block.index, block.contractResults?
      */
     applyBlock(block) {
         if (!block || block.index === undefined) return;
         if (block.index <= this.lastAppliedHeight) return; // idempotent guard
 
-        for (const tx of (block.transactions || [])) {
-            if (!tx || !tx.txType) continue;
-            switch (tx.txType) {
-                case 'BATTERY_MINT':    this._applyMint(tx);    break;
-                case 'BATTERY_MEASURE': this._applyMeasure(tx); break;
-                case 'BATTERY_DEPOSIT': this._applyDeposit(tx); break;
-                case 'BATTERY_RETURN':  this._applyReturn(tx);  break;
-                case 'BATTERY_RENT':    this._applyRent(tx);    break;
-                case 'BATTERY_SLASH':   this._applySlash(tx);   break;
-                default: break;
+        // Nếu block có contractResults → dùng stateChanges từ engine
+        if (Array.isArray(block.contractResults) && block.contractResults.length > 0) {
+            for (const result of block.contractResults) {
+                if (result && result.stateChange) {
+                    this.applyStateChange(result.stateChange);
+                }
+            }
+        } else {
+            // Fallback: parse trực tiếp từ transactions (backward compat với blocks cũ)
+            for (const tx of (block.transactions || [])) {
+                if (!tx || !tx.txType) continue;
+                switch (tx.txType) {
+                    case 'BATTERY_MINT':    this._applyMint(tx);    break;
+                    case 'BATTERY_MEASURE': this._applyMeasure(tx); break;
+                    case 'BATTERY_DEPOSIT': this._applyDeposit(tx); break;
+                    case 'BATTERY_RETURN':  this._applyReturn(tx);  break;
+                    case 'BATTERY_RENT':    this._applyRent(tx);    break;
+                    case 'BATTERY_SLASH':   this._applySlash(tx);   break;
+                    default: break;
+                }
             }
         }
         this.lastAppliedHeight = block.index;
+    }
+
+    /**
+     * Apply một stateChange object từ SmartContractEngine vào store.
+     * stateChange là plain battery object — set/update trực tiếp vào Map.
+     *
+     * @param {Object} stateChange - Battery state object mới (output từ contract handler)
+     */
+    applyStateChange(stateChange) {
+        if (!stateChange || !stateChange.batteryId) return;
+
+        const existing = this.batteries.get(stateChange.batteryId);
+
+        // Nếu battery chưa tồn tại (MINT) → thêm vào ownerIndex
+        if (!existing) {
+            this._addToOwnerIndex(stateChange.ownerNodeId, stateChange.batteryId);
+        } else if (existing.ownerNodeId !== stateChange.ownerNodeId) {
+            // ownerNodeId thay đổi (RENT) → cập nhật ownerIndex
+            const oldSet = this.ownerIndex.get(existing.ownerNodeId);
+            if (oldSet) oldSet.delete(stateChange.batteryId);
+            this._addToOwnerIndex(stateChange.ownerNodeId, stateChange.batteryId);
+        }
+
+        this.batteries.set(stateChange.batteryId, stateChange);
     }
 
     // ════════════════════════════════════════════════════════════════════

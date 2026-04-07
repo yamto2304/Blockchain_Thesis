@@ -11,8 +11,8 @@ Tài liệu này mô tả chi tiết luồng dữ liệu (data flow) giữa các
 - **Gossip Protocol**: Truyền thông điệp trong mạng P2P
 - **Cross-Layer Flow**: Tương tác giữa các layer
 
-> **Phiên bản:** v2.3.0 — PoC-BFT + Battery NFT + Weighted Consensus (Fixes A,B,C,D)  
-> **Cập nhật:** 2026-03-30
+> **Phiên bản:** v2.3.1 — PoC-BFT + Battery NFT + Weighted Consensus + Smart Contract  
+> **Cập nhật:** 2026-04-04
 
 ---
 
@@ -216,12 +216,21 @@ Primary Node (P)                   Backup Nodes (B1, B2, B3)
       │         {nodeId, signature}, ...   │
       │       ]                            │
       │     • _handlePBFTCommit(block)     │
+      │       ★[v2.3.1] SmartContractEngine│
+      │         .executeBlock(block)       │
+      │         → BatteryNFTContract       │
+      │           .execute(tx, state)      │
+      │         → if invalid: REJECT block │
+      │         → block.contractResults=[] │
       │       → blockchain.addBlock()      │
+      │       ★[v2.3.1] applyStateChange() │
+      │         (battery state updated)    │
       │       → tx.committedAt = now       │
       │     • broadcast NEW_BLOCK          │
       ├──────────────────────────────────>│
       │         {type: NEW_BLOCK}          │
       │         block with commitProofs    │
+      │         + contractResults          │
       │                                    │
       │     ✅ Block FINALIZED             │
 ```
@@ -716,4 +725,4 @@ curl http://localhost:3001/metrics
 
 ---
 
-*Cập nhật: 2026-03-30 – phản ánh v2.3.0 (PoC-BFT + Battery NFT + Weighted Consensus, Fixes A,B,C,D)*
+*Cập nhật: 2026-04-04 – phản ánh v2.3.1 (PoC-BFT + Battery NFT + Weighted Consensus + Smart Contract, Fixes A,B,C,D + contract hook)*
