@@ -46,9 +46,9 @@ module.exports = {
   },
 
   // === POC-BFT CONFIGURATION (v3.0) ===
-  // Fix A: WEIGHT_SNAPSHOT_DELAY – Primary dùng weights tại height N-k để đảm bảo
-  //         tất cả validators dùng cùng bảng weight (k=10 phù hợp localhost benchmark)
-  // Fix B: HANDOFF_CS_CAP – giới hạn CS từ external certificate (chống Byzantine RSU)
+  // v2.3 WEIGHT_SNAPSHOT_DELAY – Primary dùng weights tại height N-k để đảm bảo
+  //       tất cả validators dùng cùng bảng weight (k=10 phù hợp localhost benchmark)
+  // v2.3 HANDOFF_CS_CAP – giới hạn CS từ external certificate (chống Byzantine RSU)
   POC_BFT: {
     CS_WEIGHTS: {
       ALPHA:  0.5,          // Trọng số battery quality (BatteryCS)
@@ -57,8 +57,8 @@ module.exports = {
       LAMBDA: 1/86400000    // Normalize duration từ ms → ngày
     },
     WEIGHTED_QUORUM:       2/3,     // Quorum threshold thay vì 2f+1 count
-    WEIGHT_SNAPSHOT_DELAY: 10,      // ★ Fix A – số block lag khi lấy snapshot
-    HANDOFF_CS_CAP:        0.3,     // ★ Fix B – max capped CS từ external certificate
+    WEIGHT_SNAPSHOT_DELAY: 10,      // v2.3: số block lag khi lấy snapshot (đảm bảo validators đồng thuận bảng weight)
+    HANDOFF_CS_CAP:        0.3,     // v2.3: max CS từ external certificate (chống Byzantine RSU inflate weight)
     HANDOFF_CS_TTL_MS:     300000,  // CS certificate TTL: 5 phút
     EQUAL_WEIGHT_FALLBACK: true,    // Khi tất cả CS=0 → equal weight (đảm bảo liveness)
     KNOWN_VALIDATORS:      {}       // ⚠️ PHẢI điền nodeId → publicKey TRƯỚC KHI DEPLOY

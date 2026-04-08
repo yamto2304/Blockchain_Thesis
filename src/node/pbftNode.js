@@ -39,14 +39,29 @@ class PBFTNode extends BlockchainNode {
             throw new Error('PBFTNode: pbftConfig.totalNodes is required (min 4)');
         }
 
+        // === Execution Layer (L3) setup ===
+        // Khởi tạo trước PBFTService để truyền executionInterface qua constructor (IS-1 fix)
+        const contractRegistry = new ContractRegistry();
+        const batteryContract  = new BatteryNFTContract(batterySchemas);
+        Object.values(TX_TYPE).forEach(type => contractRegistry.register(type, batteryContract));
+        this.contractEngine = new SmartContractEngine(contractRegistry, this.blockchain.batteryStateStore);
+
+        // ExecutionEngine là interface duy nhất giữa L2 (Consensus) và L3 (Execution)
+        this.executionEngine = new ExecutionEngine({
+            contractEngine: this.contractEngine,
+            stateStore:     this.blockchain.batteryStateStore,
+        });
+
         // === PBFT Service (DI) ===
+        // executionInterface truyền qua constructor — PBFTService chỉ biết duck type
         this.cryptoServiceInstance = new CryptoService();
         this.pbftService = new PBFTService({
             nodeId,
             cryptoService: this.cryptoServiceInstance,
             totalNodes: pbftConfig.totalNodes,
             // Ưu tiên: pbftConfig.viewTimeout > global PBFT_CONFIG > fallback 5000ms
-            viewTimeout: pbftConfig.viewTimeout ?? PBFT_CONFIG?.VIEW_TIMEOUT_MS ?? 5000
+            viewTimeout: pbftConfig.viewTimeout ?? PBFT_CONFIG?.VIEW_TIMEOUT_MS ?? 5000,
+            executionInterface: this.executionEngine,
         });
 
         // Kết nối PBFTService callbacks với node handlers
@@ -55,13 +70,13 @@ class PBFTNode extends BlockchainNode {
             onSendMessage: (message) => this._broadcastPBFTMessage(message),
             onViewChanged: async (newView, newPrimaryIdx) => {
                 logInfo(`🔄 [PBFTNode] View changed: ${newView}, new primary index: ${newPrimaryIdx}`);
-                // T4: Nếu node này là Primary mới và mempool không rỗng → auto-propose lại
+                // v2.1: Auto re-proposal sau view change — nếu node này là Primary mới và mempool không rỗng
                 if (this.pbftService.isPrimary()) {
                     const txs = this.mempool?.getTransactions?.(1) ?? [];
                     if (txs.length > 0) {
-                        logInfo(`[PBFTNode] T4: Auto re-proposal after view change (${txs.length} TX in mempool)`);
+                        logInfo(`[PBFTNode] Auto re-proposal after view change (${txs.length} TX in mempool)`);
                         try { await this.proposeBlock(); }
-                        catch (err) { logError(`[PBFTNode] T4: Auto re-proposal failed:`, err.message); }
+                        catch (err) { logError(`[PBFTNode] Auto re-proposal failed:`, err.message); }
                     }
                 }
             }
@@ -76,23 +91,6 @@ class PBFTNode extends BlockchainNode {
         // Registry: nodeId → publicKey (cần thiết để verify messages)
         this.peerPublicKeys = new Map();
         this.peerPublicKeys.set(nodeId, keyPair.publicKey);
-
-        // === Execution Layer (L3) setup ===
-        // Khởi tạo sau khi blockchain (và batteryStateStore) đã sẵn sàng trong super()
-        const contractRegistry = new ContractRegistry();
-        const batteryContract  = new BatteryNFTContract(batterySchemas);
-        Object.values(TX_TYPE).forEach(type => contractRegistry.register(type, batteryContract));
-        this.contractEngine = new SmartContractEngine(contractRegistry, this.blockchain.batteryStateStore);
-
-        // ExecutionEngine là interface duy nhất giữa L2 (Consensus) và L3 (Execution)
-        this.executionEngine = new ExecutionEngine({
-            contractEngine: this.contractEngine,
-            stateStore:     this.blockchain.batteryStateStore,
-        });
-
-        // Inject executionInterface vào PBFTService (IS-1 fix)
-        // PBFTService chỉ biết duck type: { processProposal, finalizeBlock }
-        this.pbftService.executionInterface = this.executionEngine;
 
         logInfo(`✅ PBFTNode ${nodeId} initialized (PBFT mode, n=${pbftConfig.totalNodes})`);
     }
@@ -243,7 +241,7 @@ class PBFTNode extends BlockchainNode {
             const peerBlocks = data?.blockchain?.blocks;
             if (!peerBlocks) throw new Error('No blocks in peer response');
 
-            // T1: Truyền cryptoService + peerPublicKeys để verify ECDSA signatures trong commitProofs
+            // v2.1: Truyền cryptoService + peerPublicKeys để verify ECDSA signatures trong commitProofs
             // peerPublicKeys đã được populate ở bước 0 (_exchangePeerPublicKeys)
             const validationOptions = {
                 cryptoService: this.cryptoServiceInstance,

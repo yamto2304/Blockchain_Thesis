@@ -2,7 +2,7 @@
 
 > **Mục đích:** Ghi lại các lỗ hổng đã phát hiện trong quá trình phát triển, nguyên nhân gốc rễ, và cách khắc phục. Tài liệu này hướng đến người đọc không nhất thiết phải hiểu code.
 >
-> **Cập nhật lần cuối:** 2026-04-02 (v2.3 – thêm TODO-1/TODO-2 từ gap_analysis_v2.3.md)
+> **Cập nhật lần cuối:** 2026-04-09 (v2.4 – Bước 4 hoàn thành: IS-1 fixed, pbftService dùng executionInterface duck-type)
 
 ---
 
@@ -34,6 +34,23 @@
 |---|---|---|---|---|
 | TODO-1 | Benchmark script `benchmark/poc_bft_eval.js` (RQ1 + RQ6) | 🔴 Cao | 2026-04-02 | ❌ Chưa implement |
 | TODO-2 | Điền `KNOWN_VALIDATORS` trong `global.js` trước benchmark | 🔴 Cao | 2026-04-02 | ⏳ Operational step |
+
+### v2.4 Architecture Issues (IS series)
+
+| # | Tên vấn đề | Mức độ | Ngày phát hiện | Trạng thái |
+|---|---|---|---|---|
+| IS-1 | Consensus (pbftService) gọi trực tiếp contractEngine.executeBlock() — vi phạm SoC | 🔴 Critical | 2026-04-08 | ✅ Fixed (Bước 3+4, v2.4) |
+| IS-2 | SmartContractEngine, BatteryNFT, BatteryStateStore, ContractRegistry nằm sai trong `src/core/` | 🟠 High | 2026-04-08 | ✅ Fixed (Bước 2, v2.4) |
+| IS-3 | `blockchain.js` (L1 Core) phụ thuộc BatteryStateStore (L3 Execution concern) | 🟠 High | 2026-04-08 | ⏳ Bước 5 — chưa fix |
+| IS-4 | `src/contract/` không thuộc rõ layer nào ("floating layer") | 🟡 Medium | 2026-04-08 | ✅ Fixed (Bước 2, v2.4) |
+| IS-5 | Không có AppHash / StateRoot sau mỗi block execution | 🟡 Medium | 2026-04-08 | ⏳ Bước 7 — chưa implement |
+
+**IS-1 Fix Detail (Bước 4):**  
+`pbftService.js` đã refactor: xóa `contractEngine`, thay bằng `this.exec` (duck-type `executionInterface`).  
+- `propose()`: `contractEngine.executeBlock()` → `this.exec.processProposal(block)`, lấy `result.contractResults`  
+- `onPrePrepare()`: tương tự, so sánh `localResult.contractResults` thay vì raw array  
+- `pbftNode.js`: ExecutionEngine khởi tạo **trước** PBFTService, truyền qua constructor field `executionInterface`  
+- `executionEngine.js`: thêm `reason` field trong error response của `processProposal()`  
 
 ### Lỗi Kỹ Thuật (Implementation Bugs)
 

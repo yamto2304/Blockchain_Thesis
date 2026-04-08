@@ -6,7 +6,7 @@
  * Extends PBFTNode, thêm:
  *   - Battery slot management (physical rack)
  *   - Measurement oracle: ký BATTERY_MEASURE TX bằng private key của station
- *   - Slashing: phát hiện và báo cáo fraud measurements (Fix D: dùng batteryStateStore)
+ *   - Slashing: phát hiện và báo cáo fraud measurements (v2.3.1: dùng batteryStateStore O(1))
  *
  * Chỉ station được whitelisted trong STATION.WHITELIST mới có quyền ghi MEASURE TX
  * (enforced tại validateSingleBlock trong blockchain.js).
@@ -157,7 +157,7 @@ class StationNode extends PBFTNode {
             return { success: false, error: 'healthScore must be in [0, 100]' };
         }
 
-        // Fix D: O(1) check via batteryStateStore
+        // v2.3.1: O(1) check via batteryStateStore thay vì scan chain
         const onChain = this.blockchain.batteryStateStore.getBattery(batteryId);
         if (!onChain) return { success: false, error: `Battery ${batteryId} not found on-chain` };
 
@@ -262,7 +262,7 @@ class StationNode extends PBFTNode {
 
     /**
      * Detect slashing: scan mempool hoặc recent block cho MEASURE TX có cycleCount giảm.
-     * Fix D: dùng batteryStateStore O(1) thay vì scan chain.
+     * v2.3.1: dùng batteryStateStore O(1) thay vì scan chain.
      *
      * @returns {{ slashEvents: Array }}
      */

@@ -7,9 +7,9 @@
  *   - BatteryCS: chất lượng pin vật lý [0, 1]
  *   - NodeCS:    trọng số voting của node trong PBFT [0, ∞)
  *
- * Fix B: externalCSStore riêng (thay csCache cũ), on-chain data ưu tiên tuyệt đối,
- *        CS từ external certificate bị cap tại HANDOFF_CS_CAP = 0.3.
- * Fix D: dùng batteryStateStore thay vì scan O(N blocks).
+ * v2.3: externalCSStore riêng (thay csCache cũ), on-chain data ưu tiên tuyệt đối,
+ *        CS từ external certificate bị cap tại HANDOFF_CS_CAP = 0.3 (chống Byzantine RSU).
+ * v2.3.1: dùng batteryStateStore thay vì scan O(N blocks).
  *
  * @module service/cooperationService
  */
@@ -32,7 +32,7 @@ class CooperationService {
         this.cryptoService = cryptoService;
         this.blockchain    = blockchain;
 
-        // ★ Fix B: Store riêng cho external CS từ certificate (không dùng csCache với TTL)
+        // v2.3: Store riêng cho external CS từ CS handoff certificate (không dùng csCache với TTL)
         // On-chain data luôn override external cert.
         this.externalCSStore = new Map(); // nodeId → { cappedCS, expiresAt, issuer, ... }
     }
@@ -64,8 +64,8 @@ class CooperationService {
      *
      * NodeCS(v) = α × Σ_b BatteryCS(b) + β × DepositDuration(v) × λ + γ × ReliabilityScore(v)
      *
-     * ★ Fix D: dùng batteryStateStore.getBatteriesByOwner() thay vì scan chain.
-     * ★ Fix B: Ưu tiên on-chain data, fallback external cert (capped).
+     * v2.3.1: dùng batteryStateStore.getBatteriesByOwner() thay vì scan chain O(N).
+     * v2.3: Ưu tiên on-chain data, fallback external cert (capped tại HANDOFF_CS_CAP).
      *
      * @param {string} nodeId
      * @returns {Object} { nodeId, nodeCS, batteryCS, depositDuration, reliabilityScore,
@@ -78,7 +78,7 @@ class CooperationService {
         const deposited = batteries.filter(b => b.depositStatus === 'deposited');
 
         if (deposited.length > 0) {
-            // ★ Fix B: Có on-chain data → tính từ chain
+            // On-chain data ưu tiên tuyệt đối (v2.3)
             const { ALPHA, BETA, GAMMA, LAMBDA } = POC_BFT.CS_WEIGHTS;
             const batteryCS = deposited.reduce((s, b) => s + this.computeBatteryCS(b), 0);
             const depositDuration   = this._computeDepositDuration(nodeId);
@@ -95,7 +95,7 @@ class CooperationService {
             };
         }
 
-        // ★ Fix B: Fallback external cert (capped + time-limited)
+        // Fallback: external cert (capped tại HANDOFF_CS_CAP, time-limited) (v2.3)
         const ext = this.externalCSStore.get(nodeId);
         if (ext && Date.now() < ext.expiresAt) {
             return {
@@ -121,7 +121,7 @@ class CooperationService {
      * Tính normalized weights tại height cụ thể.
      * Dùng BatteryStateStore.getSnapshotAtHeight() – chỉ gọi khi Primary propose block.
      *
-     * ★ Fix A: Tất cả validators phải dùng cùng bảng weight (embed vào block header).
+     * v2.3: Tất cả validators phải dùng cùng bảng weight — embed vào block header để đảm bảo determinism.
      *
      * @param {number} height
      * @returns {Object} { nodeId: weight } – tổng = 1.0
@@ -208,7 +208,7 @@ class CooperationService {
     }
 
     // ════════════════════════════════════════════════════════════════════
-    // CS Certificate – Handoff (Fix B)
+    // CS Certificate – Handoff (v2.3: cross-zone vehicle mobility support)
     // ════════════════════════════════════════════════════════════════════
 
     /**
@@ -273,7 +273,7 @@ class CooperationService {
     /**
      * Import external CS từ certificate (khi vehicle mới join zone).
      *
-     * ★ Fix B: On-chain data ưu tiên tuyệt đối.
+     * v2.3: On-chain data ưu tiên tuyệt đối.
      *   - Nếu node đã có on-chain deposited batteries → ignore cert.
      *   - Cap external CS tại HANDOFF_CS_CAP = 0.3 chống Byzantine RSU.
      *

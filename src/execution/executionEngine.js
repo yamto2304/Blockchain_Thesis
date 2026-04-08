@@ -56,6 +56,7 @@ class ExecutionEngine {
             logError('[ExecutionEngine] processProposal failed:', err.message);
             return {
                 valid:           false,
+                reason:          err.message,
                 stateRoot:       null,
                 contractResults: [],
             };

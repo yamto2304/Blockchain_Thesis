@@ -25,8 +25,9 @@ const crypto = require('crypto');
  *   index, previousHash, merkleRoot, timestamp, transactions,
  *   weightSnapshot, weightSnapshotHeight, contractResults
  *
- * ★ Fix A: weightSnapshot + weightSnapshotHeight tham gia vào hash.
- * ★ v2.3.1: contractResults tham gia vào hash — đảm bảo mọi validator
+ * v2.3: weightSnapshot + weightSnapshotHeight tham gia vào hash để đảm bảo
+ *   mọi validator dùng cùng bảng weight khi tính quorum (PoC-BFT).
+ * v2.3.1: contractResults tham gia vào hash — đảm bảo mọi validator
  *   đều independently verify contract output trước khi vote PREPARE.
  *   Nếu Primary tính sai contract output, hash sẽ không khớp với kết quả
  *   backup tự tính → backup reject tại onPrePrepare().
@@ -42,7 +43,7 @@ const crypto = require('crypto');
  * @param {Array}    block.transactions
  * @param {Object|null} [block.weightSnapshot]
  * @param {number|null} [block.weightSnapshotHeight]
- * @param {Array|null}  [block.contractResults]       - ★ v2.3.1: contract outputs
+ * @param {Array|null}  [block.contractResults]       - contract outputs, tham gia hash từ v2.3.1
  * @returns {string} hex digest (64 chars)
  */
 function computeBlockHash(block) {
@@ -61,7 +62,7 @@ function computeBlockHash(block) {
         transactions:        block.transactions ?? [],
         weightSnapshot:      block.weightSnapshot       ?? null,
         weightSnapshotHeight: block.weightSnapshotHeight ?? null,
-        contractResults,                                           // ★ v2.3.1
+        contractResults,
     });
     return crypto.createHash('sha256').update(data).digest('hex');
 }

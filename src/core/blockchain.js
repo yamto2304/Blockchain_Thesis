@@ -3,7 +3,7 @@ const { Block } = require('./block')
 const { GENESIS_PREVIOUS_HASH, MINING } = require('../config/global')
 const { logInfo, logError } = require('../utils/logger');
 const { computeBlockHash } = require('../utils/blockHash');
-const BatteryStateStore = require('../execution/batteryStateStore'); // ★ Fix D — sẽ được xóa ở T-12
+const BatteryStateStore = require('../execution/batteryStateStore'); // v2.3.1: incremental state index — sẽ được xóa ở T-12 (IS-3)
 
 const DIFFICULTY = MINING.DEFAULT_DIFFICULTY;
 const DIFFICULTY_PREFIX = '0'.repeat(DIFFICULTY);
@@ -14,7 +14,7 @@ class Blockchain {
         this.blocks = []
         this.storage = null
         this.nodeId = null
-        this.batteryStateStore = new BatteryStateStore(); // ★ Fix D – incremental index
+        this.batteryStateStore = new BatteryStateStore(); // v2.3.1: incremental index, sẽ chuyển sang L3 ở T-12
 
         if (genesisBlock) {
             this.addBlock(genesisBlock)
@@ -47,7 +47,7 @@ class Blockchain {
                 logInfo(`📭 Node ${this.nodeId}: No blocks found in storage, starting fresh`)
             }
 
-            // ★ Fix D: Rebuild BatteryStateStore từ blocks khi restore
+            // v2.3.1: Rebuild BatteryStateStore từ blocks khi restore (sẽ chuyển sang ExecutionEngine.rebuildState() ở T-15)
             this.batteryStateStore = new BatteryStateStore();
             for (const block of this.blocks) {
                 this.batteryStateStore.applyBlock(block);
@@ -98,7 +98,7 @@ class Blockchain {
             block.hash = this.generateHash(block)
         }
         this.blocks.push(block)
-        this.batteryStateStore.applyBlock(block); // ★ Fix D – incremental update O(txs)
+        this.batteryStateStore.applyBlock(block); // v2.3.1: incremental update O(txs), sẽ chuyển sang ExecutionEngine.finalizeBlock() ở T-13
 
         // Lưu block mới vào storage nếu có (chỉ khi không phải là genesis block đã có)
         if (this.storage && this.blocks.length > 1) {
@@ -257,7 +257,7 @@ class Blockchain {
             const requiredProofs = 2 * f + 1;
             const { cryptoService, peerPublicKeys } = options;
 
-            // ★ Fix C: Accumulated batteryStateMap để check invariant khi sync từ peer.
+            // v2.3: Accumulated batteryStateMap để check invariant khi sync từ peer.
             // KHÔNG dùng this.batteryStateStore vì chain peer chưa ở local.
             // Map này được build từ chính các blocks đang validate → self-contained.
             const batteryStateMap = new Map(); // batteryId → cycleCount
@@ -315,7 +315,7 @@ class Blockchain {
                     }
                 }
 
-                // ★ Fix C: Battery monotonic invariant check qua accumulated map
+                // v2.3: Battery monotonic invariant check qua accumulated map (self-contained, không dùng local store)
                 for (const tx of (block.transactions || [])) {
                     if (tx.txType === 'BATTERY_MEASURE' && tx.batteryData) {
                         const { batteryId, cycleCount } = tx.batteryData;
@@ -470,7 +470,7 @@ class Blockchain {
             }
             // ──────────────────────────────────────────────────────────────────────
 
-            // ★ Fix D: BATTERY_MEASURE invariant check dùng batteryStateStore (O(1))
+            // v2.3.1: BATTERY_MEASURE invariant check dùng batteryStateStore O(1) (sẽ chuyển sang BatteryNFTContract ở T-14)
             if (block.transactions) {
                 for (const tx of block.transactions) {
                     if (tx.txType === 'BATTERY_MEASURE' && tx.batteryData) {

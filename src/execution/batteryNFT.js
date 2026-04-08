@@ -47,7 +47,7 @@ const TX_TYPE = {
  * @property {number}      createdAt        - Timestamp tạo NFT
  *
  * === Mutable – chỉ station oracle được write ===
- * @property {number}      cycleCount       - ★ MONOTONIC NON-DECREASING – invariant
+ * @property {number}      cycleCount       - MONOTONIC NON-DECREASING invariant: chỉ được tăng, không được giảm
  * @property {number}      healthScore      - 0–100, State of Health
  * @property {string|null} lastStation      - nodeId của station đo lần cuối
  * @property {number|null} lastMeasuredAt   - Timestamp đo lần cuối

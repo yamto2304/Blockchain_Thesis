@@ -29,10 +29,11 @@ class PBFTService {
      * @param {Object} [opts.cooperationService=null] - CooperationService instance (optional)
      *   Nếu null → fallback về equal-weight / round-robin (backward compat với 21 tests cũ)
      * @param {Object} [opts.blockchain=null] - Blockchain instance (để tính snapshotHeight)
+     * @param {Object} [opts.executionInterface=null] - ExecutionEngine duck-type interface { processProposal, finalizeBlock }
      */
     constructor({ nodeId, cryptoService, totalNodes, viewTimeout = 5000,
                   cooperationService = null, blockchain = null,
-                  contractEngine = null }) {
+                  executionInterface = null }) {
         if (!nodeId) throw new Error('PBFTService: nodeId is required');
         if (!cryptoService) throw new Error('PBFTService: cryptoService is required');
         if (!totalNodes || totalNodes < 4) throw new Error('PBFTService: totalNodes must be >= 4 (minimum for f=1)');
@@ -41,9 +42,9 @@ class PBFTService {
         this.cryptoService        = cryptoService;
         this.totalNodes           = totalNodes;
         this.viewTimeout          = viewTimeout;
-        this.cooperationService   = cooperationService; // ★ Fix A
-        this.blockchain           = blockchain;          // ★ Fix A
-        this.contractEngine       = contractEngine;      // ★ v2.3.1: smart contract enforcement
+        this.cooperationService   = cooperationService; // v2.3: PoC-BFT weighted quorum
+        this.blockchain           = blockchain;          // v2.3: dùng để tính weightSnapshotHeight
+        this.exec                 = executionInterface;  // v2.4: ExecutionEngine duck-type, tách Consensus khỏi Execution (IS-1)
 
         // f = max số node lỗi Byzantine có thể chịu được (n >= 3f+1)
         this.f = Math.floor((totalNodes - 1) / 3);
@@ -62,7 +63,8 @@ class PBFTService {
         this.prepareVotes = new Map();
         // commitVotes[viewSeqKey] = Set of nodeIds đã gửi COMMIT
         this.commitVotes = new Map();
-        // commitSignatures["vsKey:nodeId"] = base64 ECDSA signature của COMMIT message (T1)
+        // commitSignatures["vsKey:nodeId"] = base64 ECDSA signature của COMMIT message
+        // Được embed vào block.commitProofs để validator khác verify khi sync (v2.1)
         this.commitSignatures = new Map();
         // viewChangeVotes[newView] = Set of nodeIds đã gửi VIEW-CHANGE
         this.viewChangeVotes = new Map();
@@ -78,8 +80,9 @@ class PBFTService {
         // === View Change timeout handle ===
         this._viewChangeTimer = null;
 
-        // === T2: Message buffer cho future-view messages ===
+        // === Message buffer cho future-view messages (v2.1) ===
         // Key: "view:sequence:type", Value: Array<{message, senderPubKey, myPrivKey}>
+        // Replay sau khi view change thay vì reject ngay lập tức
         this.messageBuffer = new Map();
 
         logInfo(`✅ PBFTService initialized: nodeId=${nodeId}, n=${totalNodes}, f=${this.f}, primary=${this._computePrimary(0)}`);
@@ -107,7 +110,7 @@ class PBFTService {
      * Convention nodeId: 'node-0', 'node-1', ... hoặc số nguyên
      */
     isPrimary() {
-        // ★ Fix A: CS-based election với KNOWN_VALIDATORS whitelist
+        // v2.3: CS-based election với KNOWN_VALIDATORS whitelist (PoC-BFT weighted primary selection)
         if (this.cooperationService) {
             const validators = Object.keys(POC_BFT.KNOWN_VALIDATORS || {});
             if (validators.length > 0) {
@@ -224,7 +227,7 @@ class PBFTService {
         block.proposer = this.nodeId;
         block.commitProofs = [];
 
-        // ★ Fix A: Primary embed weight snapshot vào block TRƯỚC KHI tính hash
+        // v2.3: Primary embed weight snapshot vào block TRƯỚC KHI tính hash
         if (this.cooperationService && this.blockchain) {
             const snapshotHeight = Math.max(
                 0,
@@ -237,14 +240,19 @@ class PBFTService {
             block.weightSnapshotHeight = block.weightSnapshotHeight ?? null;
         }
 
-        // ★ v2.3.1: Primary chạy contract TRƯỚC KHI tính hash
+        // v2.4: Primary gọi ExecutionEngine.processProposal() TRƯỚC KHI tính hash
         // contractResults tham gia vào hash → backup nodes có thể independently verify
-        if (this.contractEngine) {
+        // Based on IS-1 fix: pbftService không biết SmartContractEngine, chỉ biết executionInterface
+        if (this.exec) {
             try {
-                block.contractResults = await this.contractEngine.executeBlock(block);
+                const result = await this.exec.processProposal(block);
+                if (!result.valid) {
+                    throw new Error(result.reason ?? 'processProposal returned invalid');
+                }
+                block.contractResults = result.contractResults ?? [];
             } catch (err) {
-                // TX invalid theo contract → không thể propose block này
-                throw new Error(`Contract execution failed during propose: ${err.message}`);
+                // TX invalid theo ExecutionEngine → không thể propose block này
+                throw new Error(`Execution failed during propose: ${err.message}`);
             }
         } else {
             block.contractResults = block.contractResults ?? [];
@@ -320,26 +328,32 @@ class PBFTService {
             return { accepted: false, reason: 'Invalid PRE-PREPARE signature' };
         }
 
-        // ★ v2.3.1: Backup tự chạy lại contract TRƯỚC KHI verify hash
+        // v2.4: Backup gọi ExecutionEngine.processProposal() để independently verify
         // Đây là điểm cốt lõi của smart contract enforcement by consensus:
         // mỗi validator independently verify contract output, không tin Primary
-        if (this.contractEngine) {
-            let localResults;
+        // Based on IS-1 fix: pbftService không biết SmartContractEngine, chỉ biết executionInterface
+        if (this.exec) {
+            let localResult;
             try {
-                localResults = await this.contractEngine.executeBlock(block);
+                localResult = await this.exec.processProposal(block);
             } catch (err) {
-                // Contract invalid theo backup's state → reject block
-                logError(`[PBFT] Contract execution failed at backup ${this.nodeId}: ${err.message}`);
-                return { accepted: false, reason: `CONTRACT_INVALID: ${err.message}` };
+                // ExecutionEngine báo lỗi → reject block
+                logError(`[PBFT] processProposal failed at backup ${this.nodeId}: ${err.message}`);
+                return { accepted: false, reason: `EXECUTION_INVALID: ${err.message}` };
+            }
+
+            if (!localResult.valid) {
+                logError(`[PBFT] processProposal invalid at backup ${this.nodeId}: ${localResult.reason}`);
+                return { accepted: false, reason: `EXECUTION_INVALID: ${localResult.reason}` };
             }
 
             // So sánh contractResults của Primary với kết quả backup tự tính
             // Dùng JSON comparison đơn giản — pure function đảm bảo determinism
-            const primaryResults   = JSON.stringify(block.contractResults ?? []);
-            const localResultsJson = JSON.stringify(localResults);
-            if (primaryResults !== localResultsJson) {
-                logError(`[PBFT] Contract results mismatch at backup ${this.nodeId}`);
-                return { accepted: false, reason: 'CONTRACT_RESULTS_MISMATCH' };
+            const primaryResults = JSON.stringify(block.contractResults ?? []);
+            const localResults   = JSON.stringify(localResult.contractResults ?? []);
+            if (primaryResults !== localResults) {
+                logError(`[PBFT] Execution results mismatch at backup ${this.nodeId}`);
+                return { accepted: false, reason: 'EXECUTION_RESULTS_MISMATCH' };
             }
         }
 
@@ -414,7 +428,7 @@ class PBFTService {
         if (!this.prepareVotes.has(vsKey)) this.prepareVotes.set(vsKey, new Set());
         this.prepareVotes.get(vsKey).add(senderId);
 
-        // ★ Fix A: Weighted quorum thay vì plain vote count
+        // v2.3: Weighted quorum thay vì plain vote count (PoC-BFT)
         const votingNodeIds = Array.from(this.prepareVotes.get(vsKey));
         const weightSum = votingNodeIds.reduce(
             (sum, nId) => sum + this._getWeightFromBlock(this.pendingBlock, nId),
@@ -483,12 +497,12 @@ class PBFTService {
         if (!this.commitVotes.has(vsKey)) this.commitVotes.set(vsKey, new Set());
         this.commitVotes.get(vsKey).add(senderId);
 
-        // Lưu signature để embed vào commitProofs – T1
+        // Lưu signature để embed vào block.commitProofs (v2.1: ECDSA verify khi sync)
         if (signature) {
             this.commitSignatures.set(`${vsKey}:${senderId}`, signature);
         }
 
-        // ★ Fix A: Weighted quorum cho COMMIT phase
+        // v2.3: Weighted quorum cho COMMIT phase (PoC-BFT)
         const votingNodeIds = Array.from(this.commitVotes.get(vsKey));
         const weightSum = votingNodeIds.reduce(
             (sum, nId) => sum + this._getWeightFromBlock(this.pendingBlock, nId),
@@ -502,7 +516,7 @@ class PBFTService {
             logInfo(`🎉 [PBFT] COMMITTED! Block ${this.pendingBlock.index} committed. view=${view}, seq=${sequence}`);
             this._stopViewChangeTimer();
 
-            // Ghi commitProofs vào block: Array<{nodeId, signature}> – T1
+            // Ghi commitProofs vào block: Array<{nodeId, signature}> (v2.1: dùng để verify ECDSA khi sync)
             const committedBlock = this.pendingBlock;
             committedBlock.commitProofs = Array.from(this.commitVotes.get(vsKey)).map(nId => ({
                 nodeId: nId,
@@ -587,7 +601,7 @@ class PBFTService {
             const newPrimaryIdx = this._computePrimary(newView);
             logInfo(`🔄 [PBFT] VIEW-CHANGE COMMITTED: view ${oldView} → ${newView}. New primary index: ${newPrimaryIdx}`);
 
-            // T2: Flush các messages đã buffer cho view mới
+            // v2.1: Flush các messages đã buffer cho view mới (replay future-view messages)
             this._flushBufferedMessages(newView);
 
             if (this.onViewChanged) this.onViewChanged(newView, newPrimaryIdx);
@@ -623,15 +637,15 @@ class PBFTService {
     _resetRoundState() {
         this.pendingBlock = null;
         this.isActive = false;
-        this.commitSignatures.clear(); // T1: clear signatures khi reset round
-        this.messageBuffer.clear();    // T2: clear buffered messages khi reset
+        this.commitSignatures.clear(); // clear ECDSA commit signatures (v2.1)
+        this.messageBuffer.clear();    // clear future-view message buffer (v2.1)
         // Giữ prepareVotes/commitVotes cho audit log, nhưng clear old entries
         // (trong production nên dùng checkpoint protocol)
         logInfo(`[PBFT] Round state reset. Ready for next round.`);
     }
 
     // ════════════════════════════════════════════════════════════════════
-    // T2 – Message Buffer (future-view messages)
+    // Message Buffer – future-view messages (v2.1)
     // ════════════════════════════════════════════════════════════════════
 
     /**
@@ -647,7 +661,7 @@ class PBFTService {
         const bufKey = `${view}:${sequence}:${type}`;
         if (!this.messageBuffer.has(bufKey)) this.messageBuffer.set(bufKey, []);
         this.messageBuffer.get(bufKey).push({ message, senderPubKey, myPrivKey });
-        logInfo(`[PBFT][T2] Buffered future ${type} for view=${view}, seq=${sequence}`);
+        logInfo(`[PBFT][msg-buffer] Buffered future ${type} for view=${view}, seq=${sequence}`);
     }
 
     /**
@@ -667,12 +681,12 @@ class PBFTService {
                     else if (type === 'COMMIT') this.onCommit(message, senderPubKey);
                     flushed++;
                 } catch (err) {
-                    logError(`[PBFT][T2] Error flushing buffered ${type}:`, err.message);
+                    logError(`[PBFT][msg-buffer] Error flushing buffered ${type}:`, err.message);
                 }
             }
             this.messageBuffer.delete(bufKey);
         }
-        if (flushed > 0) logInfo(`[PBFT][T2] Flushed ${flushed} buffered messages for view=${newView}`);
+        if (flushed > 0) logInfo(`[PBFT][msg-buffer] Flushed ${flushed} buffered messages for view=${newView}`);
     }
 
     /** 
@@ -724,13 +738,13 @@ class PBFTService {
             pendingBlockSeq: this.isActive ? this.sequence : null,
             currentPrepareVotes: prepareCount,
             currentCommitVotes: commitCount,
-            consensusMode: this.getConsensusMode(),              // ★ Fix A
-            weightedQuorum: POC_BFT.WEIGHTED_QUORUM              // ★ Fix A
+            consensusMode: this.getConsensusMode(),              // v2.3: PoC-BFT mode indicator
+            weightedQuorum: POC_BFT.WEIGHTED_QUORUM              // v2.3: threshold cho weighted quorum
         };
     }
 
     /**
-     * ★ Fix A: Trả về weight của một node từ block.weightSnapshot.
+     * Trả về weight của một node từ block.weightSnapshot (v2.3: PoC-BFT weighted quorum).
      * Nếu block không có snapshot (null) → fallback equal weight 1/n.
      *
      * @param {Object|null} block

@@ -53,7 +53,7 @@
 
 ### Bước 4 — ⚠️ Refactor pbftService.js (commit riêng — bước khó nhất)
 
-- [ ] **T-08** `REFACTOR` `consensus/pbftService.js`:
+- [x] **T-08** `REFACTOR` `consensus/pbftService.js`:
   - Thay `this.contractEngine` bằng `this.exec` (executionInterface — duck type)
   - `propose()`: gọi `this.exec.processProposal(block)` thay vì `contractEngine.executeBlock()`
   - `onPrePrepare()`: tương tự

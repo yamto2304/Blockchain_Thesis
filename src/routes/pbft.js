@@ -171,7 +171,7 @@ module.exports = function pbftRoutes(pbftService, node = null) {
     });
 
     // ──────────────────────────────────────────────────────────────────
-    // GET /pbft/cs-certificate  (Fix B – CS handoff)
+    // GET /pbft/cs-certificate  (v2.3: CS handoff khi vehicle di chuyển giữa zones)
     // Xuất signed CS certificate của node này để chia sẻ với zone mới.
     // ──────────────────────────────────────────────────────────────────
     router.get('/cs-certificate', (req, res) => {
@@ -194,7 +194,7 @@ module.exports = function pbftRoutes(pbftService, node = null) {
     });
 
     // ──────────────────────────────────────────────────────────────────
-    // GET /pbft/consensus-mode  (Fix A – debug weighted quorum state)
+    // GET /pbft/consensus-mode  (v2.3: debug endpoint cho weighted quorum state)
     // ──────────────────────────────────────────────────────────────────
     router.get('/consensus-mode', (req, res) => {
         try {

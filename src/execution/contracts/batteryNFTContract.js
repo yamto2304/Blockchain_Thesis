@@ -142,7 +142,7 @@ class BatteryNFTContract extends EventEmitter {
 
         const d = parsed.data;
 
-        // ★ MONOTONIC INVARIANT
+        // Enforce MONOTONIC NON-DECREASING invariant: cycleCount không được giảm
         if (d.cycleCount < currentState.cycleCount) {
             return { valid: false, reason: 'MONOTONIC_VIOLATION' };
         }

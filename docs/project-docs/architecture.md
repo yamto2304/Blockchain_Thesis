@@ -2,7 +2,7 @@
 
 > **Trạng thái:** Đang refactor – v2.4 Architecture Review (6-layer separation).  
 > **Cập nhật lần cuối:** 2026-04-09  
-> **Phiên bản:** 2.4.0-dev (Bước 3/7 hoàn thành — ExecutionEngine wired vào PBFTNode)
+> **Phiên bản:** 2.4.0-dev (Bước 4/7 hoàn thành — PBFTService refactored sang executionInterface duck-type)
 
 ---
 
@@ -99,9 +99,9 @@
                     │
 ┌───────────────────▼──────────────────────────┐
 │  Layer 3 – Consensus Layer (src/consensus/)  │
-│  ★ VI PHẠM IS-1: pbftService gọi trực tiếp  │
-│    contractEngine.executeBlock() bên trong   │
-│    vòng lặp PBFT                             │
+│  ✅ IS-1 FIXED (Bước 4): pbftService chỉ    │
+│    biết executionInterface duck-type         │
+│    { processProposal, finalizeBlock }        │
 └───────────────────┬──────────────────────────┘
                     │
 ┌───────────────────▼──────────────────────────┐

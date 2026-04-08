@@ -3,7 +3,7 @@
 /**
  * BatteryStateStore – In-memory incremental index cho Battery NFT state.
  *
- * Fix D: Thay thế _getBatteriesByOwner() scan O(N blocks) mỗi query.
+ * v2.3.1: Thay thế _getBatteriesByOwner() scan O(N blocks) mỗi query.
  * Store được cập nhật incremental O(txs per block) khi addBlock() được gọi.
  * Query getBatteriesByOwner() chỉ mất O(k) với k = số batteries của owner.
  *
