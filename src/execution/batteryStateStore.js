@@ -9,9 +9,9 @@
  *
  * Lưu ý: Store này là DERIVED STATE (index), không phải source of truth.
  * Source of truth vẫn là blockchain.blocks. Khi restart, store được rebuild
- * từ blocks (xem restoreFromStorage() trong blockchain.js).
+ * từ blocks (xem ExecutionEngine.rebuildState() trong execution layer).
  *
- * @module core/batteryStateStore
+ * @module execution/batteryStateStore
  */
 
 /**
@@ -131,8 +131,7 @@ class BatteryStateStore {
         const battery = this.batteries.get(d.batteryId);
         if (!battery) return;
 
-        // Không check invariant ở đây – invariant đã được enforce tại validateSingleBlock()
-        // trước khi block được push vào chain.
+        // Không check invariant ở đây – invariant đã được enforce tại BatteryNFTContract
         if (d.cycleCount  !== undefined) battery.cycleCount  = d.cycleCount;
         if (d.healthScore !== undefined) battery.healthScore = d.healthScore;
         if (tx.from)                     battery.lastStation   = tx.from;

@@ -6,8 +6,8 @@
  * Sử dụng mock contract để isolate engine logic khỏi BatteryNFTContract.
  */
 
-const ContractRegistry = require('../../src/core/contractRegistry');
-const { SmartContractEngine, ContractError } = require('../../src/core/smartContractEngine');
+const ContractRegistry = require('../../src/execution/contractRegistry');
+const { SmartContractEngine, ContractError } = require('../../src/execution/smartContractEngine');
 
 // ─── Mock stateStore ────────────────────────────────────────────────
 const mockStateStore = {

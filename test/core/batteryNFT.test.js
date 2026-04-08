@@ -14,7 +14,7 @@
  * đã được di chuyển vào test/contract/batteryContract.test.js (MEASURE tests).
  */
 
-const batteryNFT = require('../../src/core/batteryNFT');
+const batteryNFT = require('../../src/execution/batteryNFT');
 const { TX_TYPE, createBatteryNFT } = batteryNFT;
 
 // ════════════════════════════════════════════════════════════════════

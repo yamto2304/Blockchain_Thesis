@@ -17,7 +17,7 @@
 
 const express = require('express');
 const { createTransaction } = require('../core/transaction');
-const { TX_TYPE } = require('../core/batteryNFT');
+const { TX_TYPE } = require('../execution/batteryNFT');
 const { logError } = require('../utils/logger');
 
 /**

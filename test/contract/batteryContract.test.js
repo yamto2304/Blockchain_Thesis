@@ -6,8 +6,8 @@
  * Tất cả handlers là pure function: không mutate currentState, luôn return object mới.
  */
 
-const BatteryNFTContract = require('../../src/contract/batteryNFTContract');
-const schemas = require('../../src/contract/batterySchema');
+const BatteryNFTContract = require('../../src/execution/contracts/batteryNFTContract');
+const schemas = require('../../src/execution/contracts/batterySchema');
 
 let contract;
 

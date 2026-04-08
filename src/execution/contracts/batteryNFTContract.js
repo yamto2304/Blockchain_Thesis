@@ -15,6 +15,7 @@
  *   - fraudCycle < trueCycle khi SLASH
  *
  * @class BatteryNFTContract
+ * @module execution/contracts/batteryNFTContract
  */
 
 const { EventEmitter } = require('events');

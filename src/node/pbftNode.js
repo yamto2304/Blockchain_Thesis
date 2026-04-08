@@ -5,11 +5,12 @@ const PBFTService = require('../consensus/pbftService');
 const CryptoService = require('../service/cryptoService');
 const { logInfo, logError } = require('../utils/logger');
 const { PBFT: PBFT_CONFIG } = require('../config/global');
-const ContractRegistry = require('../core/contractRegistry');
-const { SmartContractEngine } = require('../core/smartContractEngine');
-const BatteryNFTContract = require('../contract/batteryNFTContract');
-const batterySchemas = require('../contract/batterySchema');
-const { TX_TYPE } = require('../core/batteryNFT');
+const ContractRegistry = require('../execution/contractRegistry');
+const { SmartContractEngine } = require('../execution/smartContractEngine');
+const BatteryNFTContract = require('../execution/contracts/batteryNFTContract');
+const batterySchemas = require('../execution/contracts/batterySchema');
+const { TX_TYPE } = require('../execution/batteryNFT');
+const { ExecutionEngine } = require('../execution/executionEngine');
 
 /**
  * PBFTNode – Full node sử dụng PBFT consensus thay thế PoW.
@@ -76,16 +77,22 @@ class PBFTNode extends BlockchainNode {
         this.peerPublicKeys = new Map();
         this.peerPublicKeys.set(nodeId, keyPair.publicKey);
 
-        // === Smart Contract Engine (DI) ===
+        // === Execution Layer (L3) setup ===
         // Khởi tạo sau khi blockchain (và batteryStateStore) đã sẵn sàng trong super()
         const contractRegistry = new ContractRegistry();
         const batteryContract  = new BatteryNFTContract(batterySchemas);
         Object.values(TX_TYPE).forEach(type => contractRegistry.register(type, batteryContract));
         this.contractEngine = new SmartContractEngine(contractRegistry, this.blockchain.batteryStateStore);
 
-        // Inject contractEngine vào PBFTService để enforce trong consensus pipeline
-        // (propose + onPrePrepare — mọi validator chạy độc lập)
-        this.pbftService.contractEngine = this.contractEngine;
+        // ExecutionEngine là interface duy nhất giữa L2 (Consensus) và L3 (Execution)
+        this.executionEngine = new ExecutionEngine({
+            contractEngine: this.contractEngine,
+            stateStore:     this.blockchain.batteryStateStore,
+        });
+
+        // Inject executionInterface vào PBFTService (IS-1 fix)
+        // PBFTService chỉ biết duck type: { processProposal, finalizeBlock }
+        this.pbftService.executionInterface = this.executionEngine;
 
         logInfo(`✅ PBFTNode ${nodeId} initialized (PBFT mode, n=${pbftConfig.totalNodes})`);
     }
@@ -425,17 +432,13 @@ class PBFTNode extends BlockchainNode {
                 }
             }
 
-            // [Smart Contract v2.3.1] contractResults đã được execute + verify
-            // bởi tất cả validators trong pha PRE-PREPARE (onPrePrepare).
-            // Tại đây chỉ cần apply stateChange từ block.contractResults đã confirmed.
+            // [v2.4] contractResults đã được execute + verify bởi tất cả validators
+            // trong pha PRE-PREPARE (onPrePrepare).
+            // ExecutionEngine.finalizeBlock() là điểm duy nhất apply state (IS-1, IS-3 fix).
             this.blockchain.addBlock(block);
             await this.blockchain.saveToStorage();
 
-            for (const result of (block.contractResults || [])) {
-                if (result.stateChange) {
-                    this.blockchain.batteryStateStore?.applyStateChange(result.stateChange);
-                }
-            }
+            await this.executionEngine.finalizeBlock(block, block.contractResults || []);
 
             // Xóa các TX trong block khỏi mempool
             if (block.transactions && this.mempool.removeTransactions) {

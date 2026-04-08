@@ -7,7 +7,7 @@
  * Business rules (cycleCount monotonic, ownership, status checks) được enforce
  * bởi BatteryNFTContract handlers, không phải ở đây.
  *
- * @module contract/batterySchema
+ * @module execution/contracts/batterySchema
  */
 
 const { z } = require('zod');

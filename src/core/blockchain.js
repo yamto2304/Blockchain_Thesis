@@ -3,7 +3,7 @@ const { Block } = require('./block')
 const { GENESIS_PREVIOUS_HASH, MINING } = require('../config/global')
 const { logInfo, logError } = require('../utils/logger');
 const { computeBlockHash } = require('../utils/blockHash');
-const BatteryStateStore = require('./batteryStateStore'); // ★ Fix D
+const BatteryStateStore = require('../execution/batteryStateStore'); // ★ Fix D — sẽ được xóa ở T-12
 
 const DIFFICULTY = MINING.DEFAULT_DIFFICULTY;
 const DIFFICULTY_PREFIX = '0'.repeat(DIFFICULTY);

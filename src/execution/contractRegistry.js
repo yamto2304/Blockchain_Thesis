@@ -6,7 +6,7 @@
  * Registry đơn giản dùng Map nội bộ. Không có side effects với các module khác.
  * SmartContractEngine lookup registry để biết TX nào cần chạy contract logic.
  *
- * @module core/contractRegistry
+ * @module execution/contractRegistry
  */
 
 class ContractRegistry {

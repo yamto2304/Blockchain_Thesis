@@ -12,7 +12,7 @@
  */
 
 const CooperationService = require('../../src/service/cooperationService');
-const BatteryStateStore  = require('../../src/core/batteryStateStore');
+const BatteryStateStore  = require('../../src/execution/batteryStateStore');
 
 // ─── Mock CryptoService ─────────────────────────────────────────────────────
 const mockCrypto = {

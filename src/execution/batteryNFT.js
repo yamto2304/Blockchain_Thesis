@@ -10,7 +10,7 @@
  * Business rules (cycleCount monotonic, ownership checks) được enforce bởi
  * BatteryNFTContract trong SmartContractEngine, không phải tại đây.
  *
- * @module core/batteryNFT
+ * @module execution/batteryNFT
  */
 
 // ═══════════════════════════════════════════════════════════════════════

@@ -10,7 +10,7 @@
  * 7 + 3 test cases.
  */
 
-const BatteryStateStore = require('../../src/core/batteryStateStore');
+const BatteryStateStore = require('../../src/execution/batteryStateStore');
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 

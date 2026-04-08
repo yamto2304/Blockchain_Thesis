@@ -17,7 +17,7 @@
 
 const PBFTNode = require('./pbftNode');
 const CooperationService = require('../service/cooperationService');
-const { TX_TYPE, createBatteryNFT } = require('../core/batteryNFT');
+const { TX_TYPE, createBatteryNFT } = require('../execution/batteryNFT');
 const { createTransaction } = require('../core/transaction');
 const { logInfo, logError } = require('../utils/logger');
 const { STATION, POC_BFT } = require('../config/global');

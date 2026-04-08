@@ -1,8 +1,8 @@
 # 🏗️ VANET Blockchain Foundation – Kiến Trúc Hệ Thống
 
-> **Trạng thái:** Ổn định – v2.3.1 Application-level Smart Contract đã triển khai.  
-> **Cập nhật lần cuối:** 2026-04-04  
-> **Phiên bản:** 2.3.1 (PoC-BFT + Smart Contract)
+> **Trạng thái:** Đang refactor – v2.4 Architecture Review (6-layer separation).  
+> **Cập nhật lần cuối:** 2026-04-09  
+> **Phiên bản:** 2.4.0-dev (Bước 3/7 hoàn thành — ExecutionEngine wired vào PBFTNode)
 
 ---
 
@@ -18,7 +18,7 @@
 | **Storage** | JSON file-based (prototype) |
 | **Consensus** | **PoC-BFT** (Weighted PBFT, v2.3) |
 | **Battery NFT** | **BatteryStateStore + BatteryNFT + SmartContract** (v2.3.1) |
-| **Smart Contract** | **Application-level contract** trong PBFT pipeline (v2.3.1) |
+| **Smart Contract** | **Application-level contract** trong PBFT pipeline (v2.3.1) → đang tách sang L3 Execution Layer (v2.4) |
 | **Anonymous TX** | **Stealth Address** (ECDH-based OTA) |
 | **TX Signing** | Hash-then-sign standard (v2.2): `tx.hash = SHA-256(content)`, `signature = ECDSA_sign(tx.hash)` |
 | **Testing** | Jest 29 + Supertest – 193 tests, 100% pass (v2.3.1, +21 new) |
@@ -27,51 +27,106 @@
 
 ## 2. Layered Architecture
 
+> **v2.4 refactor đang tiến hành.** Mục tiêu là kiến trúc 6-layer (L0–L5) chuẩn CometBFT / Cosmos ABCI.  
+> Trạng thái từng layer được đánh dấu: ✅ hoàn thành / 🔄 đang refactor / ⬜ chưa đổi.
+
+### 2.1 Kiến trúc mục tiêu (To-Be — v2.4)
+
 ```
 ┌─────────────────────────────────────────────┐
-│             Layer 4 – API Layer             │
+│   L5 – Application / API Layer              │
+│  src/routes/ — không đổi                    │
 │  /blockchain /wallet /gossip /pbft /nodes   │
-│  /battery (async TX submission, v2.3.1)     │
-└───────────────────┴───────────────────────┐
-                    │ depends on
-┌───────────────────▼───────────────────────┐
-│       Layer 3 – Consensus Layer             │
-│  PoC-BFTService (weighted PBFT v2.3)        │
-│  + CooperationService (CS computation)      │
-│  ★ PBFTNode._handlePBFTCommit():            │
-│    execute contract → addBlock → applyState │
-└───────────────────┴───────────────────────┐
-                    │ depends on
-┌───────────────────▼───────────────────────┐
-│   Contract Layer ★ NEW v2.3.1              │
-│  BatteryNFTContract  (6 handlers, pure fn) │
-│  batterySchema.js    (Zod input validation)│
-│  ContractRegistry    (txType → contract)   │
-│  SmartContractEngine (dispatcher)          │
-└───────────────────┴───────────────────────┐
-                    │ depends on
-┌───────────────────▼───────────────────────┐
-│         Layer 2 – Service Layer             │
-│  WalletService  CryptoService  StealthSvc   │
-│  (key/wallet)   (ECDSA,SHA256) (ECDH OTA)   │
-└───────────────────┴───────────────────────┐
-                    │ depends on
-┌───────────────────▼───────────────────────┐
-│          Layer 1 – Core Layer               │
-│  Blockchain   Block   Merkle   SortedMempool│
-│  BatteryStateStore  BatteryNFT (TX_TYPE)    │
-│  ContractRegistry   SmartContractEngine     │  ← file ở src/core/, serve Contract Layer
-│  calculateBalance()  validateSingleBlock()  │
-└───────────────────┬─────────────────────────┘
+│  /battery /station                          │
+└───────────────────┴─────────────────────────┘
                     │ depends on
 ┌───────────────────▼─────────────────────────┐
-│         Layer 0 – Network Layer             │
-│  GossipService  (P2P broadcast, heartbeat)  │
-│  syncOnStartup()  validatePeerBlocks()      │
+│   L4 – Service Layer                        │
+│  src/service/ — không đổi                   │
+│  WalletService  CryptoService  StealthSvc   │
+│  CooperationService                         │
+└───────────────────┴─────────────────────────┘
+                    │ depends on
+┌───────────────────▼─────────────────────────┐
+│   L3 – Execution & State Machine Layer  ★   │
+│  src/execution/  [v2.4 NEW — Bước 1-2 ✅]   │
+│  ExecutionEngine   (processProposal,        │
+│                     finalizeBlock,          │
+│                     rebuildState)           │
+│  SmartContractEngine  ContractRegistry      │
+│  BatteryStateStore    BatteryNFT (TX_TYPE)  │
+│  contracts/                                 │
+│    batteryNFTContract.js  batterySchema.js  │
+└───────────────────┴─────────────────────────┘
+                    │ depends on (via interface only)
+┌───────────────────▼─────────────────────────┐
+│   L2 – Consensus Layer                      │
+│  src/consensus/ — đang refactor 🔄          │
+│  PBFTService — chỉ biết executionInterface  │
+│  (không import SmartContractEngine trực tiếp│
+│  [v2.4 Bước 3 ✅] PBFTNode.executionEngine  │
+│   → pbftService.executionInterface (wired)  │
+└───────────────────┴─────────────────────────┘
+                    │ depends on
+┌───────────────────▼─────────────────────────┐
+│   L1 – Core Blockchain Layer                │
+│  src/core/ — đang dọn dẹp 🔄               │
+│  Block  Blockchain  Merkle  SortedMempool   │
+│  BlockchainStorage  calculateBalance()      │
+│  (BatteryStateStore, SmartContractEngine,   │
+│   BatteryNFT, ContractRegistry sẽ được      │
+│   chuyển sang L3 ở Bước 2)                  │
+└───────────────────┴─────────────────────────┘
+                    │ depends on
+┌───────────────────▼─────────────────────────┐
+│   L0 – Network & P2P Layer                  │
+│  src/network/ — không đổi ⬜               │
+│  GossipService  Heartbeat  Peer Discovery   │
 └─────────────────────────────────────────────┘
 ```
 
-**Nguyên tắc chính:** Mỗi layer chỉ phụ thuộc vào layer bên dưới, không ngược lại. DI (Dependency Injection) được dùng xuyên suốt để tránh circular dependency.
+**Nguyên tắc dependency (mục tiêu):**
+- Dependency chỉ đi một chiều từ trên xuống dưới.
+- L2 (Consensus) chỉ biết L3 (Execution) qua `executionInterface` (duck type) — không import trực tiếp.
+- L1 (Core) không phụ thuộc L3 (Execution) — IS-3.
+
+### 2.2 Kiến trúc hiện tại (As-Is — v2.3.1, trước v2.4)
+
+```
+┌──────────────────────────────────────────────┐
+│  Layer 4 – API Layer  (src/routes/)          │
+└───────────────────┬──────────────────────────┘
+                    │
+┌───────────────────▼──────────────────────────┐
+│  Layer 3 – Consensus Layer (src/consensus/)  │
+│  ★ VI PHẠM IS-1: pbftService gọi trực tiếp  │
+│    contractEngine.executeBlock() bên trong   │
+│    vòng lặp PBFT                             │
+└───────────────────┬──────────────────────────┘
+                    │
+┌───────────────────▼──────────────────────────┐
+│  Contract Layer (src/contract/)              │
+│  ★ VI PHẠM IS-4: "floating layer",          │
+│    không thuộc rõ layer nào                  │
+└───────────────────┬──────────────────────────┘
+                    │
+┌───────────────────▼──────────────────────────┐
+│  Layer 2 – Service Layer (src/service/)      │
+└───────────────────┬──────────────────────────┘
+                    │
+┌───────────────────▼──────────────────────────┐
+│  Layer 1 – Core Layer (src/core/)            │
+│  ★ VI PHẠM IS-2: chứa SmartContractEngine,  │
+│    BatteryNFT, BatteryStateStore,            │
+│    ContractRegistry — thuộc Execution Layer  │
+│  ★ VI PHẠM IS-3: blockchain.js phụ thuộc    │
+│    BatteryStateStore (execution concern)     │
+└───────────────────┬──────────────────────────┘
+                    │
+┌───────────────────▼──────────────────────────┐
+│  Layer 0 – Network Layer (src/network/)      │
+└──────────────────────────────────────────────┘
+```
 
 ---
 
@@ -107,21 +162,28 @@ Foundation/
 │   │                                PBFT.VIEW_TIMEOUT_MS, METRICS.TPS_WINDOW_MS
 │   ├── consensus/
 │   │   └── pbftService.js        ← PoC-BFT state machine (weighted PBFT, Fix A: weightSnapshot in hash)
-│   ├── contract/                   ← [v2.3.1 NEW] Application-level smart contracts
-│   │   ├── batteryNFTContract.js ← Business logic: 6 handlers pure function
-│   │   └── batterySchema.js      ← Zod input validation schemas cho 6 TX types
+│   │                                [v2.4 🔄] sẽ refactor dùng executionInterface thay contractEngine
+│   ├── contract/                   ← [v2.3.1] Application-level smart contracts
+│   │   ├── batteryNFTContract.js ← [v2.4 🔄] sẽ chuyển → src/execution/contracts/
+│   │   └── batterySchema.js      ← [v2.4 🔄] sẽ chuyển → src/execution/contracts/
 │   ├── core/
 │   │   ├── blockchain.js         ← Blockchain + calculateBalance() + validateSingleBlock()
 │   │   │                            + validatePeerBlocks() + validatePeerBlocksPBFT() (Fix C+D)
-│   │   ├── batteryStateStore.js  ← [v2.3] O(1) derived state; [v2.3.1] +applyStateChange()
-│   │   ├── batteryNFT.js         ← [v2.3] TX_TYPE enum + createBatteryNFT factory
-│   │   ├── contractRegistry.js   ← [v2.3.1 NEW] Map txType → contract instance
-│   │   ├── smartContractEngine.js ← [v2.3.1 NEW] Dispatcher + ContractError
+│   │   │                            [v2.4 🔄] sẽ xóa BatteryStateStore dependency (IS-3)
+│   │   ├── batteryStateStore.js  ← [v2.3] O(1) derived state  [v2.4 🔄] → execution/
+│   │   ├── batteryNFT.js         ← [v2.3] TX_TYPE enum + factory  [v2.4 🔄] → execution/
+│   │   ├── contractRegistry.js   ← [v2.3.1] Map txType → contract  [v2.4 🔄] → execution/
+│   │   ├── smartContractEngine.js ← [v2.3.1] Dispatcher + ContractError  [v2.4 🔄] → execution/
 │   │   ├── block.js              ← Block structure + Merkle root + PBFT fields (view/seq/proposer/commitProofs)
 │   │   ├── merkle.js             ← getMerkleProof() + verifyMerkleProof()
 │   │   ├── sortedMempool.js      ← Time-ordered mempool (FIFO by timestamp, max 10k TX, 1h expiry)
 │   │   ├── transaction.js        ← TX factory: isAnonymous, ephemeralPubKey, submittedAt/committedAt
 │   │   └── blockchainStorage.js  ← JSON file persistence
+│   ├── execution/                  ← [v2.4 ✅ NEW — Bước 1] L3 Execution & State Machine Layer
+│   │   ├── executionEngine.js    ← ExecutionEngine: processProposal(), finalizeBlock(), rebuildState()
+│   │   │                            Interface giữa L2 Consensus và L3 Execution (tương đương Cosmos ABCI)
+│   │   ├── index.js              ← Public API exports cho toàn bộ L3
+│   │   └── contracts/            ← (trống — chờ Bước 2: T-07 move batteryNFTContract + batterySchema)
 │   ├── network/broadcast/
 │   │   ├── interfaces/
 │   │   │   └── broadcastService.js ← Abstract class + MESSAGE_TYPES enum (bao gồm PBFT_MESSAGE)
@@ -178,10 +240,13 @@ Foundation/
 │   ├── v2.0/                       ← Spec v2.0 (PBFT baseline)
 │   ├── v2.1/                       ← Spec v2.1 (hardening)
 │   ├── v2.2/                       ← Spec v2.2 (TX hash/sign refactor)
-│   └── v2.3/                       ← Spec v2.3 (PoC-BFT, bản hiện tại)
-│       ├── task.md                 ← Task list đầy đủ v2.3
-│       ├── poc_bft_implementation_spec.md
-│       └── poc_bft_implementation_spec_v2.md (bản ưu tiên)
+│   ├── v2.3/                       ← Spec v2.3 (PoC-BFT, bản hiện tại)
+│   │   ├── task.md                 ← Task list đầy đủ v2.3
+│   │   ├── poc_bft_implementation_spec.md
+│   │   └── poc_bft_implementation_spec_v2.md (bản ưu tiên)
+│   └── v2.4/                       ← [NEW] Spec v2.4 (Architecture Review — 6-layer refactor)
+│       ├── Blockchain_Architecture_Review_v2.4.docx ← Requirement gốc
+│       └── task_list.md            ← 18 tasks theo thứ tự thực hiện
 └── docs/
     ├── architecture.md             ← (file này) – kiến trúc hệ thống
     ├── api_reference.md            ← Tài liệu API đầy đủ

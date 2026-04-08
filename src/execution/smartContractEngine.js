@@ -12,7 +12,7 @@
  *   - TX có contract → validate → nếu invalid: throw ContractError
  *   - Runtime error trong contract → wrap thành ContractError (không crash node)
  *
- * @module core/smartContractEngine
+ * @module execution/smartContractEngine
  */
 
 const { logError } = require('../utils/logger');

@@ -213,7 +213,7 @@ module.exports = function batteryRouter(node) {
      */
     router.post('/:batteryId/return', async (req, res) => {
         try {
-            const { TX_TYPE } = require('../core/batteryNFT');
+            const { TX_TYPE } = require('../execution/batteryNFT');
             const { createTransaction } = require('../core/transaction');
             const { ownerNodeId } = req.body;
             if (!ownerNodeId) return res.status(400).json({ success: false, error: 'ownerNodeId is required' });
