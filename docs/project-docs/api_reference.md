@@ -2,7 +2,7 @@
 
 > **Base URL:** `http://localhost:{PORT}` (mặc định: 3000)  
 > **Content-Type:** `application/json` (tất cả requests và responses)  
-> **Cập nhật lần cuối:** 2026-04-04 | **Phiên bản:** 2.3.1 (PoC-BFT + Smart Contract)
+> **Cập nhật lần cuối:** 2026-04-09 | **Phiên bản:** 2.4 (PoC-BFT + Smart Contract + Execution Layer)
 
 ---
 
@@ -1194,9 +1194,9 @@ Danh sách `MESSAGE_TYPES` hợp lệ trong Gossip protocol (`broadcastService.j
 
 > [!NOTE]
 > Các endpoint write (`/mint`, `/deposit`, `/measure`, `/return`, `/rent`) chỉ hoạt động trên **StationNode** (oracle node tại trạm sạc).  
-> Các endpoint read (`GET /:id`, `/owner/:nodeId`, `/cs/:nodeId`) hoạt động trên bất kỳ node nào có `batteryStateStore`.
+> Các endpoint read (`GET /:id`, `/owner/:nodeId`, `/cs/:nodeId`) hoạt động trên bất kỳ node nào có battery state đã được sync.
 >
-> **★ v2.3.1 — Tất cả write operations là async.** TX được submit vào mempool → PBFT consensus → SmartContractEngine validate → block finalize. Kết quả phản ánh trong state sau ~2–5s.
+> **★ v2.3.1 — Tất cả write operations là async.** TX được submit vào mempool → PBFT consensus → ExecutionEngine validate → block finalize. Kết quả phản ánh trong state sau ~2–5s.
 
 ### `POST /battery/mint`
 
@@ -1204,7 +1204,7 @@ Danh sách `MESSAGE_TYPES` hợp lệ trong Gossip protocol (`broadcastService.j
 
 > **★ v2.3.1 — Async operation:** Response trả về ngay `{ txHash, status: 'pending' }`. Battery state chỉ có sau khi PBFT commit (~2–5s). Client cần poll `GET /battery/:batteryId` để confirm.
 >
-> Contract validation (Zod schema + business rules) được enforce bởi `BatteryNFTContract` tại consensus layer trước khi block finalize. Nếu TX invalid → block bị reject → battery không xuất hiện trong state.
+> Contract validation (Zod schema + business rules) được enforce bởi `BatteryNFTContract` trong **Execution Layer (L3)** — mỗi validator independently verify trước khi vote PREPARE. Nếu TX invalid → block bị reject → battery không xuất hiện trong state.
 
 **Request body:**
 ```json
@@ -1240,7 +1240,7 @@ Danh sách `MESSAGE_TYPES` hợp lệ trong Gossip protocol (`broadcastService.j
 
 ### `GET /battery/:batteryId`
 
-Lấy thông tin battery từ `BatteryStateStore` (O(1) lookup, Fix D).
+Lấy thông tin battery từ Execution Layer state store (O(1) lookup).
 
 **Response:**
 ```json
@@ -1265,7 +1265,7 @@ Lấy thông tin battery từ `BatteryStateStore` (O(1) lookup, Fix D).
 | Code | Mô tả |
 |---|---|
 | `404` | Battery not found |
-| `503` | BatteryStateStore chưa khởi tạo |
+| `503` | Execution Layer chưa khởi tạo |
 
 ---
 

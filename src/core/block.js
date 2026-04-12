@@ -23,6 +23,11 @@ class Block {
     this.sequence = null      // Sequence number trong view đó
     this.proposer = null      // nodeId của Primary node đề xuất block này
     this.commitProofs = []    // Array of { nodeId, signature } – 2f+1 COMMIT sigs
+
+    // ── Execution Layer Fields (v2.4) ──────────────────────────────────────
+    // Set bởi ExecutionEngine.finalizeBlock() SAU khi consensus commit.
+    // Không tham gia vào computeBlockHash() — đây là post-execution metadata.
+    this.appHash = null       // sha256(sorted battery state) sau mỗi finalizeBlock()
     // ──────────────────────────────────────────────────────────────────────
   }
 

@@ -44,7 +44,7 @@ class PBFTService {
         this.viewTimeout          = viewTimeout;
         this.cooperationService   = cooperationService; // v2.3: PoC-BFT weighted quorum
         this.blockchain           = blockchain;          // v2.3: dùng để tính weightSnapshotHeight
-        this.exec                 = executionInterface;  // v2.4: ExecutionEngine duck-type, tách Consensus khỏi Execution (IS-1)
+        this.exec                 = executionInterface;  // v2.4: ExecutionEngine duck-type — Consensus chỉ biết interface, không biết implementation (SoC)
 
         // f = max số node lỗi Byzantine có thể chịu được (n >= 3f+1)
         this.f = Math.floor((totalNodes - 1) / 3);
@@ -205,12 +205,15 @@ class PBFTService {
      * Primary gọi `propose()` để bắt đầu round consensus mới.
      * Tạo PRE-PREPARE message, ký, lưu vào pendingBlock và broadcast.
      *
-     * @param {Object} block      - Block cần propose (chưa có hash PBFT)
-     * @param {string} privateKey - PEM private key của Primary
+     * @param {Object} block         - Block cần propose (chưa có hash PBFT)
+     * @param {string} privateKey    - PEM private key của Primary
+     * @param {string|null} lastAppHash - appHash của block liền trước (null nếu chưa có, e.g. sau genesis).
+     *   Backup nodes sẽ so sánh với appHash tự tính để phát hiện execution state divergence.
+     *   Based on TD-3 fix (v2.4): đưa appHash vào vòng kiểm chứng đồng thuận.
      * @returns {Object} PRE-PREPARE message
      * @throws {Error} Nếu node hiện tại không phải Primary
      */
-    async propose(block, privateKey) {
+    async propose(block, privateKey, lastAppHash = null) {
         if (!this.isPrimary()) {
             throw new Error(`PBFT: Only Primary can call propose(). Current primary index = ${this._computePrimary(this.view)}`);
         }
@@ -242,7 +245,7 @@ class PBFTService {
 
         // v2.4: Primary gọi ExecutionEngine.processProposal() TRƯỚC KHI tính hash
         // contractResults tham gia vào hash → backup nodes có thể independently verify
-        // Based on IS-1 fix: pbftService không biết SmartContractEngine, chỉ biết executionInterface
+        // SoC: pbftService không biết SmartContractEngine, chỉ biết executionInterface
         if (this.exec) {
             try {
                 const result = await this.exec.processProposal(block);
@@ -267,6 +270,9 @@ class PBFTService {
             sequence: this.sequence,
             blockHash,
             block,
+            // v2.4 TD-3: appHash của block liền trước để backup nodes verify execution state
+            // null = block đầu tiên sau genesis (skip verify phía backup)
+            lastAppHash,
             senderId: this.nodeId,
             timestamp: Date.now()
         };
@@ -305,7 +311,7 @@ class PBFTService {
      * @returns {{ accepted: boolean, prepare?: Object, reason?: string }}
      */
     async onPrePrepare(message, senderPubKey, myPrivKey) {
-        const { type, view, sequence, blockHash, block, senderId, signature } = message;
+        const { type, view, sequence, blockHash, block, senderId, signature, lastAppHash } = message;
 
         // Kiểm tra type
         if (type !== 'PRE-PREPARE') return { accepted: false, reason: 'Wrong message type' };
@@ -328,10 +334,24 @@ class PBFTService {
             return { accepted: false, reason: 'Invalid PRE-PREPARE signature' };
         }
 
+        // v2.4 TD-3: Verify execution state continuity — appHash cross-node check.
+        // Backup node lấy appHash của block liền trước từ local chain,
+        // so sánh với lastAppHash Primary công bố trong PRE-PREPARE.
+        // Nếu diverge → Primary đang chạy trên execution state khác → reject.
+        // lastAppHash = null → block đầu tiên sau genesis, skip kiểm tra (Option A).
+        if (lastAppHash !== null && this.exec) {
+            const prevBlock = this.blockchain?.blocks?.at(-1) ?? null;
+            const localAppHash = prevBlock?.appHash ?? null;
+            if (localAppHash !== null && localAppHash !== lastAppHash) {
+                logError(`[PBFT] AppHash divergence at ${this.nodeId}: local=${localAppHash.slice(0, 16)}… primary=${lastAppHash.slice(0, 16)}…`);
+                return { accepted: false, reason: 'APPHASH_DIVERGENCE' };
+            }
+        }
+
         // v2.4: Backup gọi ExecutionEngine.processProposal() để independently verify
         // Đây là điểm cốt lõi của smart contract enforcement by consensus:
         // mỗi validator independently verify contract output, không tin Primary
-        // Based on IS-1 fix: pbftService không biết SmartContractEngine, chỉ biết executionInterface
+        // SoC: pbftService không biết SmartContractEngine, chỉ biết executionInterface
         if (this.exec) {
             let localResult;
             try {

@@ -1,9 +1,9 @@
 # Smart Contract – Tài liệu kỹ thuật
 
 > **Dự án:** VANET Blockchain Foundation  
-> **Phiên bản:** v2.3.1  
-> **Ngày cập nhật:** 2026-04-06  
-> **Scope:** Application-level Smart Contract cho Battery NFT
+> **Phiên bản:** v2.4  
+> **Ngày cập nhật:** 2026-04-09  
+> **Scope:** Application-level Smart Contract cho Battery NFT (L3 Execution Layer)
 
 ---
 
@@ -54,64 +54,75 @@ Thuật ngữ chính xác cho thesis: **"Application-level smart contract"** ho�
 
 ## 2. Vị trí trong kiến trúc blockchain
 
-Hệ thống có 5 layer (Layer 0–4). Smart contract trải dài trên **ba layer**:
+Hệ thống có 6 layer (L0–L5). Smart contract thuộc hoàn toàn **L3 – Execution Layer** (v2.4):
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│  Layer 4 – API Layer                                          │
+│  L5 / L4 – API & Service Layer                                │
 │  routes/battery.js                                            │
 │    POST /battery/mint → tạo TX → submit mempool               │
 │    (async: client nhận txHash, poll GET /battery/:id)         │
 └──────────────────────────┬───────────────────────────────────┘
                            │
 ┌──────────────────────────▼───────────────────────────────────┐
-│  Layer 3 – Consensus Layer  ★ ĐIỂM ENFORCE CHÍNH ★            │
+│  L2 – Consensus Layer  ★ ĐIỂM ENFORCE CHÍNH ★                 │
+│                                                               │
+│  PBFTService KHÔNG biết SmartContractEngine hay               │
+│  BatteryStateStore. Chỉ biết executionInterface (duck type):  │
 │                                                               │
 │  PBFTService.propose() — Primary node:                        │
-│    1. contractEngine.executeBlock(block)                      │
-│    2. block.contractResults = [...]                           │
-│    3. computeBlockHash(block)  ← contractResults VÀO HASH    │
-│    4. broadcast PRE-PREPARE                                   │
+│    1. executionInterface.processProposal(block)               │
+│       → contractResults                                       │
+│    2. computeBlockHash(block)  ← contractResults VÀO HASH    │
+│    3. broadcast PRE-PREPARE                                   │
 │                                                               │
 │  PBFTService.onPrePrepare() — mỗi Backup node:                │
-│    1. contractEngine.executeBlock(block)  ← TỰ CHẠY LẠI      │
+│    1. executionInterface.processProposal(block) ← TỰ CHẠY LẠI│
 │    2. so sánh localResults vs block.contractResults           │
 │       → không khớp: reject, không gửi PREPARE                │
 │    3. verify blockHash (contractResults đã vào hash)          │
 │    4. gửi PREPARE                                             │
 │                                                               │
 │  → 2f+1 PREPARE = 2f+1 nodes đã independently verify ✅       │
-│                                                               │
-│  PBFTNode._handlePBFTCommit() — sau khi đủ quorum:            │
-│    1. blockchain.addBlock(block)                              │
-│    2. blockchain.batteryStateStore.applyStateChange(sc)       │
-│       (loop qua block.contractResults đã được consensus xác  │
-│        nhận — applyStateChange gọi qua blockchain instance)  │
+└──────────────────────────┬───────────────────────────────────┘
+                           │ executionInterface (duck type)
+┌──────────────────────────▼───────────────────────────────────┐
+│  L3 – Execution Layer  ★ v2.4 NEW ★                           │
+│  src/execution/                                               │
+│    ExecutionEngine                                            │
+│      processProposal(block) → { valid, contractResults }      │
+│      finalizeBlock(block, contractResults) → { appHash }      │
+│        → applyStateChange vào BatteryStateStore               │
+│        → _computeStateRoot() → block.appHash                  │
+│      rebuildState(blocks) — sau restart                       │
+│    SmartContractEngine — dispatcher, executeBlock()           │
+│    ContractRegistry    — Map txType → contract instance       │
+│    BatteryStateStore   — incremental state index              │
+│    BatteryNFT          — TX_TYPE enum, factory                │
+│    contracts/                                                 │
+│      BatteryNFTContract — 6 handlers, pure function          │
+│      batterySchema.js   — Zod input validation                │
 └──────────────────────────┬───────────────────────────────────┘
                            │
 ┌──────────────────────────▼───────────────────────────────────┐
-│  Contract Layer ★ NEW v2.3.1                                  │
-│  src/contract/                                                │
-│    BatteryNFTContract  — 6 handlers, pure function            │
-│    batterySchema.js    — Zod input validation                 │
-│  src/core/                                                    │
-│    SmartContractEngine — dispatcher, gọi contract.execute()   │
-│    ContractRegistry    — Map txType → contract instance       │
-└──────────────────────────┬───────────────────────────────────┘
-                           │ reads from
-┌──────────────────────────▼───────────────────────────────────┐
-│  Layer 1 – Core Layer                                         │
-│  BatteryStateStore                                            │
-│    getBattery(batteryId) → currentState (đọc bởi engine)      │
-│    applyStateChange(sc) → update sau khi block confirmed      │
-│  BatteryNFT  — TX_TYPE enum, createBatteryNFT factory         │
+│  L1 – Core Layer  (KHÔNG còn import từ L3)                    │
+│  Block  Blockchain  Merkle  SortedMempool                     │
+│  blockchain.addBlock() — chỉ push block, không apply state    │
+│  blockchain.onBlocksRestored — callback hook cho ExecutionEngine│
 └──────────────────────────────────────────────────────────────┘
 ```
 
-**Tóm lại theo layer:**
-- **Contract Layer**: chứa toàn bộ business logic, không phụ thuộc layer nào khác
-- **Consensus Layer** (Layer 3): điểm enforce — mỗi validator chạy contract độc lập trong pha PRE-PREPARE, kết quả vào block hash
-- **Core Layer** (Layer 1): state store và registry phục vụ contract execution
+**Tóm lại theo layer (v2.4):**
+- **L3 Execution Layer**: chứa toàn bộ business logic, state store, contract engine
+- **L2 Consensus Layer**: chỉ biết `executionInterface` (duck type) — không phụ thuộc implementation
+- **L1 Core Layer**: không còn import bất kỳ thứ gì từ L3 — SoC hoàn chỉnh
+
+**PBFTNode._handlePBFTCommit() — sau khi đủ quorum (v2.4):**
+```
+1. blockchain.addBlock(block)                    ← L1: chỉ push block
+2. executionEngine.finalizeBlock(block,          ← L3: apply state + set appHash
+       block.contractResults)
+```
 
 ---
 
@@ -139,31 +150,36 @@ measuredAt: number                   depositStatus state machine
 
 ## 4. Thành phần và file map
 
-### Files mới (v2.3.1)
+### Cấu trúc hiện tại (v2.4)
 
 | File | Layer | Mô tả |
 |---|---|---|
-| `src/contract/batterySchema.js` | Contract | Zod schemas cho 6 TX types |
-| `src/contract/batteryNFTContract.js` | Contract | Business logic, 6 handlers pure function |
-| `src/core/contractRegistry.js` | Core | Map txType → contract instance |
-| `src/core/smartContractEngine.js` | Core | Dispatcher, gọi contract.execute(), wrap ContractError |
+| `src/execution/executionEngine.js` | L3 | Interface giữa L2 và L3. `processProposal()`, `finalizeBlock()`, `rebuildState()`, `_computeStateRoot()` |
+| `src/execution/smartContractEngine.js` | L3 | Dispatcher, gọi contract.execute(), wrap ContractError |
+| `src/execution/contractRegistry.js` | L3 | Map txType → contract instance |
+| `src/execution/batteryStateStore.js` | L3 | Incremental state index cho battery NFT |
+| `src/execution/batteryNFT.js` | L3 | TX_TYPE enum, createBatteryNFT factory |
+| `src/execution/contracts/batteryNFTContract.js` | L3 | Business logic, 6 handlers pure function |
+| `src/execution/contracts/batterySchema.js` | L3 | Zod schemas cho 6 TX types |
+| `src/execution/index.js` | L3 | Public API export của Execution Layer |
 | `test/contract/batteryContract.test.js` | Test | 11 tests cho BatteryNFTContract |
 | `test/core/contractEngine.test.js` | Test | 10 tests cho Registry (5) + Engine (5) |
 
-### Files sửa đổi (v2.3.1)
+### Thay đổi từ v2.3.1 → v2.4
 
-| File | Layer | Thay đổi |
-|---|---|---|
-| `src/utils/blockHash.js` | Core | **`contractResults` vào hash** — enforces independent verification |
-| `src/consensus/pbftService.js` | Consensus | `propose()` async + execute contract trước hash; `onPrePrepare()` async + re-execute + verify |
-| `src/core/batteryNFT.js` | Core | Xóa `applyMeasurement()` — logic đã move vào `_handleMeasure()` |
-| `src/core/batteryStateStore.js` | Core | Thêm `applyStateChange()`, update `applyBlock()` đọc `block.contractResults` |
-| `src/core/index.js` | Core | Export thêm `ContractRegistry`, `SmartContractEngine`, `ContractError` |
-| `src/node/pbftNode.js` | Consensus | Khởi tạo ContractEngine, inject vào PBFTService; `_handlePBFTCommit` chỉ apply state |
-| `test/core/batteryNFT.test.js` | Test | Viết lại — verify interface mới |
-| `test/core/batteryStateStore.test.js` | Test | Thêm 3 tests (T8–T10) cho `applyStateChange` và `contractResults` path → tổng 10 tests |
-| `test/consensus/pbftService.test.js` | Test | async/await cho `propose()` và `onPrePrepare()` |
-| `test/consensus/weightedPBFT.test.js` | Test | async/await cho T7 |
+> v2.4 tái cấu trúc toàn bộ vị trí module, không thay đổi logic nghiệp vụ.
+
+| Thay đổi | Lý do |
+|---|---|
+| `src/contract/` đã xóa → `src/execution/contracts/` | Đưa contract vào đúng layer (L3 Execution) |
+| `src/core/smartContractEngine.js` → `src/execution/` | Execution concern không thuộc Core Layer |
+| `src/core/batteryStateStore.js` → `src/execution/` | Tương tự — state store là execution concern |
+| `src/core/contractRegistry.js` → `src/execution/` | Tương tự |
+| `pbftService.js`: `contractEngine` → `executionInterface` (duck type) | Consensus Layer không biết implementation của Execution Layer — tách qua interface |
+| `blockchain.js`: xóa `batteryStateStore`, xóa `applyStateChange` loop | Core Layer không phụ thuộc Execution Layer |
+| `block.js`: thêm `appHash = null` | Post-execution metadata, set bởi ExecutionEngine sau mỗi block |
+| `executionEngine._computeStateRoot()`: sha256(sorted battery state) | AppHash deterministic — phát hiện state divergence giữa các node |
+| `pbftService.test.js`: mock `executionInterface` thay `contractEngine` | Consensus tests độc lập hoàn toàn với Execution logic |
 
 ---
 
@@ -183,51 +199,50 @@ routes/battery.js → StationNode.mintBattery()
   ▼ (Primary node auto-propose khi mempool có TX)
 
 ═══════════════════════════════════════════════
-PRIMARY NODE — PBFTService.propose(block)
+PRIMARY NODE — PBFTService.propose(block)  [v2.4]
 ═══════════════════════════════════════════════
   1. Build block: weightSnapshot, PBFT metadata
-  2. contractEngine.executeBlock(block)
-       → for each tx: registry.has(tx.txType)?
-           No  → skip (pass-through TX)
-           Yes → engine.execute(tx)
-                   → stateStore.getBattery(batteryId) → currentState
-                   → BatteryNFTContract.execute(tx, currentState)
-                       → Zod schema validate
-                       → check business rules
-                       → return { valid, stateChange, events }
-                   → valid=false → throw ContractError → propose() FAILS
-                   → valid=true  → collect { txHash, stateChange, events }
-  3. block.contractResults = [collected results]
+  2. executionInterface.processProposal(block)   ← L3 ExecutionEngine
+       → contractEngine.executeBlock(block)
+           → for each tx: registry.has(tx.txType)?
+               No  → skip (pass-through TX)
+               Yes → engine.execute(tx)
+                       → stateStore.getBattery(batteryId) → currentState
+                       → BatteryNFTContract.execute(tx, currentState)
+                           → Zod schema validate
+                           → check business rules
+                           → return { valid, stateChange, events }
+                       → valid=false → throw ContractError → propose() FAILS
+                       → valid=true  → collect { txHash, stateChange, events }
+       → return { valid: true, contractResults: [...] }
+  3. block.contractResults = result.contractResults
   4. blockHash = computeBlockHash(block)  ← contractResults VÀO HASH
   5. broadcast PRE-PREPARE { blockHash, block }
 
 ═══════════════════════════════════════════════
-MỖI BACKUP NODE — PBFTService.onPrePrepare(message)
+MỖI BACKUP NODE — PBFTService.onPrePrepare(message)  [v2.4]
 ═══════════════════════════════════════════════
   1. Verify Primary signature
-  2. contractEngine.executeBlock(block)    ← TỰ CHẠY LẠI ĐỘC LẬP
-       (đọc batteryStateStore — last committed state, không phải in-flight state)
-       (Node.js single-threaded + isActive guard + duplicate check đảm bảo chỉ
-        một PRE-PREPARE được xử lý tại một thời điểm → state luôn clean)
-       → ContractError thrown → reject toàn bộ block, không gửi PREPARE
+  2. executionInterface.processProposal(block)  ← TỰ CHẠY LẠI ĐỘC LẬP
+       (đọc BatteryStateStore — last committed state, không phải in-flight state)
+       → result.valid=false → reject toàn bộ block, không gửi PREPARE
   3. JSON.stringify(localResults) === JSON.stringify(block.contractResults)?
-       → không khớp → reject (CONTRACT_RESULTS_MISMATCH)
-       (key order nhất quán vì: Primary và Backup chạy cùng pure function handlers
-        với spread `...currentState` → key order giữ nguyên; JSON.parse khi nhận
-        qua mạng cũng giữ nguyên thứ tự key → comparison an toàn trong PoC)
+       → không khớp → reject (EXECUTION_RESULTS_MISMATCH)
   4. computeBlockHash(block) === message.blockHash?
        → không khớp → reject (Block hash mismatch)
   5. Tất cả pass → gửi PREPARE ✅
 
 ═══════════════════════════════════════════════
-SAU KHI ĐỦ 2f+1 PREPARE + COMMIT
+SAU KHI ĐỦ 2f+1 PREPARE + COMMIT  [v2.4]
 ═══════════════════════════════════════════════
   PBFTNode._handlePBFTCommit(block):
-    → blockchain.addBlock(block)        // lưu block đã confirmed
-    → for each result in block.contractResults:
-        blockchain.batteryStateStore.applyStateChange(result.stateChange)
+    → blockchain.addBlock(block)                  // L1: chỉ push block + saveToStorage
+    → executionEngine.finalizeBlock(              // L3: apply state + tính appHash
+          block, block.contractResults)
+        → for each result: stateStore.applyStateChange(result.stateChange)
+        → block.appHash = _computeStateRoot()     // sha256(sorted battery state)
     // state chỉ update SAU KHI block được 2f+1 nodes xác nhận
-    // applyStateChange gọi qua blockchain.batteryStateStore (không gọi trực tiếp)
+    // L1 Blockchain không còn gọi bất kỳ battery state method nào
 ```
 
 ### 5.2 Tại sao đây là smart contract thật sự
@@ -328,21 +343,41 @@ await engine.executeBlock(block);
 // throws ContractError nếu bất kỳ TX nào invalid
 ```
 
-### PBFTService (sau v2.3.1)
+### PBFTService (v2.4 — executionInterface)
 
 ```js
-// Constructor nhận contractEngine (optional — backward compat)
-new PBFTService({ nodeId, cryptoService, totalNodes, contractEngine });
+// Constructor nhận executionInterface (duck type — không biết implementation)
+new PBFTService({
+    nodeId, cryptoService, totalNodes,
+    executionInterface: executionEngine   // ExecutionEngine instance từ L3
+});
 
-// Hoặc inject contractEngine sau khi khởi tạo (cách PBFTNode dùng):
-// pbftService là khởi tạo trước, contractEngine inject sau khi blockchain sẵn sàng
-pbftService.contractEngine = contractEngine;
+// executionInterface phải có hai method:
+// async processProposal(block) → { valid, contractResults }
+// async finalizeBlock(block, contractResults) → { appHash }
 
-// propose() đã đổi thành async
+// propose() — async
 await pbftService.propose(block, privateKey);
 
-// onPrePrepare() đã đổi thành async
+// onPrePrepare() — async
 await pbftService.onPrePrepare(message, senderPubKey, myPrivKey);
+```
+
+### ExecutionEngine (v2.4)
+
+```js
+const engine = new ExecutionEngine({ contractEngine, stateStore });
+
+// Gọi bởi PBFTService trong propose() và onPrePrepare()
+await engine.processProposal(block);
+// → { valid: boolean, contractResults: Array, stateRoot: null }
+
+// Gọi bởi PBFTNode sau blockchain.addBlock()
+await engine.finalizeBlock(block, contractResults);
+// → { appHash: string }  (block.appHash được set)
+
+// Gọi sau restore từ storage
+engine.rebuildState(blocks);
 ```
 
 ### BatteryStateStore
@@ -408,11 +443,11 @@ _handleMeasure(tx, currentState) {
 // SHA-256 của JSON trên → block.hash
 ```
 
-**Block object đầy đủ:**
+**Block object đầy đủ (v2.4):**
 
 ```js
 Block {
-    // Tham gia vào hash:
+    // Tham gia vào computeBlockHash():
     index, previousHash, merkleRoot, timestamp, transactions,
     weightSnapshot, weightSnapshotHeight,
     contractResults: [...],   // ★ v2.3.1
@@ -420,9 +455,13 @@ Block {
     // Là hash của tất cả trên:
     hash,
 
-    // Không vào hash (metadata):
-    commitProofs: [{ nodeId, signature }],  // từ v2.1
-    view, sequence, proposer                // PBFT metadata
+    // Không vào hash — PBFT metadata:
+    view, sequence, proposer,
+    commitProofs: [{ nodeId, signature }],  // 2f+1 COMMIT sigs (v2.1)
+
+    // Không vào hash — post-execution metadata (v2.4):
+    appHash: "sha256hex..."   // sha256(sorted battery state) sau finalizeBlock()
+                              // null nếu chưa finalize (genesis block)
 }
 ```
 

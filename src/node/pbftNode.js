@@ -11,6 +11,7 @@ const BatteryNFTContract = require('../execution/contracts/batteryNFTContract');
 const batterySchemas = require('../execution/contracts/batterySchema');
 const { TX_TYPE } = require('../execution/batteryNFT');
 const { ExecutionEngine } = require('../execution/executionEngine');
+const BatteryStateStore = require('../execution/batteryStateStore');
 
 /**
  * PBFTNode – Full node sử dụng PBFT consensus thay thế PoW.
@@ -40,17 +41,29 @@ class PBFTNode extends BlockchainNode {
         }
 
         // === Execution Layer (L3) setup ===
-        // Khởi tạo trước PBFTService để truyền executionInterface qua constructor (IS-1 fix)
+        // Khởi tạo trước PBFTService để truyền executionInterface qua constructor (SoC — v2.4)
+        //
+        // v2.4: BatteryStateStore thuộc về Execution Layer (L3), không phải Core (L1).
+        // Sau T-12, Blockchain class không còn giữ batteryStateStore.
+        // PBFTNode tạo stateStore riêng, sau đó gắn lên this.blockchain.batteryStateStore
+        // để StationNode, CooperationService, và routes tiếp tục truy cập qua đường dẫn đó.
+        const stateStore = new BatteryStateStore();
+        this.blockchain.batteryStateStore = stateStore; // bridge: L1 ref → L3 instance
+
         const contractRegistry = new ContractRegistry();
         const batteryContract  = new BatteryNFTContract(batterySchemas);
         Object.values(TX_TYPE).forEach(type => contractRegistry.register(type, batteryContract));
-        this.contractEngine = new SmartContractEngine(contractRegistry, this.blockchain.batteryStateStore);
+        this.contractEngine = new SmartContractEngine(contractRegistry, stateStore);
 
         // ExecutionEngine là interface duy nhất giữa L2 (Consensus) và L3 (Execution)
         this.executionEngine = new ExecutionEngine({
             contractEngine: this.contractEngine,
-            stateStore:     this.blockchain.batteryStateStore,
+            stateStore,
         });
+
+        // Wire onBlocksRestored callback → ExecutionEngine rebuild state sau node restart (T-15)
+        // Phải gán SAU khi executionEngine đã được khởi tạo
+        this.blockchain.onBlocksRestored = (blocks) => this.executionEngine.rebuildState(blocks);
 
         // === PBFT Service (DI) ===
         // executionInterface truyền qua constructor — PBFTService chỉ biết duck type
@@ -405,7 +418,13 @@ class PBFTNode extends BlockchainNode {
         // Set PBFT metadata (proposer etc.)
         block.proposer = this.nodeId;
 
-        const message = await this.pbftService.propose(block, this._nodePrivateKey);
+        // v2.4 TD-3: truyền appHash của block liền trước vào PRE-PREPARE
+        // để backup nodes verify execution state continuity.
+        // null khi chain chỉ có genesis (chưa có appHash), backup nodes sẽ skip check.
+        const prevBlock = this.blockchain.getPreviousBlock();
+        const lastAppHash = prevBlock?.appHash ?? null;
+
+        const message = await this.pbftService.propose(block, this._nodePrivateKey, lastAppHash);
         logInfo(`📤 [PBFTNode] ${this.nodeId} proposed block ${block.index}`);
         return message;
     }
@@ -432,7 +451,7 @@ class PBFTNode extends BlockchainNode {
 
             // [v2.4] contractResults đã được execute + verify bởi tất cả validators
             // trong pha PRE-PREPARE (onPrePrepare).
-            // ExecutionEngine.finalizeBlock() là điểm duy nhất apply state (IS-1, IS-3 fix).
+            // ExecutionEngine.finalizeBlock() là điểm duy nhất apply state (v2.4 — SoC).
             this.blockchain.addBlock(block);
             await this.blockchain.saveToStorage();
 

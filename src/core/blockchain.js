@@ -3,7 +3,6 @@ const { Block } = require('./block')
 const { GENESIS_PREVIOUS_HASH, MINING } = require('../config/global')
 const { logInfo, logError } = require('../utils/logger');
 const { computeBlockHash } = require('../utils/blockHash');
-const BatteryStateStore = require('../execution/batteryStateStore'); // v2.3.1: incremental state index — sẽ được xóa ở T-12 (IS-3)
 
 const DIFFICULTY = MINING.DEFAULT_DIFFICULTY;
 const DIFFICULTY_PREFIX = '0'.repeat(DIFFICULTY);
@@ -14,7 +13,8 @@ class Blockchain {
         this.blocks = []
         this.storage = null
         this.nodeId = null
-        this.batteryStateStore = new BatteryStateStore(); // v2.3.1: incremental index, sẽ chuyển sang L3 ở T-12
+        // v2.4 (T-15): ExecutionEngine callback to rebuild state after blocks are loaded
+        this.onBlocksRestored = null;
 
         if (genesisBlock) {
             this.addBlock(genesisBlock)
@@ -47,12 +47,10 @@ class Blockchain {
                 logInfo(`📭 Node ${this.nodeId}: No blocks found in storage, starting fresh`)
             }
 
-            // v2.3.1: Rebuild BatteryStateStore từ blocks khi restore (sẽ chuyển sang ExecutionEngine.rebuildState() ở T-15)
-            this.batteryStateStore = new BatteryStateStore();
-            for (const block of this.blocks) {
-                this.batteryStateStore.applyBlock(block);
+            // v2.4 (T-15): ExecutionEngine rebuilds battery state from loaded blocks
+            if (this.onBlocksRestored) {
+                await this.onBlocksRestored(this.blocks);
             }
-            logInfo(`✅ Node ${this.nodeId}: BatteryStateStore rebuilt (${this.batteryStateStore.size} batteries)`);
 
             // Khôi phục blockchain state
             const state = await this.storage.loadState()
@@ -98,7 +96,7 @@ class Blockchain {
             block.hash = this.generateHash(block)
         }
         this.blocks.push(block)
-        this.batteryStateStore.applyBlock(block); // v2.3.1: incremental update O(txs), sẽ chuyển sang ExecutionEngine.finalizeBlock() ở T-13
+        // v2.4 (T-13): Battery state applied by ExecutionEngine.finalizeBlock() — not here
 
         // Lưu block mới vào storage nếu có (chỉ khi không phải là genesis block đã có)
         if (this.storage && this.blocks.length > 1) {
@@ -470,19 +468,7 @@ class Blockchain {
             }
             // ──────────────────────────────────────────────────────────────────────
 
-            // v2.3.1: BATTERY_MEASURE invariant check dùng batteryStateStore O(1) (sẽ chuyển sang BatteryNFTContract ở T-14)
-            if (block.transactions) {
-                for (const tx of block.transactions) {
-                    if (tx.txType === 'BATTERY_MEASURE' && tx.batteryData) {
-                        const { batteryId, cycleCount } = tx.batteryData;
-                        const onChain = this.batteryStateStore.getBattery(batteryId);
-                        if (onChain && cycleCount !== undefined && cycleCount < onChain.cycleCount) {
-                            logError(`❌ [BatteryNFT] Invariant violation in validateSingleBlock: cycleCount decreased for ${batteryId} (${cycleCount} < ${onChain.cycleCount})`);
-                            return false;
-                        }
-                    }
-                }
-            }
+            // v2.4 (T-14): Battery monotonic invariant enforced by BatteryNFTContract in L3 (ExecutionEngine)
 
             logInfo(`✅ Block validation passed [${consensusMode}]: Block ${block.index} (${block.hash.substring(0, 20)}...)`);
             return true;

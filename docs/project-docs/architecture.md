@@ -1,8 +1,8 @@
 # 🏗️ VANET Blockchain Foundation – Kiến Trúc Hệ Thống
 
-> **Trạng thái:** Đang refactor – v2.4 Architecture Review (6-layer separation).  
-> **Cập nhật lần cuối:** 2026-04-09  
-> **Phiên bản:** 2.4.0-dev (Bước 4/7 hoàn thành — PBFTService refactored sang executionInterface duck-type)
+> **Trạng thái:** Hoàn thành – v2.4 Architecture Refactor (6-layer separation).  
+> **Cập nhật lần cuối:** 2026-04-10  
+> **Phiên bản:** 2.4.0 — Kiến trúc 6-layer hoàn chỉnh. Toàn bộ vi phạm Separation of Concerns đã được khắc phục (xem [v2.4_architecture_review.md](v2.4_architecture_review.md)).
 
 ---
 
@@ -70,12 +70,11 @@
                     │ depends on
 ┌───────────────────▼─────────────────────────┐
 │   L1 – Core Blockchain Layer                │
-│  src/core/ — đang dọn dẹp 🔄               │
+│  src/core/ — ✅ sạch (v2.4 Bước 5)          │
 │  Block  Blockchain  Merkle  SortedMempool   │
 │  BlockchainStorage  calculateBalance()      │
-│  (BatteryStateStore, SmartContractEngine,   │
-│   BatteryNFT, ContractRegistry sẽ được      │
-│   chuyển sang L3 ở Bước 2)                  │
+│  Không còn import từ src/execution/         │
+│  onBlocksRestored callback → ExecutionEngine│
 └───────────────────┴─────────────────────────┘
                     │ depends on
 ┌───────────────────▼─────────────────────────┐
@@ -88,9 +87,12 @@
 **Nguyên tắc dependency (mục tiêu):**
 - Dependency chỉ đi một chiều từ trên xuống dưới.
 - L2 (Consensus) chỉ biết L3 (Execution) qua `executionInterface` (duck type) — không import trực tiếp.
-- L1 (Core) không phụ thuộc L3 (Execution) — IS-3.
+- L1 (Core) không phụ thuộc L3 (Execution) — đã khắc phục trong v2.4.
 
-### 2.2 Kiến trúc hiện tại (As-Is — v2.3.1, trước v2.4)
+### 2.2 Kiến trúc cũ (As-Is — v2.3.1, trước khi refactor v2.4)
+
+> Phần này ghi lại trạng thái **trước** khi refactor để làm rõ lý do thay đổi.
+> Các vi phạm liệt kê dưới đây đã được khắc phục toàn bộ trong v2.4.
 
 ```
 ┌──────────────────────────────────────────────┐
@@ -99,15 +101,16 @@
                     │
 ┌───────────────────▼──────────────────────────┐
 │  Layer 3 – Consensus Layer (src/consensus/)  │
-│  ✅ IS-1 FIXED (Bước 4): pbftService chỉ    │
-│    biết executionInterface duck-type         │
-│    { processProposal, finalizeBlock }        │
+│  [v2.3.1] pbftService gọi trực tiếp          │
+│    SmartContractEngine — vi phạm SoC         │
+│  [v2.4 ✅] Đã tách qua executionInterface    │
 └───────────────────┬──────────────────────────┘
                     │
 ┌───────────────────▼──────────────────────────┐
 │  Contract Layer (src/contract/)              │
-│  ★ VI PHẠM IS-4: "floating layer",          │
-│    không thuộc rõ layer nào                  │
+│  [v2.3.1] "Floating layer" — không thuộc     │
+│    rõ layer nào                              │
+│  [v2.4 ✅] Đã xóa → src/execution/contracts/│
 └───────────────────┬──────────────────────────┘
                     │
 ┌───────────────────▼──────────────────────────┐
@@ -116,11 +119,12 @@
                     │
 ┌───────────────────▼──────────────────────────┐
 │  Layer 1 – Core Layer (src/core/)            │
-│  ★ VI PHẠM IS-2: chứa SmartContractEngine,  │
+│  [v2.3.1] Chứa SmartContractEngine,          │
 │    BatteryNFT, BatteryStateStore,            │
-│    ContractRegistry — thuộc Execution Layer  │
-│  ★ VI PHẠM IS-3: blockchain.js phụ thuộc    │
-│    BatteryStateStore (execution concern)     │
+│    ContractRegistry — sai layer              │
+│  [v2.3.1] blockchain.js phụ thuộc            │
+│    BatteryStateStore — inverted dependency   │
+│  [v2.4 ✅] Tất cả đã chuyển sang src/exec./ │
 └───────────────────┬──────────────────────────┘
                     │
 ┌───────────────────▼──────────────────────────┐
@@ -153,6 +157,8 @@ BlockchainNode  (Full Node – base class)
 
 ## 4. Cấu Trúc Thư Mục
 
+> Snapshot v2.4 — trạng thái hiện tại sau khi hoàn thành refactor.
+
 ```
 Foundation/
 ├── app.js                        ← Entry point (khởi động BlockchainNode / PBFTNode)
@@ -160,30 +166,29 @@ Foundation/
 │   ├── config/
 │   │   └── global.js             ← Centralized config: difficulty, ports, genesis hash,
 │   │                                PBFT.VIEW_TIMEOUT_MS, METRICS.TPS_WINDOW_MS
-│   ├── consensus/
-│   │   └── pbftService.js        ← PoC-BFT state machine (weighted PBFT, Fix A: weightSnapshot in hash)
-│   │                                [v2.4 🔄] sẽ refactor dùng executionInterface thay contractEngine
-│   ├── contract/                   ← [v2.3.1] Application-level smart contracts
-│   │   ├── batteryNFTContract.js ← [v2.4 🔄] sẽ chuyển → src/execution/contracts/
-│   │   └── batterySchema.js      ← [v2.4 🔄] sẽ chuyển → src/execution/contracts/
-│   ├── core/
+│   ├── consensus/                  ← L2 – Consensus Layer
+│   │   └── pbftService.js        ← PoC-BFT state machine (weighted PBFT)
+│   │                                Chỉ biết executionInterface (duck type) — không import L3
+│   ├── core/                       ← L1 – Core Blockchain Layer (sạch, không phụ thuộc L3)
 │   │   ├── blockchain.js         ← Blockchain + calculateBalance() + validateSingleBlock()
-│   │   │                            + validatePeerBlocks() + validatePeerBlocksPBFT() (Fix C+D)
-│   │   │                            [v2.4 🔄] sẽ xóa BatteryStateStore dependency (IS-3)
-│   │   ├── batteryStateStore.js  ← [v2.3] O(1) derived state  [v2.4 🔄] → execution/
-│   │   ├── batteryNFT.js         ← [v2.3] TX_TYPE enum + factory  [v2.4 🔄] → execution/
-│   │   ├── contractRegistry.js   ← [v2.3.1] Map txType → contract  [v2.4 🔄] → execution/
-│   │   ├── smartContractEngine.js ← [v2.3.1] Dispatcher + ContractError  [v2.4 🔄] → execution/
-│   │   ├── block.js              ← Block structure + Merkle root + PBFT fields (view/seq/proposer/commitProofs)
+│   │   │                            + validatePeerBlocks() + validatePeerBlocksPBFT()
+│   │   ├── block.js              ← Block structure + Merkle root + PBFT fields
+│   │   │                            + appHash field (v2.4, set bởi ExecutionEngine)
 │   │   ├── merkle.js             ← getMerkleProof() + verifyMerkleProof()
 │   │   ├── sortedMempool.js      ← Time-ordered mempool (FIFO by timestamp, max 10k TX, 1h expiry)
 │   │   ├── transaction.js        ← TX factory: isAnonymous, ephemeralPubKey, submittedAt/committedAt
 │   │   └── blockchainStorage.js  ← JSON file persistence
-│   ├── execution/                  ← [v2.4 ✅ NEW — Bước 1] L3 Execution & State Machine Layer
+│   ├── execution/                  ← L3 – Execution & State Machine Layer (v2.4)
 │   │   ├── executionEngine.js    ← ExecutionEngine: processProposal(), finalizeBlock(), rebuildState()
 │   │   │                            Interface giữa L2 Consensus và L3 Execution (tương đương Cosmos ABCI)
+│   │   ├── smartContractEngine.js← Dispatcher nhận TX → gọi contract tương ứng
+│   │   ├── contractRegistry.js   ← Map txType → contract handler
+│   │   ├── batteryNFT.js         ← TX_TYPE enum + NFT factory
+│   │   ├── batteryStateStore.js  ← O(1) derived state (in-memory, rebuilt từ blocks khi restart)
 │   │   ├── index.js              ← Public API exports cho toàn bộ L3
-│   │   └── contracts/            ← (trống — chờ Bước 2: T-07 move batteryNFTContract + batterySchema)
+│   │   └── contracts/
+│   │       ├── batteryNFTContract.js ← Business logic Battery NFT (mint, deposit, measure, rent)
+│   │       └── batterySchema.js      ← Schema validation cho battery data
 │   ├── network/broadcast/
 │   │   ├── interfaces/
 │   │   │   └── broadcastService.js ← Abstract class + MESSAGE_TYPES enum (bao gồm PBFT_MESSAGE)
@@ -191,62 +196,58 @@ Foundation/
 │   │       └── gossipService.js  ← P2P gossip: broadcast, dedup (TTL Map), heartbeat, peer health
 │   ├── node/
 │   │   ├── blockchainNode.js     ← Full node: Express server, routes, syncOnStartup, gossip
-│   │   ├── pbftNode.js           ← PBFT node: DI PBFTService, syncOnStartup (key-exchange + CS-handoff), setupGossipListeners override
-│   │   ├── stationNode.js        ← [v2.3 NEW] Station oracle: CooperationService inject, battery ops
+│   │   ├── pbftNode.js           ← PBFT node: khởi tạo ExecutionEngine + PBFTService (DI),
+│   │   │                            syncOnStartup (key-exchange + CS-handoff), PBFT gossip listener
+│   │   ├── stationNode.js        ← [v2.3] Station oracle: CooperationService inject, battery ops
 │   │   ├── lightNode.js          ← Light node
 │   │   └── miningNode.js         ← @deprecated (PoW only)
-│   ├── routes/                   ← 9 domain route files (v2.3 +2)
+│   ├── routes/                   ← L5 – API Layer (9 domain route files)
 │   │   ├── blockchain.js         ← Blockchain data + Light Client APIs + Merkle proof + Sync
 │   │   ├── wallet.js             ← Wallet CRUD + Transaction + Stealth Address
-│   │   ├── pbft.js               ← PBFT protocol routes (/cs-certificate, /consensus-mode added v2.3)
-│   │   ├── battery.js            ← [v2.3 NEW] Battery NFT REST API (8 endpoints)
-│   │   ├── station.js            ← [v2.3 NEW] Station-specific REST API (4 endpoints: slots, batteries, receive, release)
+│   │   ├── pbft.js               ← PBFT protocol routes (/cs-certificate, /consensus-mode)
+│   │   ├── battery.js            ← [v2.3] Battery NFT REST API (8 endpoints)
+│   │   ├── station.js            ← [v2.3] Station-specific REST API (4 endpoints)
 │   │   ├── gossip.js             ← P2P network management
 │   │   ├── mempool.js            ← Mempool query
 │   │   ├── health.js             ← Health check + /metrics benchmark + database info
 │   │   └── nodes.js              ← Node/peer registry
-│   ├── service/
+│   ├── service/                    ← L4 – Service Layer
 │   │   ├── walletService.js      ← Key management + Stealth Wallet; inject blockchain qua DI
 │   │   ├── cryptoService.js      ← ECDSA secp256k1, SHA-256, sign/verify
-│   │   ├── cooperationService.js ← [v2.3 NEW] CS computation + cert (Fix A+B)
+│   │   ├── cooperationService.js ← [v2.3] CS computation + cert
 │   │   └── stealthService.js     ← ECDH OTA: generateOTA, scanTransactions, derivePrivKey
 │   └── utils/
 │       ├── logger.js             ← logInfo / logError / logWarning (timestamp prefix)
-│       └── blockHash.js          ← computeBlockHash() – PBFT block hash (v2.3: Fix A, +weightSnapshot)
+│       └── blockHash.js          ← computeBlockHash() – PBFT block hash (v2.3: +weightSnapshot)
 ├── test/
 │   ├── consensus/
-│   │   ├── pbftService.test.js      ← 21 tests PBFT state machine
-│   │   └── weightedPBFT.test.js     ← [v2.3 NEW] 9 tests weighted quorum + Fix A
-│   ├── contract/                          ← [v2.3.1 NEW]
-│   │   └── batteryContract.test.js        ← 11 tests BatteryNFTContract (pure fn, business rules)
+│   │   ├── pbftService.test.js      ← 21 tests PBFT state machine (mock executionInterface, v2.4)
+│   │   └── weightedPBFT.test.js     ← [v2.3] 9 tests weighted quorum
 │   ├── core/
 │   │   ├── blockchain.balance.test.js     ← 13 tests balance
-│   │   ├── blockchain.pbftSync.test.js    ← 6 tests validatePeerBlocksPBFT T1–T6 (hash recomputation, v2.3)
-│   │   ├── batteryStateStore.test.js      ← [v2.3] 7 tests; [v2.3.1] +3 applyStateChange tests → tổng 10 tests
-│   │   ├── batteryNFT.test.js             ← [v2.3.1 REWRITE] 6 tests TX_TYPE enum + factory interface
-│   │   ├── contractEngine.test.js         ← [v2.3.1 NEW] 10 tests Registry + Engine
+│   │   ├── blockchain.pbftSync.test.js    ← 6 tests validatePeerBlocksPBFT
+│   │   ├── batteryStateStore.test.js      ← 10 tests state store
+│   │   ├── batteryNFT.test.js             ← 6 tests TX_TYPE enum + factory
+│   │   ├── contractEngine.test.js         ← 10 tests Registry + Engine
 │   │   └── block.merkleRoot.test.js       ← 5 tests Merkle
+│   ├── execution/
+│   │   └── batteryContract.test.js        ← 11 tests BatteryNFTContract
 │   ├── node/
+│   │   ├── pbftNode.init.test.js          ← [v2.4] 19 tests khởi tạo + wiring ExecutionEngine
 │   │   ├── syncOnStartup.test.js          ← 6 tests auto-sync
 │   │   ├── resolve.test.js                ← 4 tests chain resolve
-│   │   └── block.lightNode.test.js        ← ~5 tests light node
+│   │   └── block.lightNode.test.js        ← 5 tests light node
 │   ├── routes/blockchain.routes.test.js   ← 15 tests API routes
 │   └── service/
-│       ├── cooperationService.test.js     ← [v2.3 NEW] 16 tests CS computation + Fix B
+│       ├── cooperationService.test.js     ← [v2.3] 16 tests CS computation
 │       ├── gossipService.test.js          ← 27 tests gossip
 │       └── stealthService.test.js         ← 14 tests stealth address
 ├── requirement/
 │   ├── STATUS.md                   ← Done/pending tracker
-│   ├── v2.0/                       ← Spec v2.0 (PBFT baseline)
-│   ├── v2.1/                       ← Spec v2.1 (hardening)
-│   ├── v2.2/                       ← Spec v2.2 (TX hash/sign refactor)
-│   ├── v2.3/                       ← Spec v2.3 (PoC-BFT, bản hiện tại)
-│   │   ├── task.md                 ← Task list đầy đủ v2.3
-│   │   ├── poc_bft_implementation_spec.md
-│   │   └── poc_bft_implementation_spec_v2.md (bản ưu tiên)
-│   └── v2.4/                       ← [NEW] Spec v2.4 (Architecture Review — 6-layer refactor)
+│   ├── v2.0/ → v2.3/               ← Spec các version trước
+│   └── v2.4/                       ← Spec v2.4 (Architecture Review — 6-layer refactor)
 │       ├── Blockchain_Architecture_Review_v2.4.docx ← Requirement gốc
-│       └── task_list.md            ← 18 tasks theo thứ tự thực hiện
+│       └── task_list.md            ← 18 tasks (tất cả đã hoàn thành)
 └── docs/
     ├── architecture.md             ← (file này) – kiến trúc hệ thống
     ├── api_reference.md            ← Tài liệu API đầy đủ

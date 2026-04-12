@@ -2,7 +2,7 @@
 
 > **Mục đích:** Ghi lại các lỗ hổng đã phát hiện trong quá trình phát triển, nguyên nhân gốc rễ, và cách khắc phục. Tài liệu này hướng đến người đọc không nhất thiết phải hiểu code.
 >
-> **Cập nhật lần cuối:** 2026-04-09 (v2.4 – Bước 4 hoàn thành: IS-1 fixed, pbftService dùng executionInterface duck-type)
+> **Cập nhật lần cuối:** 2026-04-09 (IS-6 fixed — BatteryStateStore wiring trong PBFTNode; 212/212 tests pass)
 
 ---
 
@@ -41,9 +41,30 @@
 |---|---|---|---|---|
 | IS-1 | Consensus (pbftService) gọi trực tiếp contractEngine.executeBlock() — vi phạm SoC | 🔴 Critical | 2026-04-08 | ✅ Fixed (Bước 3+4, v2.4) |
 | IS-2 | SmartContractEngine, BatteryNFT, BatteryStateStore, ContractRegistry nằm sai trong `src/core/` | 🟠 High | 2026-04-08 | ✅ Fixed (Bước 2, v2.4) |
-| IS-3 | `blockchain.js` (L1 Core) phụ thuộc BatteryStateStore (L3 Execution concern) | 🟠 High | 2026-04-08 | ⏳ Bước 5 — chưa fix |
+| IS-3 | `blockchain.js` (L1 Core) phụ thuộc BatteryStateStore (L3 Execution concern) | 🟠 High | 2026-04-08 | ✅ Fixed (Bước 5, v2.4) |
 | IS-4 | `src/contract/` không thuộc rõ layer nào ("floating layer") | 🟡 Medium | 2026-04-08 | ✅ Fixed (Bước 2, v2.4) |
-| IS-5 | Không có AppHash / StateRoot sau mỗi block execution | 🟡 Medium | 2026-04-08 | ⏳ Bước 7 — chưa implement |
+| IS-5 | Không có AppHash / StateRoot sau mỗi block execution | 🟡 Medium | 2026-04-08 | ✅ Fixed (Bước 7, v2.4) |
+| IS-6 | `pbftNode.js` dùng `this.blockchain.batteryStateStore` sau khi T-12 đã xóa field này khỏi `Blockchain` class | 🔴 Critical | 2026-04-09 | ✅ Fixed (2026-04-09) |
+
+**IS-6 Detail (phát hiện 2026-04-09 khi review v2.4):**
+
+`pbftNode.js` constructor (dòng 47, 52) vẫn dùng `this.blockchain.batteryStateStore` để khởi tạo `SmartContractEngine` và `ExecutionEngine`. Nhưng sau T-12, `Blockchain` class đã xóa `this.batteryStateStore` — field này là `undefined`.
+
+**Hậu quả runtime (không bị tests phát hiện vì test dùng mock):**
+- `ExecutionEngine` constructor throw ngay: `"ExecutionEngine: stateStore is required"`
+- `stationNode.js` lines 108, 161, 238, 278 — `this.blockchain.batteryStateStore.getBattery()` → TypeError
+- `cooperationService.js` lines 75, 132, 289, 319 — `this.blockchain.batteryStateStore.*` → TypeError
+- `routes/station.js` và `routes/battery.js` — `node.blockchain?.batteryStateStore` trả về `undefined` → route crash
+
+**Fix đã áp dụng (2026-04-09):**  
+`pbftNode.js` constructor tự tạo `const stateStore = new BatteryStateStore()` sau đó:
+1. Truyền `stateStore` vào `SmartContractEngine` và `ExecutionEngine` trực tiếp
+2. Gán `this.blockchain.batteryStateStore = stateStore` (bridge) để `stationNode`, `cooperationService`, `routes` tiếp tục dùng được
+3. Gán `blockchain.onBlocksRestored` callback SAU khi `executionEngine` đã được tạo
+
+19 integration tests mới trong `test/node/pbftNode.init.test.js` verify toàn bộ wiring. Tổng tests: 212/212 pass.
+
+---
 
 **IS-1 Fix Detail (Bước 4):**  
 `pbftService.js` đã refactor: xóa `contractEngine`, thay bằng `this.exec` (duck-type `executionInterface`).  

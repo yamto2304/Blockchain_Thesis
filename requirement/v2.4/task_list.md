@@ -4,7 +4,7 @@
 
 **Ngày:** 08/04/2026  
 **Tổng tasks:** 18  
-**Cập nhật lần cuối:** 09/04/2026  
+**Cập nhật lần cuối:** 09/04/2026 (Bước 7 hoàn thành — IS-5 fixed)  
 
 ---
 
@@ -65,36 +65,36 @@
 
 ### Bước 5 — Loại BatteryStateStore khỏi Core Layer (chạy toàn bộ test sau bước này)
 
-- [ ] **T-12** `REFACTOR` `core/blockchain.js` constructor: Xóa `this.batteryStateStore = new BatteryStateStore()`. Xóa import `BatteryStateStore`. Sau bước này `blockchain.js` không import bất kỳ thứ gì từ `src/execution/`.
+- [x] **T-12** `REFACTOR` `core/blockchain.js` constructor: Xóa `this.batteryStateStore = new BatteryStateStore()`. Xóa import `BatteryStateStore`. Sau bước này `blockchain.js` không import bất kỳ thứ gì từ `src/execution/`.
   - _Issue: IS-3 | Priority: P0_
 
-- [ ] **T-13** `REFACTOR` `core/blockchain.js` — `addBlock()`: Xóa dòng `this.batteryStateStore.applyBlock(block)`. `addBlock()` chỉ push block vào `this.blocks` và gọi `saveToStorage()`. State application do `ExecutionEngine.finalizeBlock()` đảm nhiệm.
+- [x] **T-13** `REFACTOR` `core/blockchain.js` — `addBlock()`: Xóa dòng `this.batteryStateStore.applyBlock(block)`. `addBlock()` chỉ push block vào `this.blocks` và gọi `saveToStorage()`. State application do `ExecutionEngine.finalizeBlock()` đảm nhiệm.
   - _Issue: IS-3 | Priority: P0_
 
-- [ ] **T-14** `REFACTOR` `core/blockchain.js` — `validateSingleBlock()`: Xóa toàn bộ đoạn check `BATTERY_MEASURE` invariant (comment "Fix D"). `validateSingleBlock()` chỉ kiểm tra block structure + commitProofs. Battery invariant được enforce bởi `BatteryNFTContract` trong L3.
+- [x] **T-14** `REFACTOR` `core/blockchain.js` — `validateSingleBlock()`: Xóa toàn bộ đoạn check `BATTERY_MEASURE` invariant (comment "Fix D"). `validateSingleBlock()` chỉ kiểm tra block structure + commitProofs. Battery invariant được enforce bởi `BatteryNFTContract` trong L3.
   - _Issue: IS-3 | Priority: P0_
 
-- [ ] **T-15** `REFACTOR` `core/blockchain.js` — `restoreFromStorage()`: Xóa đoạn rebuild `BatteryStateStore`. Thêm optional callback `this.onBlocksRestored(blocks)` → `ExecutionEngine` tự gọi để rebuild state sau khi load xong.
+- [x] **T-15** `REFACTOR` `core/blockchain.js` — `restoreFromStorage()`: Xóa đoạn rebuild `BatteryStateStore`. Thêm optional callback `this.onBlocksRestored(blocks)` → `ExecutionEngine` tự gọi để rebuild state sau khi load xong.
   - _Issue: IS-3 | Priority: P1_
 
 ---
 
 ### Bước 6 — Cập nhật Tests
 
-- [ ] **T-11** `UPDATE TEST` `test/consensus/pbftService.test.js`: Thay mock `contractEngine` bằng mock `executionInterface: { processProposal: jest.fn(), finalizeBlock: jest.fn() }`. Xác nhận consensus tests pass hoàn toàn không cần battery logic thật.
+- [x] **T-11** `UPDATE TEST` `test/consensus/pbftService.test.js`: Thay mock `contractEngine` bằng mock `executionInterface: { processProposal: jest.fn(), finalizeBlock: jest.fn() }`. Xác nhận consensus tests pass hoàn toàn không cần battery logic thật.
   - _Issue: IS-1 | Priority: P1_
 
-- [ ] **T-18** `UPDATE TEST` Chạy toàn bộ test suite. Fix các test bị break do import path thay đổi (T-03 → T-07). Thêm integration test: `ExecutionEngine.finalizeBlock()` trả về `appHash` xác định (deterministic). Verify consensus tests không phụ thuộc execution.
+- [x] **T-18** `UPDATE TEST` Chạy toàn bộ test suite. Fix các test bị break do import path thay đổi (T-03 → T-07). Thêm integration test: `ExecutionEngine.finalizeBlock()` trả về `appHash` xác định (deterministic). Verify consensus tests không phụ thuộc execution.
   - _Issue: — | Priority: P1_
 
 ---
 
 ### Bước 7 — AppHash / StateRoot (IS-5)
 
-- [ ] **T-17** `UPDATE` `core/block.js`: Thêm field `appHash = null` vào `Block` schema. `appHash` do `ExecutionEngine` set sau `finalizeBlock()`, không tham gia vào `computeBlockHash()` — đây là post-execution metadata.
+- [x] **T-17** `UPDATE` `core/block.js`: Thêm field `appHash = null` vào `Block` schema. `appHash` do `ExecutionEngine` set sau `finalizeBlock()`, không tham gia vào `computeBlockHash()` — đây là post-execution metadata.
   - _Issue: IS-5 | Priority: P2_
 
-- [ ] **T-16** `IMPLEMENT` `execution/executionEngine.js` — `_computeStateRoot()`:
+- [x] **T-16** `IMPLEMENT` `execution/executionEngine.js` — `_computeStateRoot()`:
   - Sort batteries by `batteryId` → `JSON.stringify` → `sha256` → hex string
   - Gắn kết quả vào `block.appHash` trong `finalizeBlock()`
   - `appHash` được gắn SAU khi consensus commit, không ảnh hưởng block hash
@@ -106,15 +106,15 @@
 
 | # | Điều kiện | Status |
 |---|-----------|--------|
-| 1 | `src/core/` không còn import từ `src/execution/` hoặc `src/contract/` | ☐ TODO |
-| 2 | `pbftService.js` không import `SmartContractEngine`, `BatteryNFTContract`, hay `BatteryStateStore` | ☐ TODO |
-| 3 | `pbftService.js` chỉ biết `executionInterface` (duck type), không biết implementation | ☐ TODO |
-| 4 | `blockchain.addBlock()` không gọi bất kỳ battery state method nào | ☐ TODO |
-| 5 | `ExecutionEngine.finalizeBlock()` là điểm duy nhất apply state vào `BatteryStateStore` | ☐ TODO |
-| 6 | Thư mục `src/contract/` đã được xóa — toàn bộ nội dung nằm trong `src/execution/contracts/` | ☐ TODO |
-| 7 | Unit tests của consensus pass hoàn toàn không cần battery contract thật | ☐ TODO |
-| 8 | `block.appHash` được set sau mỗi `finalizeBlock()` | ☐ TODO |
-| 9 | `npm test` toàn bộ pass | ☐ TODO |
+| 1 | `src/core/` không còn import từ `src/execution/` hoặc `src/contract/` | ✅ DONE |
+| 2 | `pbftService.js` không import `SmartContractEngine`, `BatteryNFTContract`, hay `BatteryStateStore` | ✅ DONE |
+| 3 | `pbftService.js` chỉ biết `executionInterface` (duck type), không biết implementation | ✅ DONE |
+| 4 | `blockchain.addBlock()` không gọi bất kỳ battery state method nào | ✅ DONE |
+| 5 | `ExecutionEngine.finalizeBlock()` là điểm duy nhất apply state vào `BatteryStateStore` | ✅ DONE |
+| 6 | Thư mục `src/contract/` đã được xóa — toàn bộ nội dung nằm trong `src/execution/contracts/` | ✅ DONE |
+| 7 | Unit tests của consensus pass hoàn toàn không cần battery contract thật | ✅ DONE |
+| 8 | `block.appHash` được set sau mỗi `finalizeBlock()` | ✅ DONE |
+| 9 | `npm test` toàn bộ pass | ✅ DONE (193/193) |
 
 ---
 

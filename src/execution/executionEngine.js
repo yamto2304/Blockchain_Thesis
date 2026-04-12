@@ -16,6 +16,7 @@
  */
 
 const { logInfo, logError } = require('../utils/logger');
+const crypto = require('crypto');
 
 class ExecutionEngine {
     /**
@@ -106,20 +107,26 @@ class ExecutionEngine {
     }
 
     // ════════════════════════════════════════════════════════════════════
-    // Internal — AppHash computation (IS-5)
+    // Internal — AppHash computation (v2.4)
     // ════════════════════════════════════════════════════════════════════
 
     /**
      * Tính StateRoot từ toàn bộ battery state hiện tại.
-     * Deterministic: sort by batteryId trước khi hash.
+     * Deterministic: sort entries by batteryId → JSON.stringify → sha256 → hex.
      *
-     * Stub: trả về empty string — sẽ được implement đầy đủ ở T-16 (Sprint 2).
+     * Nếu state rỗng (không có battery nào) → trả về sha256 của chuỗi "[]"
+     * để phân biệt với giá trị null (chưa tính).
      *
-     * @returns {string} hex string (sha256)
+     * Spec v2.4: sort batteries by batteryId,
+     * serialize với JSON.stringify, hash với sha256.
+     *
+     * @returns {string} hex string (64 chars, sha256)
      */
     _computeStateRoot() {
-        // T-16: implement sha256(JSON.stringify(sorted entries))
-        return '';
+        const sorted = Array.from(this.stateStore.batteries.entries())
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([, battery]) => battery);
+        return crypto.createHash('sha256').update(JSON.stringify(sorted)).digest('hex');
     }
 }
 

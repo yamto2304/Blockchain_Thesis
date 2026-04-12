@@ -24,13 +24,30 @@ const mockCryptoService = {
     verifyMessage: jest.fn(() => true)
 };
 
+// ─── Mock ExecutionInterface (T-11) ───────────────────────────────────────
+/**
+ * Mock executionInterface: { processProposal, finalizeBlock }
+ * Xác nhận consensus tests pass hoàn toàn không cần battery logic thật.
+ * processProposal trả về valid=true + contractResults rỗng để simulate execution thành công.
+ */
+const mockExecutionInterface = {
+    processProposal: jest.fn(async () => ({ valid: true, contractResults: [] })),
+    finalizeBlock: jest.fn(async () => ({ appHash: 'mock-app-hash' }))
+};
+
 // ─── Factory helper ────────────────────────────────────────────────────────
 /**
  * viewTimeout = 0 để tránh timer leak trong tests
  * (timer được clear trong _stopViewChangeTimer)
  */
 function makePBFT(nodeId, totalNodes = 4, viewTimeout = 0) {
-    return new PBFTService({ nodeId: `node-${nodeId}`, cryptoService: mockCryptoService, totalNodes, viewTimeout });
+    return new PBFTService({
+        nodeId: `node-${nodeId}`,
+        cryptoService: mockCryptoService,
+        totalNodes,
+        viewTimeout,
+        executionInterface: mockExecutionInterface
+    });
 }
 
 /** Tạo một block object giả để test */
@@ -335,6 +352,77 @@ describe('PBFTService – View Change', () => {
         const result = pbft.onViewChange({ type: 'VIEW-CHANGE', newView: 1, senderId: 'node-1', signature: 'sig' }, null);
         expect(result.accepted).toBe(false);
         expect(result.reason).toContain('New view');
+    });
+});
+
+// ══════════════════════════════════════════════════════════════════════════
+describe('PBFTService – AppHash Cross-Verification (TD-3)', () => {
+    // Helper: tạo PBFTService với blockchain mock có block cuối mang appHash
+    function makePBFTWithChain(nodeId, lastBlockAppHash) {
+        const blockchain = {
+            blocks: [
+                { index: 0, appHash: null },  // genesis
+                { index: 1, appHash: lastBlockAppHash }
+            ],
+            at: undefined // không cần
+        };
+        // Gắn Array.at polyfill nếu cần
+        blockchain.blocks.at = (i) => blockchain.blocks[i < 0 ? blockchain.blocks.length + i : i];
+        return new PBFTService({
+            nodeId: `node-${nodeId}`,
+            cryptoService: mockCryptoService,
+            totalNodes: 4,
+            viewTimeout: 0,
+            executionInterface: mockExecutionInterface,
+            blockchain,
+        });
+    }
+
+    // ── Test 22 ─────────────────────────────────────────────────────────────
+    test('T22: propose() đưa lastAppHash vào PRE-PREPARE message', async () => {
+        const pbft = makePBFTWithChain(0, 'apphash-of-block1');
+        const block = makeBlock(2);
+        const msg = await pbft.propose(block, 'key', 'apphash-of-block1');
+        expect(msg.lastAppHash).toBe('apphash-of-block1');
+    });
+
+    // ── Test 23 ─────────────────────────────────────────────────────────────
+    test('T23: propose() lastAppHash = null khi chưa có appHash (sau genesis)', async () => {
+        const pbft = makePBFT(0); // không có blockchain mock → lastAppHash mặc định null
+        const block = makeBlock(1);
+        const msg = await pbft.propose(block, 'key', null);
+        expect(msg.lastAppHash).toBeNull();
+    });
+
+    // ── Test 24 ─────────────────────────────────────────────────────────────
+    test('T24: onPrePrepare() accept khi lastAppHash khớp với local chain', async () => {
+        const primary   = makePBFTWithChain(0, 'consistent-hash');
+        const backup    = makePBFTWithChain(1, 'consistent-hash'); // cùng appHash
+        const block     = makeBlock(2);
+        const prePrep   = await primary.propose(block, 'key', 'consistent-hash');
+        const result    = await backup.onPrePrepare(prePrep, null, 'key');
+        expect(result.accepted).toBe(true);
+    });
+
+    // ── Test 25 ─────────────────────────────────────────────────────────────
+    test('T25: onPrePrepare() reject khi lastAppHash diverge (execution state khác)', async () => {
+        const primary   = makePBFTWithChain(0, 'hash-from-primary');
+        const backup    = makePBFTWithChain(1, 'different-hash-at-backup'); // diverge
+        const block     = makeBlock(2);
+        const prePrep   = await primary.propose(block, 'key', 'hash-from-primary');
+        const result    = await backup.onPrePrepare(prePrep, null, 'key');
+        expect(result.accepted).toBe(false);
+        expect(result.reason).toBe('APPHASH_DIVERGENCE');
+    });
+
+    // ── Test 26 ─────────────────────────────────────────────────────────────
+    test('T26: onPrePrepare() skip check khi lastAppHash = null (Option A — block đầu tiên)', async () => {
+        const backup    = makePBFTWithChain(1, 'some-local-hash');
+        const primary   = makePBFT(0); // không có blockchain
+        const block     = makeBlock(1);
+        const prePrep   = await primary.propose(block, 'key', null); // null → skip
+        const result    = await backup.onPrePrepare(prePrep, null, 'key');
+        expect(result.accepted).toBe(true); // không reject dù local có appHash
     });
 });
 
