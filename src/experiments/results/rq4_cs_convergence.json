@@ -1,0 +1,224 @@
+{
+  "rq": "RQ4",
+  "setup": {
+    "totalNodes": 5,
+    "targetWeightFraction": 0.1,
+    "simRounds": 30,
+    "depositPerRound": 1
+  },
+  "convergenceAtBlock": 1,
+  "theoreticalLowerBound": 1,
+  "data": [
+    {
+      "round": 1,
+      "newNodeCS": "0.5980",
+      "newNodeWeight": "13.8",
+      "totalCS": "4.3360",
+      "converged": true
+    },
+    {
+      "round": 2,
+      "newNodeCS": "0.9879",
+      "newNodeWeight": "20.9",
+      "totalCS": "4.7259",
+      "converged": true
+    },
+    {
+      "round": 3,
+      "newNodeCS": "1.3695",
+      "newNodeWeight": "26.8",
+      "totalCS": "5.1075",
+      "converged": true
+    },
+    {
+      "round": 4,
+      "newNodeCS": "1.7429",
+      "newNodeWeight": "31.8",
+      "totalCS": "5.4809",
+      "converged": true
+    },
+    {
+      "round": 5,
+      "newNodeCS": "2.1081",
+      "newNodeWeight": "36.1",
+      "totalCS": "5.8461",
+      "converged": true
+    },
+    {
+      "round": 6,
+      "newNodeCS": "2.4651",
+      "newNodeWeight": "39.7",
+      "totalCS": "6.2031",
+      "converged": true
+    },
+    {
+      "round": 7,
+      "newNodeCS": "2.8139",
+      "newNodeWeight": "42.9",
+      "totalCS": "6.5519",
+      "converged": true
+    },
+    {
+      "round": 8,
+      "newNodeCS": "3.1545",
+      "newNodeWeight": "45.8",
+      "totalCS": "6.8925",
+      "converged": true
+    },
+    {
+      "round": 9,
+      "newNodeCS": "3.4869",
+      "newNodeWeight": "48.3",
+      "totalCS": "7.2249",
+      "converged": true
+    },
+    {
+      "round": 10,
+      "newNodeCS": "3.8110",
+      "newNodeWeight": "50.5",
+      "totalCS": "7.5490",
+      "converged": true
+    },
+    {
+      "round": 11,
+      "newNodeCS": "4.1270",
+      "newNodeWeight": "52.5",
+      "totalCS": "7.8650",
+      "converged": true
+    },
+    {
+      "round": 12,
+      "newNodeCS": "4.4348",
+      "newNodeWeight": "54.3",
+      "totalCS": "8.1728",
+      "converged": true
+    },
+    {
+      "round": 13,
+      "newNodeCS": "4.7343",
+      "newNodeWeight": "55.9",
+      "totalCS": "8.4723",
+      "converged": true
+    },
+    {
+      "round": 14,
+      "newNodeCS": "5.0256",
+      "newNodeWeight": "57.3",
+      "totalCS": "8.7636",
+      "converged": true
+    },
+    {
+      "round": 15,
+      "newNodeCS": "5.3088",
+      "newNodeWeight": "58.7",
+      "totalCS": "9.0468",
+      "converged": true
+    },
+    {
+      "round": 16,
+      "newNodeCS": "5.5837",
+      "newNodeWeight": "59.9",
+      "totalCS": "9.3217",
+      "converged": true
+    },
+    {
+      "round": 17,
+      "newNodeCS": "5.8504",
+      "newNodeWeight": "61.0",
+      "totalCS": "9.5884",
+      "converged": true
+    },
+    {
+      "round": 18,
+      "newNodeCS": "6.1089",
+      "newNodeWeight": "62.0",
+      "totalCS": "9.8469",
+      "converged": true
+    },
+    {
+      "round": 19,
+      "newNodeCS": "6.3592",
+      "newNodeWeight": "63.0",
+      "totalCS": "10.0972",
+      "converged": true
+    },
+    {
+      "round": 20,
+      "newNodeCS": "6.6013",
+      "newNodeWeight": "63.8",
+      "totalCS": "10.3393",
+      "converged": true
+    },
+    {
+      "round": 21,
+      "newNodeCS": "6.8351",
+      "newNodeWeight": "64.6",
+      "totalCS": "10.5731",
+      "converged": true
+    },
+    {
+      "round": 22,
+      "newNodeCS": "7.0608",
+      "newNodeWeight": "65.4",
+      "totalCS": "10.7988",
+      "converged": true
+    },
+    {
+      "round": 23,
+      "newNodeCS": "7.2783",
+      "newNodeWeight": "66.1",
+      "totalCS": "11.0163",
+      "converged": true
+    },
+    {
+      "round": 24,
+      "newNodeCS": "7.4875",
+      "newNodeWeight": "66.7",
+      "totalCS": "11.2255",
+      "converged": true
+    },
+    {
+      "round": 25,
+      "newNodeCS": "7.6885",
+      "newNodeWeight": "67.3",
+      "totalCS": "11.4265",
+      "converged": true
+    },
+    {
+      "round": 26,
+      "newNodeCS": "7.8814",
+      "newNodeWeight": "67.8",
+      "totalCS": "11.6194",
+      "converged": true
+    },
+    {
+      "round": 27,
+      "newNodeCS": "8.0660",
+      "newNodeWeight": "68.3",
+      "totalCS": "11.8040",
+      "converged": true
+    },
+    {
+      "round": 28,
+      "newNodeCS": "8.2424",
+      "newNodeWeight": "68.8",
+      "totalCS": "11.9804",
+      "converged": true
+    },
+    {
+      "round": 29,
+      "newNodeCS": "8.4106",
+      "newNodeWeight": "69.2",
+      "totalCS": "12.1486",
+      "converged": true
+    },
+    {
+      "round": 30,
+      "newNodeCS": "8.5706",
+      "newNodeWeight": "69.6",
+      "totalCS": "12.3086",
+      "converged": true
+    }
+  ],
+  "timestamp": "2026-05-01T03:10:54.304Z"
+}

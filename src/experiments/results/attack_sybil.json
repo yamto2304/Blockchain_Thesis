@@ -1,0 +1,50 @@
+{
+  "attack": "Sybil",
+  "setup": {
+    "sybilNodes": 10,
+    "legitimateNodes": 1
+  },
+  "caseC": {
+    "nodeCS": 0.6261
+  },
+  "caseA": {
+    "totalSybilCS": 0.6261,
+    "perNodeCS": [
+      0.6261,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "ratio": "1.00",
+    "blocked": true
+  },
+  "caseB": {
+    "totalSybilCS": 6.261,
+    "perNodeCS": [
+      0.6261,
+      0.6261,
+      0.6261,
+      0.6261,
+      0.6261,
+      0.6261,
+      0.6261,
+      0.6261,
+      0.6261,
+      0.6261
+    ],
+    "ratio": "10.00",
+    "blocked": false
+  },
+  "conclusion": {
+    "hardwareBindingRequired": true,
+    "sybilBlockedWithBinding": true,
+    "note": "Case B demonstrates why hardware serial binding (BatteryNFT) is a necessary, not optional, security primitive."
+  },
+  "timestamp": "2026-05-01T03:10:54.310Z"
+}

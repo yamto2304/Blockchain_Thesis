@@ -284,7 +284,7 @@ class PBFTService {
         // Lưu pending block
         this.pendingBlock = block;
         this.isActive = true;
-        this.prepareVotes.set(vsKey, new Set());
+        this.prepareVotes.set(vsKey, new Set([this.nodeId])); // Primary implicitly votes PREPARE
         this.commitVotes.set(vsKey, new Set());
 
         logInfo(`📤 [PBFT] PRE-PREPARE: view=${this.view}, seq=${this.sequence}, blockHash=${blockHash.substring(0, 16)}...`);
@@ -392,6 +392,9 @@ class PBFTService {
         if (!this.prepareVotes.has(vsKey)) this.prepareVotes.set(vsKey, new Set());
         if (!this.commitVotes.has(vsKey)) this.commitVotes.set(vsKey, new Set());
 
+        // Primary's PRE-PREPARE implicitly counts as its PREPARE vote
+        this.prepareVotes.get(vsKey).add(senderId);
+
         // Tạo PREPARE message
         const prepareMsg = {
             type: 'PREPARE',
@@ -405,6 +408,9 @@ class PBFTService {
         prepareMsg.signature = myPrivKey ? this.signPayload(preparePayload, myPrivKey) : null;
 
         logInfo(`📥 [PBFT] PRE-PREPARE accepted from ${senderId}. Broadcasting PREPARE. view=${view}, seq=${sequence}`);
+
+        // Node counts its own PREPARE vote
+        this.prepareVotes.get(vsKey).add(this.nodeId);
 
         if (this.onSendMessage) this.onSendMessage(prepareMsg);
         this._startViewChangeTimer();
@@ -474,6 +480,10 @@ class PBFTService {
             };
             const commitPayload = JSON.stringify({ type: 'COMMIT', view, sequence, blockHash });
             commitMsg.signature = myPrivKey ? this.signPayload(commitPayload, myPrivKey) : null;
+
+            // Node counts its own COMMIT vote
+            this.commitVotes.get(vsKey).add(this.nodeId);
+            this.commitSignatures.set(`${vsKey}:${this.nodeId}`, commitMsg.signature);
 
             if (this.onSendMessage) this.onSendMessage(commitMsg);
 

@@ -1,0 +1,83 @@
+{
+  "rq": "RQ5",
+  "setup": {
+    "batteryId": "bat-slashing-001",
+    "initialCycleCount": 100
+  },
+  "metrics": {
+    "fraudInjected": 4,
+    "fraudDetectedL3": 4,
+    "fraudDetectedL4": 4,
+    "honestMeasures": 4,
+    "falseAlarmsL3": 0,
+    "falseAlarmsL4": 0,
+    "tprL3": "1.000",
+    "tprL4": "1.000",
+    "fprL3": "0.000",
+    "fprL4": "0.000"
+  },
+  "testCases": [
+    [
+      "Fraud: rollback 100→50",
+      50,
+      "FRAUD",
+      "✅ DETECTED",
+      "✅ DETECTED"
+    ],
+    [
+      "Fraud: rollback 100→0",
+      0,
+      "FRAUD",
+      "✅ DETECTED",
+      "✅ DETECTED"
+    ],
+    [
+      "Fraud: rollback 100→99",
+      99,
+      "FRAUD",
+      "✅ DETECTED",
+      "✅ DETECTED"
+    ],
+    [
+      "Fraud: rollback 100→1",
+      1,
+      "FRAUD",
+      "✅ DETECTED",
+      "✅ DETECTED"
+    ],
+    [
+      "Fraud: same value 100→100",
+      100,
+      "OK",
+      "✅ PASS",
+      "✅ PASS"
+    ],
+    [
+      "Honest: increment 100→101",
+      101,
+      "OK",
+      "✅ PASS",
+      "✅ PASS"
+    ],
+    [
+      "Honest: increment 100→150",
+      150,
+      "OK",
+      "✅ PASS",
+      "✅ PASS"
+    ],
+    [
+      "Honest: increment 100→200",
+      200,
+      "OK",
+      "✅ PASS",
+      "✅ PASS"
+    ]
+  ],
+  "conclusion": {
+    "securityNoveltyClaim": true,
+    "tprL3": "1.000",
+    "fprL3": "0.000"
+  },
+  "timestamp": "2026-05-01T03:10:54.306Z"
+}
