@@ -266,7 +266,7 @@ class InProcessCluster {
      */
     runOneRound(transactions = []) {
         return new Promise(async (resolve, reject) => {
-            const startTime = Date.now();
+            const startTime = performance.now();
             const block     = this.makeBlock(transactions);
             const primary   = this.getPrimary();
 
@@ -281,7 +281,7 @@ class InProcessCluster {
                     if (resolved) return;
                     resolved = true;
 
-                    const latency = Date.now() - startTime;
+                    const latency = performance.now() - startTime; // sub-ms resolution
                     this.roundLatencies.push(latency);
 
                     // Finalize state trên TẤT CẢ nodes

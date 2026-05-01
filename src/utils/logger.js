@@ -25,6 +25,8 @@ function getTimestamp() {
  * @param {...any} args - Additional arguments
  */
 function logInfo(message, ...args) {
+    //Remove log when running benchmark
+    if (process.env.BENCHMARK === '1') return;
     const timestamp = getTimestamp();
     console.log(`[${timestamp}] ℹ️  ${message}`, ...args);
 }
