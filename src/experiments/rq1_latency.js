@@ -101,6 +101,7 @@ async function runSingleRun(n, latencyMs, useWeightedCS) {
     const cluster = createClusterWithJitter(n, latencyMs, useWeightedCS);
     if (useWeightedCS) seedBatteries(cluster);
     const all = await cluster.runRounds(ROUNDS);
+    cluster.destroy(); // clear viewChangeTimers so event loop stays clean between runs
     return all.slice(WARMUP);
 }
 

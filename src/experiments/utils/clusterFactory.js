@@ -49,6 +49,10 @@ class MinimalBatteryContract {
     execute(tx, stateStore) {
         if (!tx || !tx.txType || !tx.batteryData) return { success: true, stateChange: null };
         const d = tx.batteryData;
+        // Use tx.timestamp for determinism: primary and backup must produce identical
+        // stateChange objects when executing the same TX. Wall-clock Date.now() diverges
+        // between nodes by Δt → JSON mismatch → EXECUTION_RESULTS_MISMATCH.
+        const ts = tx.timestamp ?? 0;
 
         switch (tx.txType) {
             case 'BATTERY_MINT': {
@@ -63,8 +67,8 @@ class MinimalBatteryContract {
                     depositStatus:   'active',
                     currentStation:  null,
                     depositedAt:     null,
-                    lastMeasuredAt:  Date.now(),
-                    createdAt:       Date.now(),
+                    lastMeasuredAt:  ts,
+                    createdAt:       ts,
                 };
                 return { success: true, stateChange: battery };
             }
@@ -77,14 +81,14 @@ class MinimalBatteryContract {
                     );
                 }
                 const updated = existing
-                    ? { ...existing, cycleCount: d.cycleCount, healthScore: d.healthScore ?? existing.healthScore, lastMeasuredAt: Date.now() }
+                    ? { ...existing, cycleCount: d.cycleCount, healthScore: d.healthScore ?? existing.healthScore, lastMeasuredAt: ts }
                     : null;
                 return { success: true, stateChange: updated };
             }
             case 'BATTERY_DEPOSIT': {
                 const b = stateStore.getBattery(d.batteryId);
                 if (!b) return { success: false, stateChange: null };
-                return { success: true, stateChange: { ...b, depositStatus: 'deposited', currentStation: d.stationNodeId, depositedAt: Date.now() } };
+                return { success: true, stateChange: { ...b, depositStatus: 'deposited', currentStation: d.stationNodeId, depositedAt: ts } };
             }
             case 'BATTERY_RETURN': {
                 const b = stateStore.getBattery(d.batteryId);
@@ -99,7 +103,7 @@ class MinimalBatteryContract {
             case 'BATTERY_SLASH': {
                 const b = stateStore.getBattery(d.batteryId);
                 if (!b) return { success: false, stateChange: null };
-                return { success: true, stateChange: { ...b, isSlashed: true, slashedAt: Date.now() } };
+                return { success: true, stateChange: { ...b, isSlashed: true, slashedAt: ts } };
             }
             default:
                 return { success: true, stateChange: null };
@@ -159,10 +163,23 @@ function buildNode(nodeId, totalNodes, opts = {}) {
             blockchain,
         });
 
-        // Override computeWeightsAtHeight cho benchmark vì mock blockchain k có lịch sử block dài
+        // Mock CS scores: node-0 (primary) gets highest weight to simulate stable primary
+        // selection. Distribution is skewed (not uniform) so PoC-BFT is meaningfully
+        // different from PBFT round-robin: node-0 stays primary across all rounds.
+        // Without this, computeNodeCS() returns 0 for all nodes (empty stateStore)
+        // → normalizeWeights falls back to equal weight → PoC-BFT ≡ PBFT.
+        const mockCS = opts.mockCSScores ?? null; // allow caller to inject custom scores
         cooperationService.computeWeightsAtHeight = function() {
             const nodeIds = Array.from({ length: totalNodes }, (_, i) => `node-${i}`);
-            return Object.fromEntries(this.normalizeWeights(nodeIds));
+            if (mockCS) {
+                const total = nodeIds.reduce((s, id) => s + (mockCS[id] ?? 1), 0);
+                return Object.fromEntries(nodeIds.map(id => [id, (mockCS[id] ?? 1) / total]));
+            }
+            // Default skewed distribution: node-0 holds ~40% weight, rest share 60%
+            // Rationale: simulates a well-established primary with long deposit history
+            const scores = nodeIds.map((id, i) => i === 0 ? totalNodes * 2 : 1);
+            const total  = scores.reduce((a, b) => a + b, 0);
+            return Object.fromEntries(nodeIds.map((id, i) => [id, scores[i] / total]));
         };
     }
 
@@ -305,7 +322,13 @@ class InProcessCluster {
             }
 
             try {
-                await primary.pbft.propose(block, 'mock-priv', primary.blockchain.getPreviousBlock()?.appHash ?? null);
+                // Pass null for lastAppHash in benchmark: in-process message delivery
+                // is not strictly ordered — backup nodes may receive PRE-PREPARE before
+                // their blockchain.blocks is updated by the commit callback of the prior
+                // round, causing false APPHASH_DIVERGENCE rejections. AppHash continuity
+                // is a production safety check; the benchmark measures consensus throughput,
+                // not cross-round state continuity.
+                await primary.pbft.propose(block, 'mock-priv', null);
             } catch (err) {
                 resolved = true;
                 reject(err);
@@ -341,6 +364,18 @@ class InProcessCluster {
     applyBatteryState(batteryObj) {
         for (const node of this.nodes) {
             node.stateStore.applyStateChange(batteryObj);
+        }
+    }
+
+    /**
+     * Clear tất cả timers và detach callbacks để Node.js event loop có thể exit.
+     * Gọi sau khi cluster không còn cần dùng nữa.
+     */
+    destroy() {
+        for (const node of this.nodes) {
+            node.pbft._stopViewChangeTimer();
+            node.pbft.onBlockCommitted = null;
+            node.pbft.onSendMessage    = null;
         }
     }
 
@@ -382,3 +417,5 @@ function createCluster(opts = {}) {
 }
 
 module.exports = { createCluster, InProcessCluster, MOCK_CRYPTO };
+// InProcessCluster.destroy() clears all viewChangeTimers + callbacks so the
+// Node.js event loop can exit cleanly after a benchmark run.

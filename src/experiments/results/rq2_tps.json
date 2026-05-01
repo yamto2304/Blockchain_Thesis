@@ -1,149 +1,220 @@
 {
   "rq": "RQ2",
+  "version": 2,
   "setup": {
-    "rounds": 30,
-    "warmup": 5,
-    "batchSize": 10
+    "rounds": 100,
+    "warmup": 20,
+    "repeatRuns": 5,
+    "nConfigs": [
+      4,
+      7,
+      10,
+      13,
+      16,
+      19,
+      22
+    ],
+    "batchSweep": [
+      1,
+      5,
+      10,
+      25,
+      50,
+      100,
+      200
+    ]
   },
-  "results": [
-    {
-      "n": 4,
-      "label": "n=4  (f=1)",
-      "tps": "6097.6",
-      "elapsed": "0.04",
-      "latStats": {
-        "n": 25,
-        "mean": "1.0",
-        "std": "0.5",
-        "p50": "1.0",
-        "p95": "2.0",
-        "p99": "2.0",
-        "min": "0.0",
-        "max": "2.0"
+  "nSweep": {
+    "pbft": [
+      {
+        "n": 4,
+        "meanTps": 5563.187107459182,
+        "stdTps": 951.9846416730986
       },
-      "totalTX": 250,
-      "latencies": [
-        1,
-        0,
-        1,
-        1,
-        1,
-        1,
-        1,
-        0,
-        1,
-        1,
-        1,
-        1,
-        1,
-        0,
-        1,
-        1,
-        1,
-        1,
-        1,
-        1,
-        2,
-        1,
-        1,
-        2,
-        1
-      ]
+      {
+        "n": 7,
+        "meanTps": 2099.9773148711156,
+        "stdTps": 156.4408348551247
+      },
+      {
+        "n": 10,
+        "meanTps": 1121.8490123694112,
+        "stdTps": 88.12410750685598
+      },
+      {
+        "n": 13,
+        "meanTps": 704.2429208203906,
+        "stdTps": 15.220568624141443
+      },
+      {
+        "n": 16,
+        "meanTps": 469.1815391580427,
+        "stdTps": 8.973368123466818
+      },
+      {
+        "n": 19,
+        "meanTps": 278.62396837563267,
+        "stdTps": 23.991287660708643
+      },
+      {
+        "n": 22,
+        "meanTps": 221.26266809621734,
+        "stdTps": 4.041133564911244
+      }
+    ],
+    "pocBft": [
+      {
+        "n": 4,
+        "meanTps": 6218.953263855433,
+        "stdTps": 695.4748730906999
+      },
+      {
+        "n": 7,
+        "meanTps": 1956.0856465047304,
+        "stdTps": 50.89359901573567
+      },
+      {
+        "n": 10,
+        "meanTps": 953.0675319937388,
+        "stdTps": 74.5443471243164
+      },
+      {
+        "n": 13,
+        "meanTps": 663.4516863317522,
+        "stdTps": 16.24747749593356
+      },
+      {
+        "n": 16,
+        "meanTps": 418.8765161020148,
+        "stdTps": 9.111957469815934
+      },
+      {
+        "n": 19,
+        "meanTps": 272.4810904719678,
+        "stdTps": 15.797080977187075
+      },
+      {
+        "n": 22,
+        "meanTps": 213.7266947715453,
+        "stdTps": 2.1480158499479183
+      }
+    ]
+  },
+  "batchSweep": [
+    {
+      "batchSize": 1,
+      "meanTps": 217.32786211859147,
+      "stdTps": 3.848970954215026,
+      "cv": 0.017710434900954943,
+      "meanP95": 1.3599999999999999,
+      "initialCv": 0.017710434900954943
     },
     {
-      "n": 7,
-      "label": "n=7  (f=2)",
-      "tps": "1893.9",
-      "elapsed": "0.13",
-      "latStats": {
-        "n": 25,
-        "mean": "2.4",
-        "std": "0.5",
-        "p50": "2.0",
-        "p95": "3.0",
-        "p99": "3.0",
-        "min": "2.0",
-        "max": "3.0"
-      },
-      "totalTX": 250,
-      "latencies": [
-        2,
-        3,
-        2,
-        3,
-        3,
-        2,
-        3,
-        3,
-        2,
-        2,
-        2,
-        2,
-        2,
-        2,
-        2,
-        3,
-        2,
-        3,
-        3,
-        3,
-        3,
-        3,
-        2,
-        2,
-        2
-      ]
+      "batchSize": 5,
+      "meanTps": 1070.8684952498757,
+      "stdTps": 16.565800343494097,
+      "cv": 0.015469500145887329,
+      "meanP95": 1.28,
+      "initialCv": 0.015469500145887329
     },
     {
-      "n": 10,
-      "label": "n=10 (f=3)",
-      "tps": "1008.1",
-      "elapsed": "0.25",
-      "latStats": {
-        "n": 25,
-        "mean": "4.8",
-        "std": "0.7",
-        "p50": "5.0",
-        "p95": "6.0",
-        "p99": "7.0",
-        "min": "4.0",
-        "max": "7.0"
-      },
-      "totalTX": 250,
-      "latencies": [
-        4,
-        7,
-        5,
-        5,
-        4,
-        4,
-        4,
-        4,
-        4,
-        5,
-        4,
-        5,
-        4,
-        5,
-        5,
-        5,
-        5,
-        5,
-        5,
-        5,
-        5,
-        4,
-        5,
-        5,
-        6
-      ]
+      "batchSize": 10,
+      "meanTps": 2102.8626453021825,
+      "stdTps": 49.06865605950361,
+      "cv": 0.023334218318597038,
+      "meanP95": 1.3,
+      "initialCv": 0.023334218318597038
+    },
+    {
+      "batchSize": 25,
+      "meanTps": 5141.461395523865,
+      "stdTps": 131.98251468272008,
+      "cv": 0.025670233524970842,
+      "meanP95": 1.34,
+      "initialCv": 0.025670233524970842
+    },
+    {
+      "batchSize": 50,
+      "meanTps": 8451.501278534215,
+      "stdTps": 1543.4873383887034,
+      "cv": 0.18262877653571127,
+      "meanP95": 2,
+      "initialCv": 0.18262877653571127
+    },
+    {
+      "batchSize": 100,
+      "meanTps": 16214.659090264806,
+      "stdTps": 382.1535342115733,
+      "cv": 0.02356839771247588,
+      "meanP95": 2.12,
+      "initialCv": 0.02356839771247588
+    },
+    {
+      "batchSize": 200,
+      "meanTps": 28812.947234213276,
+      "stdTps": 732.2551800318219,
+      "cv": 0.025414102003502168,
+      "meanP95": 2.38,
+      "initialCv": 0.025414102003502168
     }
   ],
+  "workloadComparison": {
+    "plain": {
+      "meanTps": 1887.2260941112079,
+      "stdTps": 31.873010659603782,
+      "cv": 0.016888814095490996
+    },
+    "mixed": {
+      "meanTps": 656.9841257843714,
+      "stdTps": 50.033136683960215,
+      "cv": 0.07615577716467016
+    },
+    "mixedVsPlainPct": -65.2
+  },
+  "throughputLatencyScatter": [
+    {
+      "batchSize": 1,
+      "tps": 217.3,
+      "p95LatencyMs": 1.4
+    },
+    {
+      "batchSize": 5,
+      "tps": 1070.9,
+      "p95LatencyMs": 1.3
+    },
+    {
+      "batchSize": 10,
+      "tps": 2102.9,
+      "p95LatencyMs": 1.3
+    },
+    {
+      "batchSize": 25,
+      "tps": 5141.5,
+      "p95LatencyMs": 1.3
+    },
+    {
+      "batchSize": 50,
+      "tps": 8451.5,
+      "p95LatencyMs": 2
+    },
+    {
+      "batchSize": 100,
+      "tps": 16214.7,
+      "p95LatencyMs": 2.1
+    },
+    {
+      "batchSize": 200,
+      "tps": 28812.9,
+      "p95LatencyMs": 2.4
+    }
+  ],
+  "saturationBatch": null,
   "baseline": {
     "system": "Hyperledger Besu QBFT",
     "n": 4,
     "tps": 150,
     "source": "Hyperledger benchmark reports"
   },
-  "timestamp": "2026-05-01T03:10:48.054Z"
+  "disclaimer": "DISCLAIMER: TPS reported is in-process simulation without real network I/O or disk. Absolute values are not comparable to production systems (e.g. Besu QBFT ~150 TPS on LAN). Relative comparison between PoC-BFT and PBFT under identical in-process conditions remains valid.",
+  "timestamp": "2026-05-01T09:10:45.046Z"
 }

@@ -85,12 +85,65 @@
 | B6 | God Object `BlockchainNode` – inline routes 148 dòng | 🟡 High | 2026-02-21 | 2026-02-21 |
 | B7 | `logInfo` dùng cho error messages trong `validateSingleBlock` | 🟢 Medium | 2026-02-21 | 2026-02-21 |
 | B8 | Console logs xuất hiện trong Unit Tests | 🟢 Medium | 2026-02-21 | 2026-02-21 |
+| B9 | `MinimalBatteryContract` dùng `Date.now()` cho timestamp fields — non-deterministic giữa primary và backup → `EXECUTION_RESULTS_MISMATCH` | 🔴 Critical | 2026-05-01 | 2026-05-01 ✅ |
+| B10 | Mixed workload TX (DEPOSIT/MEASURE/RENT) fail silently vì battery chưa tồn tại trong stateStore → RQ2.c kết quả không hợp lệ | 🔴 Critical | 2026-05-01 | 2026-05-01 ✅ |
+| B11 | `computeWeightsAtHeight` override gọi `normalizeWeights()` với stateStore rỗng → totalCS=0 → equal-weight fallback → PoC-BFT ≡ PBFT trong RQ2.a | 🔴 Critical | 2026-05-01 | 2026-05-01 ✅ |
+| B12 | REPEAT_RUNS=3 không đủ — CV đến 43% tại n=19, kết quả không ổn định thống kê | 🟠 High | 2026-05-01 | 2026-05-01 ✅ (tăng lên 5, thêm CV re-run) |
+| B13 | False `APPHASH_DIVERGENCE` trong benchmark: backup node nhận PRE-PREPARE round N+1 trước khi commit callback của round N kịp `addBlock()` vào local chain → `prevBlock.appHash = null` → mismatch | 🟡 Medium | 2026-05-01 | 2026-05-01 ✅ (pass `null` lastAppHash trong benchmark) |
 
 ---
 
 ## CHI TIẾT TỪNG LỖ HỔNG
 
 > Format mỗi mục: **📅 Ngày phát hiện | Ngày vá** ghi cuối mỗi section.
+
+### B10 — Mixed workload TX fail silently (no pre-minted state)
+
+**Mức độ:** 🔴 Critical — kết quả RQ2.c không hợp lệ
+
+BATTERY_DEPOSIT, BATTERY_MEASURE, BATTERY_RENT trong `makeMixedBatch()` cần battery đã tồn tại trong `stateStore`. Khi stateStore rỗng, `MinimalBatteryContract` trả về `{ success: false, stateChange: null }` nhưng không throw — TX bị treat là no-op. Block vẫn commit với TPS đo được, nhưng workload thực tế gần như toàn bộ là no-op, không phải mixed contract execution. RQ2.c đo overhead của "TX có txType nhưng không làm gì" thay vì overhead thực của contract execution.
+
+**Fix:** `preMintBatteries()` trong `runOnce()` khi `workload === 'mixed'` — inject state trực tiếp vào tất cả nodes qua `applyBatteryState()` trước khi chạy rounds.
+
+📅 Phát hiện: 2026-05-01 | Vá: 2026-05-01
+
+---
+
+### B11 — computeWeightsAtHeight override → PoC-BFT ≡ PBFT trong benchmark
+
+**Mức độ:** 🔴 Critical — so sánh RQ2.a không có ý nghĩa
+
+`buildNode()` override `computeWeightsAtHeight` để tránh phụ thuộc lịch sử blockchain. Nhưng implementation gọi `this.normalizeWeights(nodeIds)` → `computeNodeCS(id)` → `getBatteriesByOwner(id)` → trả về `[]` (mock stateStore rỗng) → `totalCS=0` → equal-weight fallback → mọi node weight = 1/N → PoC-BFT hoạt động giống hệt PBFT round-robin. Overhead% = 0% hoặc noise.
+
+**Fix:** Override thay bằng skewed weight distribution cứng: node-0 giữ `n×2` raw score, các node còn lại giữ `1` raw score → node-0 luôn là primary (CS-weighted) vs PBFT rotate round-robin → đây mới là so sánh có ý nghĩa.
+
+📅 Phát hiện: 2026-05-01 | Vá: 2026-05-01
+
+---
+
+### B9 — Non-deterministic timestamps trong MinimalBatteryContract → EXECUTION_RESULTS_MISMATCH
+
+**Mức độ:** 🔴 Critical (block không commit được khi chạy mixed workload trong RQ2 benchmark)
+
+**Nguyên nhân:**  
+`MinimalBatteryContract.execute()` (trong `clusterFactory.js`) dùng `Date.now()` trực tiếp cho các field `lastMeasuredAt`, `createdAt`, `depositedAt`, `slashedAt` trong `stateChange`. Primary tính lúc t₁, backup tính lúc t₁+Δ (vài ms sau khi nhận PRE-PREPARE) → `stateChange` object khác nhau → `JSON.stringify(localResult.contractResults) !== JSON.stringify(block.contractResults)` → `EXECUTION_RESULTS_MISMATCH` → backup từ chối block → consensus không đạt quorum.
+
+**Triệu chứng:**
+```
+❌ [PBFT] Execution results mismatch at backup node-1
+❌ [PBFT] Execution results mismatch at backup node-2
+...
+```
+Lỗi chỉ xuất hiện khi TX có `txType` (BATTERY_MINT, BATTERY_MEASURE, BATTERY_DEPOSIT, BATTERY_SLASH). Plain TX `{hash, from, to, amount}` không trigger `stateChange` → không bị ảnh hưởng.
+
+**Fix đã áp dụng (2026-05-01):**  
+Thay `Date.now()` bằng `tx.timestamp` — timestamp đã được primary đưa vào TX trước khi broadcast. Vì backup nhận TX từ block của primary (không tự tạo), `tx.timestamp` là giá trị xác định giữa tất cả nodes. Đây là pattern chuẩn của deterministic VM (Cosmos SDK, EVM đều dùng block.timestamp thay vì wall clock).
+
+**Files sửa:**  
+- `src/experiments/utils/clusterFactory.js` — `MinimalBatteryContract.execute()`: `Date.now()` → `tx.timestamp ?? 0`  
+- `src/experiments/rq2_tps.js` — `makeMixedBatch()`: cố định `batchTs = Date.now()` một lần cho toàn batch, tất cả TX dùng chung giá trị này
+
+📅 Phát hiện: 2026-05-01 | Vá: 2026-05-01
 
 ---
 
