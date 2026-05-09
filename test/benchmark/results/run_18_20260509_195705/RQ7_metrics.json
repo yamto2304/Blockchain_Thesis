@@ -1,0 +1,10 @@
+{
+  "rq": "RQ7",
+  "tpr": 1,
+  "fpr": 0,
+  "fraudRejected": 50,
+  "fraudMissed": 0,
+  "honestAccepted": 30,
+  "honestRejected": 0,
+  "l1Violations": 1
+}

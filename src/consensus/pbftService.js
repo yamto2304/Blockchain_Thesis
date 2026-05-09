@@ -464,8 +464,11 @@ class PBFTService {
 
         logInfo(`📊 [PBFT] PREPARE from ${senderId}: weightSum=${weightSum.toFixed(3)} (threshold=${QUORUM}, view=${view}, seq=${sequence})`);
 
-        // Kiểm tra đủ quorum chưa (PREPARED state)
-        if (weightSum >= QUORUM) {
+        // Kiểm tra đủ quorum chưa (tránh phát lặp lại nếu đã PREPARED)
+        if (!this.preparedStates) this.preparedStates = new Set();
+        const preparedKey = `${view}-${sequence}`;
+        if (weightSum >= QUORUM && !this.preparedStates.has(preparedKey)) {
+            this.preparedStates.add(preparedKey);
             logInfo(`✅ [PBFT] PREPARED state reached! view=${view}, seq=${sequence}`);
             this._stopViewChangeTimer();
 

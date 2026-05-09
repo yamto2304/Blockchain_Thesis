@@ -1,0 +1,25 @@
+﻿============================================================
+RQ6: Slashing Protocol — Fraud Detection Rate
+     Setup: 4 fraud + 4 honest measurements (interleaved)
+============================================================
+
+TX# | Type   | cycleCount | L3 Result    | Correct?
+----|--------|------------|--------------|--------
+   1  | FRAUD  |         90 | REJECTED     | ✅
+   2  | HONEST |        105 | ACCEPTED     | ✅
+   3  | FRAUD  |         80 | REJECTED     | ✅
+   4  | HONEST |        110 | ACCEPTED     | ✅
+   5  | FRAUD  |        100 | REJECTED     | ✅
+   6  | HONEST |        115 | ACCEPTED     | ✅
+   7  | FRAUD  |         50 | REJECTED     | ✅
+   8  | HONEST |        120 | ACCEPTED     | ✅
+
+--- Results (RQ6) ---
+  True Positives  (fraud → REJECTED):  4
+  False Negatives (fraud → ACCEPTED):  0
+  True Negatives  (honest → ACCEPTED): 4
+  False Positives (honest → REJECTED): 0
+
+  TPR = 1.000   [expect: 1.000] ✅
+  FPR = 0.000   [expect: 0.000] ✅
+  Layer: L3 (BatteryNFTContract), L4 (mempool check)

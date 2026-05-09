@@ -1,0 +1,210 @@
+{
+  "rq": "RQ2",
+  "version": "merged-v1v2",
+  "setup": {
+    "windowMs": 5000,
+    "txPerBlock": 1,
+    "rounds": 100,
+    "warmup": 20,
+    "repeatRuns": 5,
+    "nConfigs": [
+      4,
+      7,
+      10,
+      20,
+      100
+    ],
+    "batchSweep": [
+      1,
+      5,
+      10,
+      25,
+      50,
+      100,
+      200
+    ]
+  },
+  "nSweep": {
+    "rows": [
+      {
+        "N": 4,
+        "protocol": "PBFT",
+        "tps": 17494.4,
+        "medianMs": 0.047,
+        "p99Ms": 0.103
+      },
+      {
+        "N": 4,
+        "protocol": "PoC-BFT",
+        "tps": 18624.4,
+        "medianMs": 0.046,
+        "p99Ms": 0.097
+      },
+      {
+        "N": 7,
+        "protocol": "PBFT",
+        "tps": 8966.6,
+        "medianMs": 0.096,
+        "p99Ms": 0.209
+      },
+      {
+        "N": 7,
+        "protocol": "PoC-BFT",
+        "tps": 9889.4,
+        "medianMs": 0.085,
+        "p99Ms": 0.185
+      },
+      {
+        "N": 10,
+        "protocol": "PBFT",
+        "tps": 6366.2,
+        "medianMs": 0.135,
+        "p99Ms": 0.317
+      },
+      {
+        "N": 10,
+        "protocol": "PoC-BFT",
+        "tps": 6506,
+        "medianMs": 0.131,
+        "p99Ms": 0.291
+      },
+      {
+        "N": 20,
+        "protocol": "PBFT",
+        "tps": 2581.8,
+        "medianMs": 0.332,
+        "p99Ms": 2.651
+      },
+      {
+        "N": 20,
+        "protocol": "PoC-BFT",
+        "tps": 2322.4,
+        "medianMs": 0.373,
+        "p99Ms": 2.872
+      },
+      {
+        "N": 100,
+        "protocol": "PBFT",
+        "tps": 230.6,
+        "medianMs": 3.925,
+        "p99Ms": 6.969
+      },
+      {
+        "N": 100,
+        "protocol": "PoC-BFT",
+        "tps": 168.8,
+        "medianMs": 5.273,
+        "p99Ms": 11.663
+      }
+    ]
+  },
+  "batchSweep": [
+    {
+      "batchSize": 1,
+      "meanTps": 10412.698412698413,
+      "stdTps": 1391.0414158861356,
+      "cv": 0.1335908676841868,
+      "meanP95": 0.09427999999752501
+    },
+    {
+      "batchSize": 5,
+      "meanTps": 44444.444444444445,
+      "stdTps": 0,
+      "cv": 0,
+      "meanP95": 0.13778000000020257
+    },
+    {
+      "batchSize": 10,
+      "meanTps": 60190.4761904762,
+      "stdTps": 6113.069156526178,
+      "cv": 0.1015620666827925,
+      "meanP95": 0.18957999999984168
+    },
+    {
+      "batchSize": 25,
+      "meanTps": 91221.5320910973,
+      "stdTps": 6077.935880062617,
+      "cv": 0.06662830299750895,
+      "meanP95": 0.3567800000004354
+    },
+    {
+      "batchSize": 50,
+      "meanTps": 105892.93747188486,
+      "stdTps": 3142.4649926357197,
+      "cv": 0.02967586949290231,
+      "meanP95": 0.5081199999985984
+    },
+    {
+      "batchSize": 100,
+      "meanTps": 119560.60466262151,
+      "stdTps": 4822.733251838066,
+      "cv": 0.040337143371321604,
+      "meanP95": 0.9752599999992526
+    },
+    {
+      "batchSize": 200,
+      "meanTps": 125603.05194408838,
+      "stdTps": 1507.426588425142,
+      "cv": 0.012001512424205791,
+      "meanP95": 3.315899999999965
+    }
+  ],
+  "workloadComparison": {
+    "plain": {
+      "meanTps": 62614.71861471862,
+      "stdTps": 9361.545679462737,
+      "cv": 0.14951030503013635
+    },
+    "mixed": {
+      "meanTps": 41684.210526315794,
+      "stdTps": 941.5023063157025,
+      "cv": 0.02258654522727064
+    },
+    "mixedVsPlainPct": -33.4
+  },
+  "throughputLatencyScatter": [
+    {
+      "batchSize": 1,
+      "tps": 10412.7,
+      "p95LatencyMs": 0.1
+    },
+    {
+      "batchSize": 5,
+      "tps": 44444.4,
+      "p95LatencyMs": 0.1
+    },
+    {
+      "batchSize": 10,
+      "tps": 60190.5,
+      "p95LatencyMs": 0.2
+    },
+    {
+      "batchSize": 25,
+      "tps": 91221.5,
+      "p95LatencyMs": 0.4
+    },
+    {
+      "batchSize": 50,
+      "tps": 105892.9,
+      "p95LatencyMs": 0.5
+    },
+    {
+      "batchSize": 100,
+      "tps": 119560.6,
+      "p95LatencyMs": 1
+    },
+    {
+      "batchSize": 200,
+      "tps": 125603.1,
+      "p95LatencyMs": 3.3
+    }
+  ],
+  "saturationBatch": null,
+  "baseline": {
+    "system": "Hyperledger Besu QBFT",
+    "n": 4,
+    "tps": 150
+  },
+  "disclaimer": "DISCLAIMER: TPS là in-process simulation, không có real network I/O. Absolute values không so sánh được với production (e.g. Besu QBFT ~150 TPS on LAN). Relative comparison PoC-BFT vs PBFT trong cùng điều kiện vẫn có giá trị.",
+  "timestamp": "2026-05-09T12:59:57.867Z"
+}

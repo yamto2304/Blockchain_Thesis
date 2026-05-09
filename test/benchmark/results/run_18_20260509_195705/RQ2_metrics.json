@@ -1,0 +1,75 @@
+{
+  "rq": "RQ2",
+  "rows": [
+    {
+      "N": 4,
+      "protocol": "PBFT",
+      "tps": 17846,
+      "medianMs": 0.047,
+      "p99Ms": 0.098
+    },
+    {
+      "N": 4,
+      "protocol": "PoC-BFT",
+      "tps": 18976.4,
+      "medianMs": 0.044,
+      "p99Ms": 0.092
+    },
+    {
+      "N": 7,
+      "protocol": "PBFT",
+      "tps": 9072.2,
+      "medianMs": 0.094,
+      "p99Ms": 0.19
+    },
+    {
+      "N": 7,
+      "protocol": "PoC-BFT",
+      "tps": 10157.4,
+      "medianMs": 0.084,
+      "p99Ms": 0.155
+    },
+    {
+      "N": 10,
+      "protocol": "PBFT",
+      "tps": 6435,
+      "medianMs": 0.134,
+      "p99Ms": 0.238
+    },
+    {
+      "N": 10,
+      "protocol": "PoC-BFT",
+      "tps": 6545.4,
+      "medianMs": 0.129,
+      "p99Ms": 0.239
+    },
+    {
+      "N": 20,
+      "protocol": "PBFT",
+      "tps": 2490.4,
+      "medianMs": 0.334,
+      "p99Ms": 2.737
+    },
+    {
+      "N": 20,
+      "protocol": "PoC-BFT",
+      "tps": 1926.8,
+      "medianMs": 0.409,
+      "p99Ms": 3.315
+    },
+    {
+      "N": 100,
+      "protocol": "PBFT",
+      "tps": 216.8,
+      "medianMs": 4.089,
+      "p99Ms": 8.505
+    },
+    {
+      "N": 100,
+      "protocol": "PoC-BFT",
+      "tps": 172,
+      "medianMs": 5.295,
+      "p99Ms": 8.982
+    }
+  ]
+}

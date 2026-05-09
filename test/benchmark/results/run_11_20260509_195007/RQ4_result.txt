@@ -1,0 +1,22 @@
+﻿=======================================================
+RQ4: CS Handoff Authentication Latency
+     500 cross-zone scenarios (secp256k1 ECDSA)
+=======================================================
+
+Running scenarios... 100 200 300 400 500
+
+Sign (Exit RSU — exportCSCertificate):
+  median = 0.544 ms   [expect: ~0.5 ms]
+  p99    = 1.046 ms   [expect: ~1.2 ms]
+  mean   = 0.577 ms
+
+Verify (Entry RSU — verifyCSCertificate):
+  median = 0.321 ms  [expect: ~2.4 ms]
+  p99    = 0.618 ms  [expect: ~3.2 ms]
+  mean   = 0.341 ms
+
+Total cross-zone migration latency:
+  median = 0.866 ms  [expect: ~3.0 ms]
+  p99    = 1.664 ms  [expect: ~3.2 ms]
+  VANET budget: 5 ms
+  Pass: ✅ YES (median 0.866 < 5 ms)

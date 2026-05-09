@@ -1,0 +1,24 @@
+﻿============================================================
+RQ7: Monotonic Invariant Completeness
+     50 fraud + 30 honest transactions
+============================================================
+
+Running 50 fraud injections... done.
+Running 30 honest updates... done.
+
+--- Results (RQ7) ---
+  Fraud injections:          50
+  Fraud REJECTED (L3):       50  → 100.0%   [expect: 100.0%, TPR=1.000]
+  Fraud MISSED  (L3):        0
+
+  Honest updates:            30
+  Honest ACCEPTED (L3):      30  → 100.0% [expect: 100.0%]
+  Honest REJECTED (false+):  0
+
+  L1 sync violations flagged: 1   [expect: 1]
+
+  TPR = 1.000   [expect: 1.000]   ✅
+  FPR = 0.000   [expect: 0.000]   ✅
+  Layer: L3 (BatteryNFTContract) + L1 (sync-time)
+
+  Final cycleCount in state: 327  (started: 200)

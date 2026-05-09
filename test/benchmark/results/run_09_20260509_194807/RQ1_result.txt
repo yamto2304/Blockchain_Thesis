@@ -1,0 +1,85 @@
+﻿================================================================================
+RQ1: Consensus Latency Distribution (PoC-BFT vs PBFT)
+     N=[4,7,10,20,100], 50 blocks/run (warmup=10), REPEAT_RUNS=5
+     Note: p50~0ms on Windows; use mean for comparison
+================================================================================
+
+N    | f | Mode                   | Mean (ms) | p50 (ms)  | ±σ p50   | p99 (ms)  | ±σ p99   | Overhead%
+-----|---|------------------------|-----------|-----------|----------|-----------|----------|----------
+  N=4:
+    run 1/5... mean=0.051ms
+    run 2/5... mean=0.042ms
+    run 3/5... mean=0.040ms
+    run 4/5... mean=0.042ms
+    run 5/5... mean=0.048ms
+    run 1/5... mean=0.039ms
+    run 2/5... mean=0.033ms
+    run 3/5... mean=0.056ms
+    run 4/5... mean=0.038ms
+    run 5/5... mean=0.038ms
+4    | 1 | PoC-BFT (CS-Weighted)  | 0.045     | 0.036     | ±0.002   | 0.300     | ±0.130   | 9.3%
+4    | 1 | Standard PBFT          | 0.041     | 0.034     | ±0.001   | 0.168     | ±0.184   | —
+------------------------------------------------------------------------------------------------------------
+  N=7:
+    run 1/5... mean=0.063ms
+    run 2/5... mean=0.050ms
+    run 3/5... mean=0.048ms
+    run 4/5... mean=0.048ms
+    run 5/5... mean=0.043ms
+    run 1/5... mean=0.066ms
+    run 2/5... mean=0.070ms
+    run 3/5... mean=0.076ms
+    run 4/5... mean=0.062ms
+    run 5/5... mean=0.063ms
+7    | 2 | PoC-BFT (CS-Weighted)  | 0.051     | 0.034     | ±0.003   | 0.369     | ±0.127   | -24.9%
+7    | 2 | Standard PBFT          | 0.067     | 0.051     | ±0.006   | 0.397     | ±0.191   | —
+------------------------------------------------------------------------------------------------------------
+  N=10:
+    run 1/5... mean=0.026ms
+    run 2/5... mean=0.042ms
+    run 3/5... mean=0.025ms
+    run 4/5... mean=0.025ms
+    run 5/5... mean=0.034ms
+    run 1/5... mean=0.056ms
+    run 2/5... mean=0.055ms
+    run 3/5... mean=0.068ms
+    run 4/5... mean=0.076ms
+    run 5/5... mean=0.063ms
+10   | 3 | PoC-BFT (CS-Weighted)  | 0.030     | 0.025     | ±0.000   | 0.184     | ±0.216   | -52.4%
+10   | 3 | Standard PBFT          | 0.064     | 0.055     | ±0.003   | 0.197     | ±0.153   | —
+------------------------------------------------------------------------------------------------------------
+  N=20:
+    run 1/5... mean=0.032ms
+    run 2/5... mean=0.031ms
+    run 3/5... mean=0.036ms
+    run 4/5... mean=0.033ms
+    run 5/5... mean=0.037ms
+    run 1/5... mean=0.155ms
+    run 2/5... mean=0.169ms
+    run 3/5... mean=0.180ms
+    run 4/5... mean=0.130ms
+    run 5/5... mean=0.133ms
+20   | 6 | PoC-BFT (CS-Weighted)  | 0.034     | 0.032     | ±0.002   | 0.059     | ±0.040   | -78.0%
+20   | 6 | Standard PBFT          | 0.153     | 0.141     | ±0.016   | 0.575     | ±0.362   | —
+------------------------------------------------------------------------------------------------------------
+  N=100:
+    run 1/5... mean=0.093ms
+    run 2/5... mean=0.082ms
+    run 3/5... mean=0.085ms
+    run 4/5... mean=0.092ms
+    run 5/5... mean=0.085ms
+    run 1/5... mean=1.369ms
+    run 2/5... mean=1.503ms
+    run 3/5... mean=1.579ms
+    run 4/5... mean=1.423ms
+    run 5/5... mean=1.420ms
+100  | 33 | PoC-BFT (CS-Weighted)  | 0.087     | 0.078     | ±0.001   | 0.336     | ±0.228   | -94.0%
+100  | 33 | Standard PBFT          | 1.459     | 1.327     | ±0.033   | 2.872     | ±0.418   | —
+------------------------------------------------------------------------------------------------------------
+
+── Novelty Claim Summary ──
+  Overhead range: -94.0% to 9.3% (negative = PoC-BFT faster)
+  Artifact note: advantage from primary stability (CS-fixed vs round-robin), not view change
+  Regression threshold: +5%
+  No regression claim (overhead < +5% at all N): [NOT SUPPORTED]
+  N sweep advantage claim (PoC-BFT faster at ALL N): [NOT SUPPORTED]
