@@ -12,6 +12,10 @@ package-lock.json
 # Test output/coverage
 coverage/
 
+# Benchmark per-run results (nhiều file, thay đổi mỗi lần chạy)
+# Chỉ giữ summary JSON và charts ở thư mục gốc results/
+test/benchmark/results/run_*/
+
 # OS
 Thumbs.db
 

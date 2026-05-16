@@ -29,174 +29,174 @@
       {
         "N": 4,
         "protocol": "PBFT",
-        "tps": 17494.4,
-        "medianMs": 0.047,
-        "p99Ms": 0.103
+        "tps": 17450.6,
+        "medianMs": 0.048,
+        "p99Ms": 0.101
       },
       {
         "N": 4,
         "protocol": "PoC-BFT",
-        "tps": 18624.4,
+        "tps": 18082.2,
         "medianMs": 0.046,
-        "p99Ms": 0.097
+        "p99Ms": 0.098
       },
       {
         "N": 7,
         "protocol": "PBFT",
-        "tps": 8966.6,
-        "medianMs": 0.096,
-        "p99Ms": 0.209
+        "tps": 8621,
+        "medianMs": 0.099,
+        "p99Ms": 0.206
       },
       {
         "N": 7,
         "protocol": "PoC-BFT",
-        "tps": 9889.4,
-        "medianMs": 0.085,
-        "p99Ms": 0.185
+        "tps": 9494,
+        "medianMs": 0.087,
+        "p99Ms": 0.208
       },
       {
         "N": 10,
         "protocol": "PBFT",
-        "tps": 6366.2,
+        "tps": 6097.4,
+        "medianMs": 0.141,
+        "p99Ms": 0.309
+      },
+      {
+        "N": 10,
+        "protocol": "PoC-BFT",
+        "tps": 6301.8,
         "medianMs": 0.135,
-        "p99Ms": 0.317
-      },
-      {
-        "N": 10,
-        "protocol": "PoC-BFT",
-        "tps": 6506,
-        "medianMs": 0.131,
-        "p99Ms": 0.291
+        "p99Ms": 0.292
       },
       {
         "N": 20,
         "protocol": "PBFT",
-        "tps": 2581.8,
-        "medianMs": 0.332,
-        "p99Ms": 2.651
+        "tps": 2509.4,
+        "medianMs": 0.341,
+        "p99Ms": 2.624
       },
       {
         "N": 20,
         "protocol": "PoC-BFT",
-        "tps": 2322.4,
-        "medianMs": 0.373,
-        "p99Ms": 2.872
+        "tps": 2276.8,
+        "medianMs": 0.38,
+        "p99Ms": 2.789
       },
       {
         "N": 100,
         "protocol": "PBFT",
-        "tps": 230.6,
-        "medianMs": 3.925,
-        "p99Ms": 6.969
+        "tps": 222.6,
+        "medianMs": 4.069,
+        "p99Ms": 7.725
       },
       {
         "N": 100,
         "protocol": "PoC-BFT",
-        "tps": 168.8,
-        "medianMs": 5.273,
-        "p99Ms": 11.663
+        "tps": 171.2,
+        "medianMs": 5.368,
+        "p99Ms": 8.389
       }
     ]
   },
   "batchSweep": [
     {
       "batchSize": 1,
-      "meanTps": 10412.698412698413,
-      "stdTps": 1391.0414158861356,
-      "cv": 0.1335908676841868,
-      "meanP95": 0.09427999999752501
+      "meanTps": 11123.809523809523,
+      "stdTps": 1931.2444732398592,
+      "cv": 0.17361358706351476,
+      "meanP95": 0.105899999999383
     },
     {
       "batchSize": 5,
-      "meanTps": 44444.444444444445,
-      "stdTps": 0,
-      "cv": 0,
-      "meanP95": 0.13778000000020257
+      "meanTps": 40000,
+      "stdTps": 6085.806194501845,
+      "cv": 0.15214515486254612,
+      "meanP95": 0.12929999999760183
     },
     {
       "batchSize": 10,
-      "meanTps": 60190.4761904762,
-      "stdTps": 6113.069156526178,
-      "cv": 0.1015620666827925,
-      "meanP95": 0.18957999999984168
+      "meanTps": 56761.904761904756,
+      "stdTps": 5777.428909753564,
+      "cv": 0.1017835630074034,
+      "meanP95": 0.19642000000021653
     },
     {
       "batchSize": 25,
-      "meanTps": 91221.5320910973,
-      "stdTps": 6077.935880062617,
-      "cv": 0.06662830299750895,
-      "meanP95": 0.3567800000004354
+      "meanTps": 84782.60869565216,
+      "stdTps": 1984.5020199462554,
+      "cv": 0.023406946901930195,
+      "meanP95": 0.32356000000145285
     },
     {
       "batchSize": 50,
-      "meanTps": 105892.93747188486,
-      "stdTps": 3142.4649926357197,
-      "cv": 0.02967586949290231,
-      "meanP95": 0.5081199999985984
+      "meanTps": 102751.2750234188,
+      "stdTps": 4878.349818909024,
+      "cv": 0.04747726797353282,
+      "meanP95": 0.5506999999997788
     },
     {
       "batchSize": 100,
-      "meanTps": 119560.60466262151,
-      "stdTps": 4822.733251838066,
-      "cv": 0.040337143371321604,
-      "meanP95": 0.9752599999992526
+      "meanTps": 115717.67529405942,
+      "stdTps": 4013.5293313514203,
+      "cv": 0.0346838054009668,
+      "meanP95": 0.9274199999999837
     },
     {
       "batchSize": 200,
-      "meanTps": 125603.05194408838,
-      "stdTps": 1507.426588425142,
-      "cv": 0.012001512424205791,
-      "meanP95": 3.315899999999965
+      "meanTps": 121770.13825868788,
+      "stdTps": 833.174679288394,
+      "cv": 0.00684219211050251,
+      "meanP95": 3.598960000000079
     }
   ],
   "workloadComparison": {
     "plain": {
-      "meanTps": 62614.71861471862,
-      "stdTps": 9361.545679462737,
-      "cv": 0.14951030503013635
+      "meanTps": 56095.23809523809,
+      "stdTps": 6427.689533865508,
+      "cv": 0.11458529729301839
     },
     "mixed": {
-      "meanTps": 41684.210526315794,
-      "stdTps": 941.5023063157025,
-      "cv": 0.02258654522727064
+      "meanTps": 44133.47093223254,
+      "stdTps": 3098.842077471821,
+      "cv": 0.07021523601055826
     },
-    "mixedVsPlainPct": -33.4
+    "mixedVsPlainPct": -21.3
   },
   "throughputLatencyScatter": [
     {
       "batchSize": 1,
-      "tps": 10412.7,
+      "tps": 11123.8,
       "p95LatencyMs": 0.1
     },
     {
       "batchSize": 5,
-      "tps": 44444.4,
+      "tps": 40000,
       "p95LatencyMs": 0.1
     },
     {
       "batchSize": 10,
-      "tps": 60190.5,
+      "tps": 56761.9,
       "p95LatencyMs": 0.2
     },
     {
       "batchSize": 25,
-      "tps": 91221.5,
-      "p95LatencyMs": 0.4
+      "tps": 84782.6,
+      "p95LatencyMs": 0.3
     },
     {
       "batchSize": 50,
-      "tps": 105892.9,
-      "p95LatencyMs": 0.5
+      "tps": 102751.3,
+      "p95LatencyMs": 0.6
     },
     {
       "batchSize": 100,
-      "tps": 119560.6,
-      "p95LatencyMs": 1
+      "tps": 115717.7,
+      "p95LatencyMs": 0.9
     },
     {
       "batchSize": 200,
-      "tps": 125603.1,
-      "p95LatencyMs": 3.3
+      "tps": 121770.1,
+      "p95LatencyMs": 3.6
     }
   ],
   "saturationBatch": null,
@@ -206,5 +206,5 @@
     "tps": 150
   },
   "disclaimer": "DISCLAIMER: TPS là in-process simulation, không có real network I/O. Absolute values không so sánh được với production (e.g. Besu QBFT ~150 TPS on LAN). Relative comparison PoC-BFT vs PBFT trong cùng điều kiện vẫn có giá trị.",
-  "timestamp": "2026-05-09T12:59:57.867Z"
+  "timestamp": "2026-05-16T04:30:07.480Z"
 }

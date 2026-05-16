@@ -22,29 +22,29 @@
         "label": "PoC-BFT n=4",
         "N": 4,
         "isPoC": true,
-        "avgRawMean": 0.046171999999999845,
+        "avgRawMean": 0.04628849999999997,
         "avgMean": "0.046",
-        "avgP50": "0.037",
+        "avgP50": "0.038",
         "stdP50": "0.002",
-        "avgP99": "0.324",
-        "stdP99": "0.147",
-        "min": "0.033",
-        "max": "0.439"
+        "avgP99": "0.287",
+        "stdP99": "0.125",
+        "min": "0.034",
+        "max": "0.398"
       },
       "pbft": {
         "label": "PBFT    n=4",
         "N": 4,
         "isPoC": false,
-        "avgRawMean": 0.040092500000000086,
-        "avgMean": "0.040",
-        "avgP50": "0.035",
+        "avgRawMean": 0.04359700000000004,
+        "avgMean": "0.044",
+        "avgP50": "0.036",
         "stdP50": "0.001",
-        "avgP99": "0.128",
-        "stdP99": "0.089",
-        "min": "0.031",
-        "max": "0.269"
+        "avgP99": "0.175",
+        "stdP99": "0.141",
+        "min": "0.033",
+        "max": "0.356"
       },
-      "overheadPct": "15.2"
+      "overheadPct": "6.2"
     },
     {
       "N": 7,
@@ -52,29 +52,29 @@
         "label": "PoC-BFT n=7",
         "N": 7,
         "isPoC": true,
-        "avgRawMean": 0.04664400000000004,
-        "avgMean": "0.047",
-        "avgP50": "0.034",
-        "stdP50": "0.005",
-        "avgP99": "0.235",
-        "stdP99": "0.152",
+        "avgRawMean": 0.051111499999999234,
+        "avgMean": "0.051",
+        "avgP50": "0.035",
+        "stdP50": "0.004",
+        "avgP99": "0.349",
+        "stdP99": "0.163",
         "min": "0.028",
-        "max": "0.431"
+        "max": "0.586"
       },
       "pbft": {
         "label": "PBFT    n=7",
         "N": 7,
         "isPoC": false,
-        "avgRawMean": 0.0638845000000002,
-        "avgMean": "0.064",
-        "avgP50": "0.052",
+        "avgRawMean": 0.07170850000000023,
+        "avgMean": "0.072",
+        "avgP50": "0.053",
         "stdP50": "0.007",
-        "avgP99": "0.301",
-        "stdP99": "0.224",
-        "min": "0.038",
-        "max": "0.694"
+        "avgP99": "0.509",
+        "stdP99": "0.267",
+        "min": "0.039",
+        "max": "0.866"
       },
-      "overheadPct": "-27.0"
+      "overheadPct": "-28.7"
     },
     {
       "N": 10,
@@ -82,29 +82,29 @@
         "label": "PoC-BFT n=10",
         "N": 10,
         "isPoC": true,
-        "avgRawMean": 0.030060999999999893,
+        "avgRawMean": 0.02957600000000028,
         "avgMean": "0.030",
-        "avgP50": "0.025",
+        "avgP50": "0.026",
         "stdP50": "0.000",
-        "avgP99": "0.181",
-        "stdP99": "0.187",
+        "avgP99": "0.134",
+        "stdP99": "0.195",
         "min": "0.024",
-        "max": "0.420"
+        "max": "0.482"
       },
       "pbft": {
         "label": "PBFT    n=10",
         "N": 10,
         "isPoC": false,
-        "avgRawMean": 0.060992999999999645,
+        "avgRawMean": 0.061226499999999864,
         "avgMean": "0.061",
-        "avgP50": "0.054",
-        "stdP50": "0.000",
-        "avgP99": "0.260",
-        "stdP99": "0.275",
-        "min": "0.052",
-        "max": "0.682"
+        "avgP50": "0.057",
+        "stdP50": "0.001",
+        "avgP99": "0.157",
+        "stdP99": "0.175",
+        "min": "0.054",
+        "max": "0.468"
       },
-      "overheadPct": "-50.7"
+      "overheadPct": "-51.7"
     },
     {
       "N": 20,
@@ -112,29 +112,29 @@
         "label": "PoC-BFT n=20",
         "N": 20,
         "isPoC": true,
-        "avgRawMean": 0.0357940000000005,
-        "avgMean": "0.036",
-        "avgP50": "0.032",
-        "stdP50": "0.002",
-        "avgP99": "0.142",
-        "stdP99": "0.214",
+        "avgRawMean": 0.0406540000000004,
+        "avgMean": "0.041",
+        "avgP50": "0.037",
+        "stdP50": "0.012",
+        "avgP99": "0.161",
+        "stdP99": "0.241",
         "min": "0.030",
-        "max": "0.524"
+        "max": "0.592"
       },
       "pbft": {
         "label": "PBFT    n=20",
         "N": 20,
         "isPoC": false,
-        "avgRawMean": 0.15658450000000146,
-        "avgMean": "0.157",
-        "avgP50": "0.138",
+        "avgRawMean": 0.15363749999999982,
+        "avgMean": "0.154",
+        "avgP50": "0.137",
         "stdP50": "0.009",
-        "avgP99": "0.677",
-        "stdP99": "0.229",
+        "avgP99": "0.659",
+        "stdP99": "0.431",
         "min": "0.124",
-        "max": "0.879"
+        "max": "1.054"
       },
-      "overheadPct": "-77.1"
+      "overheadPct": "-73.5"
     },
     {
       "N": 100,
@@ -142,35 +142,35 @@
         "label": "PoC-BFT n=100",
         "N": 100,
         "isPoC": true,
-        "avgRawMean": 0.07692799999999907,
-        "avgMean": "0.077",
-        "avgP50": "0.072",
+        "avgRawMean": 0.08227449999999961,
+        "avgMean": "0.082",
+        "avgP50": "0.077",
         "stdP50": "0.001",
-        "avgP99": "0.225",
-        "stdP99": "0.173",
-        "min": "0.069",
-        "max": "0.459"
+        "avgP99": "0.182",
+        "stdP99": "0.145",
+        "min": "0.072",
+        "max": "0.438"
       },
       "pbft": {
         "label": "PBFT    n=100",
         "N": 100,
         "isPoC": false,
-        "avgRawMean": 1.456046999999999,
-        "avgMean": "1.456",
-        "avgP50": "1.348",
-        "stdP50": "0.048",
-        "avgP99": "2.860",
-        "stdP99": "0.377",
-        "min": "1.159",
-        "max": "3.500"
+        "avgRawMean": 1.4829319999999977,
+        "avgMean": "1.483",
+        "avgP50": "1.378",
+        "stdP50": "0.052",
+        "avgP99": "2.973",
+        "stdP99": "0.165",
+        "min": "1.227",
+        "max": "3.229"
       },
-      "overheadPct": "-94.7"
+      "overheadPct": "-94.5"
     }
   ],
   "conclusion": {
-    "overheadRangePct": "-94.7% to 15.2%",
+    "overheadRangePct": "-94.5% to 6.2%",
     "noRegressionClaim": false,
     "nSweepAdvantangeClaim": false
   },
-  "timestamp": "2026-05-09T12:59:05.732Z"
+  "timestamp": "2026-05-16T04:29:15.287Z"
 }
