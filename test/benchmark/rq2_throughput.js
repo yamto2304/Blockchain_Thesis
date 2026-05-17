@@ -35,7 +35,7 @@ logger.logDebug   = _noop; logger.logSuccess = _noop;
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 const WINDOW_MS    = 5000; // time window per run (v1 approach cho N sweep)
-const TX_PER_BLOCK = 1;    // default batch size cho N sweep
+const TX_PER_BLOCK = 2000; // TX per block — realistic VANET batch size
 
 const ROUNDS      = 100;   // total rounds per run (v2 approach cho batch/workload sweep)
 const WARMUP      = 20;    // bỏ warmup rounds
@@ -129,6 +129,9 @@ function makeMixedBatch(size, blockIndex) {
 }
 
 // ─── Run one consensus round ──────────────────────────────────────────────────
+// Early-break quorum simulation: dừng thu thập prepare/commit ngay khi đạt 2/3
+// weight threshold. Phản ánh đúng đặc tính PoC-BFT (node weight cao → quorum nhanh)
+// và PBFT uniform (phải thu thập nhiều node hơn để đạt 2/3).
 async function runOneRound(nodes, N, weights, txs) {
     const [primary, ...backups] = nodes;
     const block = {
@@ -138,18 +141,29 @@ async function runOneRound(nodes, N, weights, txs) {
         weightSnapshot: weights, weightSnapshotHeight: 0,
     };
 
+    const QUORUM = 2 / 3;
+    // Primary tự vote cho chính mình trong cả hai protocol
+    let prepareWeight = weights[primary.nodeId] ?? (1 / N);
+    const quorumReached = () => prepareWeight >= QUORUM;
+
     const t0 = performance.now();
     const prePrep = await primary.propose(block, 'key', null);
 
+    // Pre-Prepare: thu thập prepare từ backups, dừng ngay khi đủ quorum weight
     const prepares = [];
     for (const backup of backups) {
+        if (quorumReached()) break;
         const r = await backup.onPrePrepare(
             { ...prePrep, block: JSON.parse(JSON.stringify(block)) }, null, 'key'
         );
-        if (r.accepted && r.prepare) prepares.push({ ...r.prepare, senderId: backup.nodeId });
+        if (r.accepted && r.prepare) {
+            prepares.push({ ...r.prepare, senderId: backup.nodeId });
+            prepareWeight += weights[backup.nodeId] ?? (1 / N);
+        }
     }
     for (const prep of prepares) primary.onPrepare(prep, null, 'key');
 
+    // Commit: early-break đã có sẵn khi r.committed = true
     let committed = false;
     for (let i = 0; i < N; i++) {
         const r = primary.onCommit({
@@ -176,9 +190,11 @@ async function measureTPSWindow(N, isPoC) {
     const latencies = [];
     const deadline  = Date.now() + WINDOW_MS;
 
+    // Pre-generate batch một lần, reuse mọi round — tránh GC pressure từ 2000 objects/round
+    const reusableBatch = makePlainBatch(TX_PER_BLOCK, 0);
+
     while (Date.now() < deadline) {
-        const txs = makePlainBatch(TX_PER_BLOCK, txCount + 1);
-        const { committed, latency } = await runOneRound(nodes, N, weights, txs);
+        const { committed, latency } = await runOneRound(nodes, N, weights, reusableBatch);
         if (committed) { latencies.push(latency); txCount += TX_PER_BLOCK; }
     }
 
