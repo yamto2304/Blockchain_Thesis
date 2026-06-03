@@ -1,0 +1,62 @@
+{
+    "metadata": {
+        "timestamp": "2026-05-31T08:26:48.773Z",
+        "totalModulesScanned": 46,
+        "totalInterLayerEdges": 38
+    },
+    "rq2_realizability_audit": {
+        "c1": {
+            "violations": 0,
+            "status": "PASS"
+        },
+        "c2": {
+            "illegalSites": 0,
+            "status": "PASS"
+        },
+        "c3": {
+            "directImportsL2toL3": 0,
+            "status": "PASS"
+        },
+        "c4": {
+            "status": "PASS"
+        }
+    },
+    "table3_mutant_detection_matrix": {
+        "M-C1": {
+            "description": "upward dep. L1->L3",
+            "caughtBy": [
+                "C1"
+            ]
+        },
+        "M-C2": {
+            "description": "extra finalizeBlock",
+            "caughtBy": [
+                "C2"
+            ]
+        },
+        "M-C3": {
+            "description": "direct L2->L3 import",
+            "caughtBy": [
+                "C1",
+                "C3"
+            ]
+        },
+        "M-C4": {
+            "description": "appHash disabled",
+            "caughtBy": [
+                "C4"
+            ]
+        }
+    },
+    "table4_application_state_scenarios": {
+        "totalScenarios": 19,
+        "passedScenarios": 19,
+        "divergenceDetectionRate": 1,
+        "falsePositiveRate": 0
+    },
+    "rq4_architectural_overhead": {
+        "abstractInterfaceDispatchMs": 0.011,
+        "sha256AppHashDigestMs": 0.91,
+        "totalAverageOverheadMs": 0.921
+    }
+}

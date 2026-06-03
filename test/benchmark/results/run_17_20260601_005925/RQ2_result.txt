@@ -1,0 +1,49 @@
+﻿================================================================================
+RQ2: Throughput Scaling Under Edge Topology (PoC-BFT vs PBFT)
+     RQ2.a: N=[4,7,10,20,100] via 5s window, 1 tx/block
+     RQ2.b: Batch sweep [1,5,10,25,50,100,200] @ N=7
+     RQ2.c: Mixed workload vs plain @ N=7
+================================================================================
+
+── RQ2.a: N sweep (PoC-BFT vs PBFT, time-window approach) ──
+N    | Consensus Protocol     | TPS         | Median (ms) | p99 (ms)
+-----|------------------------|-------------|-------------|----------
+4    | Standard PBFT          | 17832.2     | 0.047       | 0.103 ms
+4    | PoC-BFT (CS-Weighted)  | 18669.4     | 0.045       | 0.096 ms
+---------------------------------------------------------------------------
+7    | Standard PBFT          | 8983.6      | 0.096       | 0.199 ms
+7    | PoC-BFT (CS-Weighted)  | 10014.2     | 0.084       | 0.193 ms
+---------------------------------------------------------------------------
+10   | Standard PBFT          | 6377.0      | 0.135       | 0.322 ms
+10   | PoC-BFT (CS-Weighted)  | 6552.2      | 0.130       | 0.278 ms
+---------------------------------------------------------------------------
+20   | Standard PBFT          | 2571.8      | 0.335       | 2.545 ms
+20   | PoC-BFT (CS-Weighted)  | 2352.2      | 0.370       | 2.748 ms
+---------------------------------------------------------------------------
+100  | Standard PBFT          | 235.6       | 3.840       | 6.808 ms
+100  | PoC-BFT (CS-Weighted)  | 172.0       | 5.141       | 11.471 ms
+---------------------------------------------------------------------------
+
+── RQ2.b: Batch size sweep (N=7, PoC-BFT, round-based) ──
+Batch | Mean TPS    | ±σ          | CV%   | p95 lat (ms)
+------|-------------|-------------|-------|-------------
+1     | 12063.5     | ±1957.0     | 16.2  | 0.1
+5     | 38989.9     | ±5130.7     | 13.2  | 0.1
+10    | 60952.4     | ±5216.4     | 8.6   | 0.2
+25    | 92989.4     | ±7071.5     | 7.6   | 0.3
+50    | 109975.8    | ±3422.4     | 3.1   | 0.5
+100   | 120872.1    | ±1975.4     | 1.6   | 0.9
+200   | 131389.3    | ±2087.2     | 1.6   | 3.2
+
+  No saturation up to batch_size=200.
+  Note: TPS scaling is CPU-bound; real network I/O would saturate much earlier.
+
+── RQ2.c: Mixed vs plain workload (N=7, PoC-BFT, batch=10) ──
+  workload=plain... TPS=58186.5
+  workload=mixed... TPS=42152.0
+  Plain: 58186.5 TPS | Mixed: 42152.0 TPS | Δ=-27.6%
+
+  Baseline: Hyperledger Besu QBFT n=4 ≈ 150 TPS
+  PoC-BFT n=4 = 18669.4 TPS → 12446% of Besu baseline
+
+  ⚠️  DISCLAIMER: TPS là in-process simulation, không có real network I/O. Absolute values không so sánh được với production (e.g. Besu QBFT ~150 TPS on LAN). Relative comparison PoC-BFT vs PBFT trong cùng điều kiện vẫn có giá trị.

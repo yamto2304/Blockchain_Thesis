@@ -1,0 +1,8 @@
+{
+    "rq": "RQ4",
+    "interfaceDispatchMs": 0.0001532,
+    "appHashDigestMs": 0.5762434,
+    "totalOverheadMs": 0.5763965999999999,
+    "budgetMs": 10,
+    "status": "PASS"
+}

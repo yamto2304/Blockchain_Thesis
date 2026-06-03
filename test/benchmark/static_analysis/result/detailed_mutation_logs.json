@@ -1,0 +1,91 @@
+[
+    {
+        "mutant": "Baseline",
+        "description": "6 clean modules with strict downward dependencies.",
+        "injected_code": "N/A",
+        "analyzer_result": {
+            "c1_caught": false,
+            "c1_details": [],
+            "c2_caught": false,
+            "c2_details": [],
+            "c3_caught": false,
+            "c3_details": []
+        }
+    },
+    {
+        "mutant": "M-C1",
+        "targeted_criterion": "C1",
+        "description": "Inject upward dependency from L1 (Core) to L3 (Execution).",
+        "injected_code": "const exec = require('./L3_execution.js'); // ILLEGAL: L1 -> L3",
+        "analyzer_result": {
+            "c1_caught": true,
+            "c1_details": [
+                {
+                    "from": "L1_core.js",
+                    "to": "L3_execution.js",
+                    "fromL": 1,
+                    "toL": 3
+                }
+            ],
+            "c2_caught": false,
+            "c2_details": [],
+            "c3_caught": false,
+            "c3_details": []
+        }
+    },
+    {
+        "mutant": "M-C2",
+        "targeted_criterion": "C2",
+        "description": "Inject an illegal call site to f_commit outside the designated module.",
+        "injected_code": "// ILLEGAL: State transition triggered from Network layer\nexecutionEngine.finalizeBlock();",
+        "analyzer_result": {
+            "c1_caught": false,
+            "c1_details": [],
+            "c2_caught": true,
+            "c2_details": [
+                {
+                    "file": "L0_network.js",
+                    "matched": 1
+                }
+            ],
+            "c3_caught": false,
+            "c3_details": []
+        }
+    },
+    {
+        "mutant": "M-C3",
+        "targeted_criterion": "C3",
+        "description": "L2 (Consensus) imports L3 (Execution) directly instead of using abstract interface.",
+        "injected_code": "const ExecutionEngine = require('./L3_execution.js'); // ILLEGAL: L2 directly imports L3 concrete class",
+        "analyzer_result": {
+            "c1_caught": true,
+            "c1_details": [
+                {
+                    "from": "L2_consensus.js",
+                    "to": "L3_execution.js",
+                    "fromL": 2,
+                    "toL": 3
+                }
+            ],
+            "c2_caught": false,
+            "c2_details": [],
+            "c3_caught": true,
+            "c3_details": [
+                {
+                    "from": "L2_consensus.js",
+                    "to": "L3_execution.js"
+                }
+            ]
+        }
+    },
+    {
+        "mutant": "M-C4",
+        "targeted_criterion": "C4",
+        "description": "AppHash verification protocol is disabled or returns TRUE for diverged states.",
+        "injected_code": "// Inside ExecutionEngine.js\nfunction verifyAppHash(b, lastHash) {\n  return true; // ILLEGAL: Always returns true even if diverged\n}",
+        "analyzer_result": {
+            "c4_caught": true,
+            "c4_details": "Dynamic Scenario Test: 1 injected divergence event (altering cycleCount to 999) was incorrectly ACCEPTED by the consensus voting layer. DDR = 0.0 (Failed)."
+        }
+    }
+]

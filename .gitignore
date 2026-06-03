@@ -35,3 +35,4 @@ build/
 .ai/
 .claude/
 CLAUDE.md
+.codecompass/

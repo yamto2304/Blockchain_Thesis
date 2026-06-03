@@ -1,0 +1,38 @@
+﻿============================================================
+RQ3: Cryptographic Operations Overhead (secp256k1)
+     200 samples each | hrtime.bigint() precision
+     VANET budget: 5 ms
+============================================================
+
+Measuring generateOTA() x200... done
+Measuring buildStealthTransaction() x200... done
+Measuring plain TX creation x200... done
+Measuring deriveOneTimePrivKey() x200... done
+Building mock blockchain (100 stealth TXs)... done
+Measuring scanTransactions() x10 (100 TXs/scan)...[2026-06-01 00:54:22] ℹ️  [StealthService] Scan complete: found 100 stealth TX
+[2026-06-01 00:54:22] ℹ️  [StealthService] Scan complete: found 100 stealth TX
+[2026-06-01 00:54:22] ℹ️  [StealthService] Scan complete: found 100 stealth TX
+[2026-06-01 00:54:23] ℹ️  [StealthService] Scan complete: found 100 stealth TX
+[2026-06-01 00:54:23] ℹ️  [StealthService] Scan complete: found 100 stealth TX
+[2026-06-01 00:54:23] ℹ️  [StealthService] Scan complete: found 100 stealth TX
+[2026-06-01 00:54:24] ℹ️  [StealthService] Scan complete: found 100 stealth TX
+[2026-06-01 00:54:24] ℹ️  [StealthService] Scan complete: found 100 stealth TX
+[2026-06-01 00:54:24] ℹ️  [StealthService] Scan complete: found 100 stealth TX
+[2026-06-01 00:54:25] ℹ️  [StealthService] Scan complete: found 100 stealth TX
+ done
+Measuring generateStealthWallet() x50... done
+
+Operation                    | Mean (ms) | p50 (ms) | p95 (ms) | p99 (ms) | ≤5ms?
+-----------------------------|-----------|----------|----------|----------|-----------
+generateOTA()                | 3.908     | 3.860    | 4.517    | 5.655    | ✅
+buildStealthTransaction()    | 3.888     | 3.816    | 4.302    | 6.064    | ✅
+Plain TX creation            | 0.001     | 0.000    | 0.001    | 0.053    | ✅
+deriveOneTimePrivKey()       | 3.382     | 3.406    | 3.590    | 3.680    | ✅
+scanTransactions(100 TXs)    | 338.925   | 335.038  | 362.395  | 362.395  | ❌
+generateStealthWallet() [50s]| 0.504     | 0.472    | 0.668    | 0.999    | ✅
+
+  Overhead (stealth vs plain): 3.887 ms/TX
+  VANET budget threshold:      5 ms
+  Privacy novelty claim (overhead < 5ms): ✅ SUPPORTED
+
+  [Note] generateOTA() v1 expected: mean ~0.65ms, p50 ~0.52ms, p95 ~0.58ms
