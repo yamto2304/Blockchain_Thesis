@@ -277,41 +277,92 @@ def plot_rq4(records, ax):
 
 
 def plot_rq5(records, ax):
-    """RQ5: CS weight convergence — mean±std band per block number."""
-    ax.set_title("RQ5 · CS Weight Convergence (New Node)", pad=8)
+    """RQ5 v2.5: CS weight convergence — 4 scenarios overlay, mean+-std band per run."""
+    ax.set_title("RQ5 · CS Weight Convergence (New Node, 4 Scenarios)", pad=8)
     ax.set_ylabel("New-node weight (%)")
     ax.set_xlabel("Block number")
 
-    # Thu thap lich su weight theo block
-    all_histories = [r["weightHistory"] for r in records if "weightHistory" in r]
-    if not all_histories:
-        ax.text(0.5, 0.5, "No data", transform=ax.transAxes,
-                ha="center", va="center", color="gray")
-        return
+    # Schema moi (v2.5): moi record co truong "scenarios" chua S1-S4
+    # Schema cu (v2.4): moi record co truong "weightHistory" truc tiep
+    SCENARIO_KEYS = [
+        ("S1_baseline",          "#ED7D31", "S1 Baseline (N=4, HS=65)"),
+        ("S2_weak_node",         "#5B9BD5", "S2 Weak node (N=4, HS=35)"),
+        ("S3_large_network",     "#70AD47", "S3 Large net (N=7, HS=65)"),
+        ("S4_incumbent_offline", "#9E480E", "S4 Incumbent offline"),
+    ]
 
-    max_blocks = max(len(h) for h in all_histories)
-    matrix = np.full((len(all_histories), max_blocks), np.nan)
-    for i, h in enumerate(all_histories):
-        for j, w in enumerate(h):
-            matrix[i, j] = w * 100  # -> %
+    # Kiem tra co record v2.5 khong
+    new_records = [r for r in records if "scenarios" in r]
 
-    blocks = np.arange(1, max_blocks + 1)
-    means  = np.nanmean(matrix, axis=0)
-    stds   = np.nanstd(matrix, axis=0, ddof=1)
+    if new_records:
+        # --- v2.5 schema: ve overlay 4 scenarios, moi scenario mean+-std qua cac run ---
+        for sc_key, color, sc_label in SCENARIO_KEYS:
+            histories = []
+            threshold = None
+            for rec in new_records:
+                sc = rec.get("scenarios", {}).get(sc_key)
+                if sc and "weightHistory" in sc:
+                    histories.append([w * 100 for w in sc["weightHistory"]])
+                    if threshold is None and "quorumThreshold" in sc:
+                        threshold = sc["quorumThreshold"] * 100
 
-    ax.plot(blocks, means, color=PALETTE["PoC-BFT"], linewidth=2.0,
-            label="Mean weight")
-    ax.fill_between(blocks, means - stds, means + stds,
-                    color=PALETTE["PoC-BFT"], alpha=0.25, label="±1 std")
+            if not histories:
+                continue
 
-    # Ve tung duong chay mo (alpha thap)
-    for h_row in matrix:
-        ax.plot(blocks, h_row, color="#888888", linewidth=0.4, alpha=0.3)
+            max_b  = max(len(h) for h in histories)
+            matrix = np.full((len(histories), max_b), np.nan)
+            for i, h in enumerate(histories):
+                for j, w in enumerate(h):
+                    matrix[i, j] = w
 
-    ax.axhline(10.0, color="#e74c3c", linewidth=1.0, linestyle="--",
-               label="Quorum threshold (10%)")
-    ax.set_xlim(1, max_blocks)
-    ax.legend(fontsize=8)
+            blocks = np.arange(1, max_b + 1)
+            means  = np.nanmean(matrix, axis=0)
+            stds   = np.nanstd(matrix, axis=0, ddof=1) if len(histories) > 1 else np.zeros(max_b)
+
+            ax.plot(blocks, means, color=color, linewidth=2.0, label=sc_label)
+            ax.fill_between(blocks, means - stds, means + stds,
+                            color=color, alpha=0.15)
+
+            # Ve duong nguong rieng cho tung scenario (chi lan dau)
+            if threshold is not None:
+                ax.axhline(threshold, color=color, linewidth=0.8,
+                           linestyle=":", alpha=0.6)
+
+        # Ghi chu chung ve duong nguong
+        ax.text(0.98, 0.05, "Dotted lines: quorum threshold (1/N) per scenario",
+                transform=ax.transAxes, fontsize=6.5, ha="right", color="#555555")
+
+    else:
+        # --- Fallback: schema cu v2.4 (weightHistory truc tiep) ---
+        all_histories = [r["weightHistory"] for r in records if "weightHistory" in r]
+        if not all_histories:
+            ax.text(0.5, 0.5, "No data", transform=ax.transAxes,
+                    ha="center", va="center", color="gray")
+            return
+
+        max_blocks = max(len(h) for h in all_histories)
+        matrix = np.full((len(all_histories), max_blocks), np.nan)
+        for i, h in enumerate(all_histories):
+            for j, w in enumerate(h):
+                matrix[i, j] = w * 100
+
+        blocks = np.arange(1, max_blocks + 1)
+        means  = np.nanmean(matrix, axis=0)
+        stds   = np.nanstd(matrix, axis=0, ddof=1)
+
+        ax.plot(blocks, means, color=PALETTE["PoC-BFT"], linewidth=2.0,
+                label="Mean weight (v2.4)")
+        ax.fill_between(blocks, means - stds, means + stds,
+                        color=PALETTE["PoC-BFT"], alpha=0.25, label="+-1 std")
+        for h_row in matrix:
+            ax.plot(blocks, h_row, color="#888888", linewidth=0.4, alpha=0.3)
+        ax.axhline(10.0, color="#e74c3c", linewidth=1.0, linestyle="--",
+                   label="Quorum threshold (10%)")
+        ax.set_xlim(1, max_blocks)
+
+    ax.set_xlim(left=1)
+    ax.set_ylim(bottom=0)
+    ax.legend(fontsize=7.5, loc="upper right")
 
 
 def plot_rq6(records, ax):
