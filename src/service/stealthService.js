@@ -12,7 +12,7 @@
  *   Bob gửi TX cho Alice (không cần biết real address):
  *     r = random ephemeral scalar
  *     shared_secret = r × S             (ECDH: chỉ Bob & Alice tính được)
- *     OTA = Hash(sharedSecret) × G + P  (one-time address)
+ *     OTA = Hash(sharedSecret) × G + P  (one-time address via pointAddScalar)
  *     ephemeral_pubkey R = r × G        (công khai trong TX)
  *     TX = { to: OTA, ephemeralPubKey: R, isAnonymous: true }
  *
@@ -22,47 +22,67 @@
  *     nếu candidate === TX.to → TX này là của Alice
  *
  *   Alice spend TX:
- *     one_time_privkey = Hash(sharedSecret) + p  (mod n)
+ *     one_time_privkey = Hash(sharedSecret) + p  (mod n, via privateAdd)
  *
+ * Thư viện: tiny-secp256k1 (WebAssembly, ~5–10× nhanh hơn Pure JS)
  * Tài liệu: Bashir (2023) "Mastering Blockchain" Ch.18; Monero whitepaper (van Saberhagen, 2013)
  *
  * @module StealthService
- * @requires @noble/secp256k1 v1.7.1 (CommonJS compatible)
+ * @requires tiny-secp256k1 (WebAssembly binding)
+ * @requires crypto (Node.js built-in, SHA-256)
  */
 
-const secp = require('@noble/secp256k1');
+const ecc    = require('tiny-secp256k1');
 const crypto = require('crypto');
 const { logInfo, logError } = require('../utils/logger');
 
-/**
- * Hash bytes → scalar BigInt (mod secp256k1 order n).
- * Dùng để chuyển shared_secret thành scalar rồi nhân với G.
- * @param {Uint8Array} bytes
- * @returns {bigint}
- */
-function hashToScalar(bytes) {
-    const hash = crypto.createHash('sha256').update(bytes).digest();
-    const n = secp.CURVE.n;
-    return BigInt('0x' + Buffer.from(hash).toString('hex')) % n;
-}
+// ─── Helpers ──────────────────────────────────────────────────────────────────
 
-/**
- * Chuyển hex string → Uint8Array
- * @param {string} hex
- * @returns {Uint8Array}
- */
 function hexToBytes(hex) {
-    return Uint8Array.from(Buffer.from(hex, 'hex'));
+    return Buffer.from(hex, 'hex');
 }
 
-/**
- * Chuyển Uint8Array → hex string
- * @param {Uint8Array} bytes
- * @returns {string}
- */
 function bytesToHex(bytes) {
     return Buffer.from(bytes).toString('hex');
 }
+
+/**
+ * Generate a cryptographically valid secp256k1 private key.
+ * crypto.randomBytes(32) can produce 0x00 or values >= n (~2^-128 probability);
+ * ecc.isPrivate() rejects those, so we retry until valid.
+ * @returns {Buffer} 32-byte valid private key
+ */
+function generateValidPrivKey() {
+    let key;
+    do { key = crypto.randomBytes(32); } while (!ecc.isPrivate(key));
+    return key;
+}
+
+/**
+ * ECDH shared secret: privKey × pubKeyPoint → x-coordinate bytes (32 bytes).
+ * tiny-secp256k1: pointMultiply(pubKey, privKey) = privKey × pubKey.
+ * Returns the 32-byte x-coordinate (prefix byte stripped).
+ * @param {Buffer} privKeyBuf  32-byte private key
+ * @param {Buffer} pubKeyBuf   33-byte compressed public key
+ * @returns {Buffer} 32-byte shared secret (x-coordinate)
+ */
+function ecdh(privKeyBuf, pubKeyBuf) {
+    const result = ecc.pointMultiply(pubKeyBuf, privKeyBuf, true);
+    // null = point at infinity — theoretically possible with adversarial keys
+    if (!result) throw new Error('ECDH: point at infinity — invalid key pair');
+    return Buffer.from(result).subarray(1);
+}
+
+/**
+ * SHA-256 hash of sharedSecret bytes → 32-byte digest (used as scalar for pointAddScalar).
+ * @param {Buffer} sharedBytes  32-byte x-coordinate
+ * @returns {Buffer} 32-byte hash digest
+ */
+function hashSharedSecret(sharedBytes) {
+    return crypto.createHash('sha256').update(sharedBytes).digest();
+}
+
+// ─── StealthService ───────────────────────────────────────────────────────────
 
 class StealthService {
     // ════════════════════════════════════════════════════════════════════
@@ -83,17 +103,18 @@ class StealthService {
      * @returns {Object} stealth wallet
      */
     static generateStealthWallet() {
-        const scanPrivKey = secp.utils.randomPrivateKey();
-        const spendPrivKey = secp.utils.randomPrivateKey();
+        const scanPrivKey  = generateValidPrivKey();
+        const spendPrivKey = generateValidPrivKey();
 
-        const scanPubKey = secp.getPublicKey(scanPrivKey, true);   // compressed
-        const spendPubKey = secp.getPublicKey(spendPrivKey, true);
+        const scanPubKey  = ecc.pointFromScalar(scanPrivKey, true);
+        const spendPubKey = ecc.pointFromScalar(spendPrivKey, true);
+        if (!scanPubKey || !spendPubKey) throw new Error('generateStealthWallet: pointFromScalar returned null');
 
         return {
-            scanPrivKey: bytesToHex(scanPrivKey),
-            scanPubKey: bytesToHex(scanPubKey),
+            scanPrivKey:  bytesToHex(scanPrivKey),
+            scanPubKey:   bytesToHex(scanPubKey),
             spendPrivKey: bytesToHex(spendPrivKey),
-            spendPubKey: bytesToHex(spendPubKey)
+            spendPubKey:  bytesToHex(spendPubKey),
         };
     }
 
@@ -105,48 +126,32 @@ class StealthService {
      * Bob tạo One-Time Address (OTA) cho Alice.
      *
      * Steps:
-     *   1. Generate ephemeral key r (random scalar)
+     *   1. r = random ephemeral scalar
      *   2. R = r × G  (ephemeral public key, đính kèm vào TX)
-     *   3. shared_secret = r × scanPubKey (ECDH)
-     *   4. OTA = Hash(shared_secret) × G + spendPubKey
+     *   3. sharedSecret = r × scanPubKey  (ECDH, x-coord only)
+     *   4. t = SHA-256(sharedSecret)
+     *   5. OTA = t × G + spendPubKey  (pointAddScalar)
      *
      * @param {string} scanPubKeyHex  - Alice's scan public key (hex, compressed)
      * @param {string} spendPubKeyHex - Alice's spend public key (hex, compressed)
      * @returns {{ oneTimeAddress: string, ephemeralPubKey: string }}
-     *
-     * @throws {Error} Nếu keys không hợp lệ
      */
     static generateOTA(scanPubKeyHex, spendPubKeyHex) {
         try {
-            // Step 1: ephemeral private key r
-            const r = secp.utils.randomPrivateKey();
-
-            // Step 2: R = r × G (publish trong TX)
-            const R = secp.getPublicKey(r, true); // compressed, 33 bytes
-
-            // Step 3: shared_secret = r × S (S = scanPubKey)
-            // getSharedSecret(privKey, pubKey) = ECDH → privKey × pubKey
-            const sharedSecretRaw = secp.getSharedSecret(r, hexToBytes(scanPubKeyHex));
-            // sharedSecretRaw = 65 bytes (uncompressed) hoặc 33 bytes (compressed)
-            // Bỏ prefix byte (04 hoặc 02/03), lấy x-coordinate để hash
-            const sharedSecretBytes = sharedSecretRaw.slice(1); // bỏ prefix
-
-            // Step 4: OTA = Hash(shared_secret) × G + P (P = spendPubKey)
-            // Hash(shared_secret) là scalar t
-            const t = hashToScalar(sharedSecretBytes);
-
-            // t × G = EC point
-            const tG = secp.Point.fromPrivateKey(t);
-
-            // P = spendPubKey as EC point
-            const P = secp.Point.fromHex(spendPubKeyHex);
-
-            // OTA = tG + P
-            const OTA = tG.add(P);
+            const r          = generateValidPrivKey();
+            const R          = ecc.pointFromScalar(r, true);
+            if (!R) throw new Error('ephemeral pointFromScalar returned null');
+            const scanPub    = hexToBytes(scanPubKeyHex);
+            const spendPub   = hexToBytes(spendPubKeyHex);
+            if (!ecc.isPoint(scanPub))  throw new Error('invalid scanPubKey — not a valid EC point');
+            if (!ecc.isPoint(spendPub)) throw new Error('invalid spendPubKey — not a valid EC point');
+            const shared     = ecdh(r, scanPub);
+            const t          = hashSharedSecret(shared);
+            const OTA        = ecc.pointAddScalar(spendPub, t, true);
 
             return {
-                oneTimeAddress: OTA.toHex(true),  // compressed hex
-                ephemeralPubKey: bytesToHex(R)    // R công khai trong TX
+                oneTimeAddress:  bytesToHex(OTA),
+                ephemeralPubKey: bytesToHex(R),
             };
         } catch (error) {
             logError('[StealthService] generateOTA failed:', error.message);
@@ -162,8 +167,9 @@ class StealthService {
      * Alice scan toàn bộ blockchain để tìm TX gửi cho mình.
      *
      * Alice tính:
-     *   shared_secret' = s × R  (s = scanPrivKey, R = ephemeralPubKey từ TX)
-     *   candidate_OTA  = Hash(shared_secret') × G + P
+     *   shared' = s × R  (s = scanPrivKey, R = ephemeralPubKey từ TX)
+     *   t = SHA-256(shared'.x)
+     *   candidate_OTA = t × G + P  (pointAddScalar)
      *   Nếu candidate_OTA === TX.to → TX này là của Alice!
      *
      * @param {Object} blockchain             - Blockchain instance (có .blocks array)
@@ -172,37 +178,25 @@ class StealthService {
      * @returns {Array<Object>} - Danh sách TX tìm được, kèm blockIndex và blockHash
      */
     static scanTransactions(blockchain, scanPrivKeyHex, spendPubKeyHex) {
-        const found = [];
-        const s = hexToBytes(scanPrivKeyHex);
-        const P = secp.Point.fromHex(spendPubKeyHex);
+        const found    = [];
+        const scanPriv = hexToBytes(scanPrivKeyHex);
+        const spendPub = hexToBytes(spendPubKeyHex);
 
         for (const block of blockchain.blocks) {
             if (!Array.isArray(block.transactions)) continue;
             for (const tx of block.transactions) {
-                if (!tx.isAnonymous || !tx.ephemeralPubKey) continue; // skip regular TXs
+                if (!tx.isAnonymous || !tx.ephemeralPubKey) continue;
 
                 try {
-                    // R = ephemeral public key từ TX
-                    const R = hexToBytes(tx.ephemeralPubKey);
-
-                    // shared_secret' = s × R
-                    const sharedSecretRaw = secp.getSharedSecret(s, R);
-                    const sharedSecretBytes = sharedSecretRaw.slice(1);
-
-                    // candidate_OTA = Hash(shared_secret') × G + P
-                    const t = hashToScalar(sharedSecretBytes);
-                    const tG = secp.Point.fromPrivateKey(t);
-                    const candidateOTA = tG.add(P).toHex(true);
+                    const R            = hexToBytes(tx.ephemeralPubKey);
+                    const shared       = ecdh(scanPriv, R);
+                    const t            = hashSharedSecret(shared);
+                    const candidateOTA = bytesToHex(ecc.pointAddScalar(spendPub, t, true));
 
                     if (candidateOTA === tx.to) {
-                        found.push({
-                            ...tx,
-                            blockIndex: block.index,
-                            blockHash: block.hash
-                        });
+                        found.push({ ...tx, blockIndex: block.index, blockHash: block.hash });
                     }
                 } catch (err) {
-                    // skip TX với key lỗi
                     logError(`[StealthService] scan: error on TX ${tx.hash}: ${err.message}`);
                 }
             }
@@ -219,44 +213,35 @@ class StealthService {
     /**
      * Alice derive private key tương ứng với OTA (để spend TX).
      *
-     * Formula: one_time_privkey = t + p  (mod n)
-     *   t = Hash(shared_secret)  (scalar)
-     *   p = spendPrivKey          (scalar)
+     * Formula: one_time_privkey = (t + p) mod n
+     *   t = SHA-256(shared_secret)
+     *   p = spendPrivKey
+     * tiny-secp256k1: privateAdd(p, t) handles mod-n automatically.
      *
      * Verify: t×G + p×G = (t+p)×G = OTA_privkey × G = OTA ✓
      *
-     * @param {string} scanPrivKeyHex   - Alice's scan private key
+     * @param {string} scanPrivKeyHex     - Alice's scan private key
      * @param {string} ephemeralPubKeyHex - R từ TX
-     * @param {string} spendPrivKeyHex  - Alice's spend private key
+     * @param {string} spendPrivKeyHex    - Alice's spend private key
      * @returns {{ oneTimePrivKey: string, oneTimeAddress: string }}
      */
     static deriveOneTimePrivKey(scanPrivKeyHex, ephemeralPubKeyHex, spendPrivKeyHex) {
         try {
-            const s = hexToBytes(scanPrivKeyHex);
-            const R = hexToBytes(ephemeralPubKeyHex);
-            const p = hexToBytes(spendPrivKeyHex);
+            const scanPriv  = hexToBytes(scanPrivKeyHex);
+            const R         = hexToBytes(ephemeralPubKeyHex);
+            const spendPriv = hexToBytes(spendPrivKeyHex);
 
-            // shared_secret = s × R
-            const sharedSecretRaw = secp.getSharedSecret(s, R);
-            const sharedSecretBytes = sharedSecretRaw.slice(1);
+            const shared        = ecdh(scanPriv, R);
+            const t             = hashSharedSecret(shared);
+            // (t + p) mod n — privateAdd returns null if result is invalid scalar
+            const oneTimePriv   = ecc.privateAdd(spendPriv, t);
+            if (!oneTimePriv) throw new Error('privateAdd result is invalid (zero scalar)');
 
-            // t = Hash(shared_secret)
-            const t = hashToScalar(sharedSecretBytes);
-
-            // one_time_privkey = (t + p) mod n
-            const n = secp.CURVE.n;
-            const pBig = BigInt('0x' + Buffer.from(p).toString('hex'));
-            const oneTimePrivScalar = (t + pBig) % n;
-
-            // Chuyển thành 32-byte hex (pad nếu cần)
-            const oneTimePrivHex = oneTimePrivScalar.toString(16).padStart(64, '0');
-
-            // oneTimeAddress = oneTimePrivKey × G
-            const oneTimeAddr = secp.getPublicKey(hexToBytes(oneTimePrivHex), true);
+            const oneTimeAddr = ecc.pointFromScalar(oneTimePriv, true);
 
             return {
-                oneTimePrivKey: oneTimePrivHex,
-                oneTimeAddress: bytesToHex(oneTimeAddr)
+                oneTimePrivKey: bytesToHex(oneTimePriv),
+                oneTimeAddress: bytesToHex(oneTimeAddr),
             };
         } catch (error) {
             logError('[StealthService] deriveOneTimePrivKey failed:', error.message);
@@ -282,14 +267,14 @@ class StealthService {
         const { oneTimeAddress, ephemeralPubKey } = StealthService.generateOTA(scanPubKeyHex, spendPubKeyHex);
 
         return {
-            from: fromAddress,
-            to: oneTimeAddress,
+            from:           fromAddress,
+            to:             oneTimeAddress,
             amount,
-            timestamp: Date.now(),
-            isAnonymous: true,
+            timestamp:      Date.now(),
+            isAnonymous:    true,
             ephemeralPubKey,
-            signature: null,    // Phải sign sau khi tạo
-            hash: null          // Phải hash sau khi sign
+            signature:      null,
+            hash:           null,
         };
     }
 }

@@ -1,1 +1,0 @@
-Invoke-WebRequest -Uri "http://localhost:3000/wallet/create" -Method POST -Headers @{"Content-Type"="application/json"} -Body '{"userId": "test_user"}' 

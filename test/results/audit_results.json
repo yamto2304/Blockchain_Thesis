@@ -1,0 +1,104 @@
+{
+    "metadata": {
+        "timestamp": "2026-06-17T03:09:55.936Z",
+        "totalModulesScanned": 46,
+        "totalInterLayerEdges": 38,
+        "analyzerSelfContained": true
+    },
+    "rq2_realizability_audit": {
+        "c1a": {
+            "violations": 0,
+            "status": "PASS"
+        },
+        "c1b": {
+            "violations": 0,
+            "status": "PASS",
+            "note": "import-based responsibility-leakage proxy, not semantic analysis"
+        },
+        "c2": {
+            "illegalSites": 0,
+            "writeSetViolations": 0,
+            "authorisedCaller": "pbftNode.js",
+            "status": "PASS",
+            "claim": "absence of unauthorised direct commit invocations"
+        },
+        "c3": {
+            "directImportsL2toL3": 0,
+            "surfaceViolations": [],
+            "status": "PASS"
+        },
+        "c4": {
+            "status": "PASS",
+            "totalScenarios": 19,
+            "divergenceScenarios": 13,
+            "cleanScenarios": 6,
+            "divergenceDetectionRate": 1,
+            "falsePositiveRate": 0,
+            "source": "computed by c4_scenario_runner.js"
+        }
+    },
+    "table3_mutant_detection_matrix": {
+        "M-C1": {
+            "description": "upward dep. L1->L3",
+            "caughtBy": [
+                "C1a"
+            ]
+        },
+        "M-C2": {
+            "description": "extra finalizeBlock",
+            "caughtBy": [
+                "C2"
+            ]
+        },
+        "M-C3": {
+            "description": "direct L2->L3 import",
+            "caughtBy": [
+                "C1a",
+                "C3"
+            ]
+        },
+        "M-C4": {
+            "description": "appHash disabled",
+            "caughtBy": [
+                "C4"
+            ]
+        }
+    },
+    "rq3_architectural_overhead": {
+        "rq": "RQ3",
+        "hardware": "Node.js v22, single thread, Linux container (hardware-dependent)",
+        "protocol": {
+            "warmupCalls": 2000,
+            "perCallSamples": 30000,
+            "reproRepetitions": 10,
+            "repetitionSampleSize": 3000,
+            "timer": "process.hrtime.bigint (ns resolution)"
+        },
+        "appHashDigestMs": {
+            "mean": 0.48292998333334025,
+            "std": 0.15429752169593142,
+            "cvPercent": 31.950288244875498,
+            "p25": 0.4579,
+            "p50": 0.4613,
+            "p75": 0.4771,
+            "iqr": 0.01920000000000005,
+            "p95": 0.5916,
+            "p99": 0.7257,
+            "min": 0.4532,
+            "max": 25.5228
+        },
+        "reproducibility": {
+            "repetitions": 10,
+            "meanOfMeansMs": 0.48292998333333415,
+            "stdOfMeansMs": 0.004427580205524637,
+            "cvOfMeansPercent": 0.916816175911069
+        },
+        "interfaceDispatchMs": 0.000011133,
+        "interfaceDispatchNote": "amortised over 200k calls; below single-call timer resolution (negligible, <0.001 ms)",
+        "totalMeanOverheadMs": 0.48294111633334025,
+        "worstCaseP99PlusDispatchMs": 0.725711133,
+        "budgetMs": 10,
+        "status": "PASS",
+        "note": "per-call distribution over N=0 samples; mean reproduced across 10 independent runs. Figures are hardware-dependent."
+    }
+}

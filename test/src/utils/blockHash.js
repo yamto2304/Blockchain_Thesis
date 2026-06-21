@@ -1,0 +1,70 @@
+'use strict';
+
+/**
+ * Shared PBFT block hash utility.
+ *
+ * Đây là single source of truth cho việc tính SHA-256 digest của một PBFT block.
+ * Cả PBFTService (ký/verify consensus messages) và Blockchain (validatePeerBlocksPBFT)
+ * đều phải dùng hàm này để đảm bảo nhất quán.
+ *
+ * Lưu ý:
+ *   - CHỈ dùng cho PBFT blocks (index > 0).
+ *   - Genesis block (index = 0) vẫn dùng generateHash() (PoW path) vì không có PBFT fields.
+ *   - Field order trong JSON.stringify phải giữ cố định — thay đổi thứ tự sẽ
+ *     tạo ra hash khác và phá vỡ signature verification toàn bộ mạng.
+ *
+ * @module utils/blockHash
+ */
+
+const crypto = require('crypto');
+
+/**
+ * Tính SHA-256 digest của PBFT block data.
+ *
+ * Fields được hash (theo thứ tự cố định):
+ *   index, previousHash, merkleRoot, timestamp, transactions,
+ *   weightSnapshot, weightSnapshotHeight, contractResults
+ *
+ * v2.3: weightSnapshot + weightSnapshotHeight tham gia vào hash để đảm bảo
+ *   mọi validator dùng cùng bảng weight khi tính quorum (PoC-BFT).
+ * v2.3.1: contractResults tham gia vào hash — đảm bảo mọi validator
+ *   đều independently verify contract output trước khi vote PREPARE.
+ *   Nếu Primary tính sai contract output, hash sẽ không khớp với kết quả
+ *   backup tự tính → backup reject tại onPrePrepare().
+ *
+ * contractResults được normalize trước khi hash: chỉ lấy
+ * { txHash, stateChange, events } theo thứ tự cố định, bỏ metadata thừa.
+ *
+ * @param {Object} block
+ * @param {number}   block.index
+ * @param {string}   block.previousHash
+ * @param {string}   [block.merkleRoot]
+ * @param {number}   block.timestamp
+ * @param {Array}    block.transactions
+ * @param {Object|null} [block.weightSnapshot]
+ * @param {number|null} [block.weightSnapshotHeight]
+ * @param {Array|null}  [block.contractResults]       - contract outputs, tham gia hash từ v2.3.1
+ * @returns {string} hex digest (64 chars)
+ */
+function computeBlockHash(block) {
+    // Normalize contractResults: chỉ lấy các fields xác định, đảm bảo deterministic
+    const contractResults = (block.contractResults ?? []).map(r => ({
+        txHash:      r.txHash      ?? null,
+        stateChange: r.stateChange ?? null,
+        events:      r.events      ?? [],
+    }));
+
+    const data = JSON.stringify({
+        index:               block.index,
+        previousHash:        block.previousHash,
+        merkleRoot:          block.merkleRoot ?? '',
+        timestamp:           block.timestamp,
+        transactions:        block.transactions ?? [],
+        weightSnapshot:      block.weightSnapshot       ?? null,
+        weightSnapshotHeight: block.weightSnapshotHeight ?? null,
+        contractResults,
+    });
+    return crypto.createHash('sha256').update(data).digest('hex');
+}
+
+module.exports = { computeBlockHash };
