@@ -315,7 +315,7 @@ async function main() {
         scenarios: results,
     };
 
-    const outPath = path.join(__dirname, 'results', 'c4_scenario_logs.json');
+    const outPath = path.join(__dirname, '..', 'results', 'c4_scenario_logs.json');
     fs.mkdirSync(path.dirname(outPath), { recursive: true });
     fs.writeFileSync(outPath, JSON.stringify(logData, null, 4));
     console.log(`\n[+] C4 scenario logs written to: ${outPath}`);

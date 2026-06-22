@@ -1,6 +1,6 @@
 {
     "metadata": {
-        "timestamp": "2026-06-17T03:09:55.936Z",
+        "timestamp": "2026-06-22T13:23:13.812Z",
         "totalModulesScanned": 46,
         "totalInterLayerEdges": 38,
         "analyzerSelfContained": true
@@ -75,28 +75,28 @@
             "timer": "process.hrtime.bigint (ns resolution)"
         },
         "appHashDigestMs": {
-            "mean": 0.48292998333334025,
-            "std": 0.15429752169593142,
-            "cvPercent": 31.950288244875498,
-            "p25": 0.4579,
-            "p50": 0.4613,
-            "p75": 0.4771,
-            "iqr": 0.01920000000000005,
-            "p95": 0.5916,
-            "p99": 0.7257,
-            "min": 0.4532,
-            "max": 25.5228
+            "mean": 0.39644031666666973,
+            "std": 0.06232318169722766,
+            "cvPercent": 15.720697183689698,
+            "p25": 0.3681,
+            "p50": 0.3748,
+            "p75": 0.393,
+            "iqr": 0.024900000000000033,
+            "p95": 0.5246,
+            "p99": 0.6686,
+            "min": 0.3595,
+            "max": 1.3548
         },
         "reproducibility": {
             "repetitions": 10,
-            "meanOfMeansMs": 0.48292998333333415,
-            "stdOfMeansMs": 0.004427580205524637,
-            "cvOfMeansPercent": 0.916816175911069
+            "meanOfMeansMs": 0.3964403166666666,
+            "stdOfMeansMs": 0.008093902143814514,
+            "cvOfMeansPercent": 2.0416445562018852
         },
-        "interfaceDispatchMs": 0.000011133,
+        "interfaceDispatchMs": 0.0000079175,
         "interfaceDispatchNote": "amortised over 200k calls; below single-call timer resolution (negligible, <0.001 ms)",
-        "totalMeanOverheadMs": 0.48294111633334025,
-        "worstCaseP99PlusDispatchMs": 0.725711133,
+        "totalMeanOverheadMs": 0.39644823416666974,
+        "worstCaseP99PlusDispatchMs": 0.6686079174999999,
         "budgetMs": 10,
         "status": "PASS",
         "note": "per-call distribution over N=0 samples; mean reproduced across 10 independent runs. Figures are hardware-dependent."

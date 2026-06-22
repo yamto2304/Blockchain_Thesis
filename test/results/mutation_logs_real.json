@@ -1,0 +1,92 @@
+[
+    {
+        "mutant": "M-C1-real",
+        "targeted_criterion": "C1",
+        "target_file": "src/core/blockchain.js",
+        "injected_code": "const exec = require('../execution/executionEngine.js'); // ILLEGAL: L1 -> L3 (M-C1-real)",
+        "expected_outcome": "detected",
+        "expected_detected": true,
+        "detected": true,
+        "details": [
+            {
+                "from": "core\\blockchain.js",
+                "to": "execution\\executionEngine.js",
+                "fromLayer": 1,
+                "toLayer": 3
+            }
+        ]
+    },
+    {
+        "mutant": "M-C2-real",
+        "targeted_criterion": "C2",
+        "target_file": "src/routes/blockchain.js",
+        "injected_code": "executionEngine.finalizeBlock(); // ILLEGAL: unauthorised call site (M-C2-real)",
+        "expected_outcome": "detected",
+        "expected_detected": true,
+        "detected": true,
+        "details": {
+            "illegalSites": 1
+        }
+    },
+    {
+        "mutant": "M-C3-real",
+        "targeted_criterion": "C3",
+        "target_file": "src/consensus/pbftService.js",
+        "injected_code": "const { ExecutionEngine } = require('../execution/executionEngine.js'); // ILLEGAL: L2 -> L3 direct (M-C3-real)",
+        "expected_outcome": "detected",
+        "expected_detected": true,
+        "detected": true,
+        "details": {
+            "c1": [
+                {
+                    "from": "consensus\\pbftService.js",
+                    "to": "execution\\executionEngine.js",
+                    "fromLayer": 2,
+                    "toLayer": 3
+                }
+            ],
+            "c3": [
+                {
+                    "from": "consensus\\pbftService.js",
+                    "to": "execution\\executionEngine.js"
+                }
+            ]
+        }
+    },
+    {
+        "mutant": "M-C4-real",
+        "targeted_criterion": "C4",
+        "target_file": "src/execution/executionEngine.js",
+        "injected_code": "_computeStateRoot() { return 'FIXED_HASH_IGNORES_STATE'; } // ILLEGAL: appHash bypass (M-C4-real)",
+        "expected_outcome": "NOT detected (mutant disables the only divergence check)",
+        "expected_detected": false,
+        "detected": false,
+        "details": {
+            "primaryHash": "FIXED_HASH_IGNORES_STATE",
+            "backupHash": "FIXED_HASH_IGNORES_STATE",
+            "divergenceDetected": false
+        }
+    },
+    {
+        "probe": "E1-PathAlias",
+        "answers": "paper limitation: \"path aliases are not resolved\"",
+        "targeted_criterion": "C1",
+        "target_file": "src/core/blockchain.js",
+        "injected_code": "const aliasPath = require('../config/pathAlias.js').EXECUTION_ENGINE; const exec = require(aliasPath); // ILLEGAL: L1 -> L3 via path alias (E1-PathAlias)",
+        "expected_outcome": "NOT detected (regex extractor cannot follow indirection through an alias module)",
+        "expected_detected": false,
+        "detected": false,
+        "details": []
+    },
+    {
+        "probe": "E2-DynamicImport",
+        "answers": "paper limitation: \"conditional imports are not statically visible\"",
+        "targeted_criterion": "C1",
+        "target_file": "src/core/blockchain.js",
+        "injected_code": "const target = '../execution/executionEngine.js'; const exec = require(target); // ILLEGAL: L1 -> L3 via dynamic require (E2-DynamicImport)",
+        "expected_outcome": "NOT detected (regex extractor only matches a string literal inside require())",
+        "expected_detected": false,
+        "detected": false,
+        "details": []
+    }
+]

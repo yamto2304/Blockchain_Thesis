@@ -41,7 +41,7 @@ const fs = require('fs');
 const path = require('path');
 
 const SRC_DIR = path.resolve(__dirname, 'src');
-const RESULTS_DIR = path.join(__dirname, 'results');
+const RESULTS_DIR = path.join(__dirname, '..', 'results');
 
 // ---- Layer model (L0..L5); -1 = SHARED infrastructure (importable anywhere) ----
 const LAYER_MAP = {
@@ -56,12 +56,6 @@ const C2_AUTHORISED_CALLER = 'pbftNode.js';     // sole authorised cross-boundar
 // C3: declared abstract interface surface I_{2,3}
 const INTERFACE_SURFACE = new Set(['processProposal', 'finalizeBlock']);
 
-function getLayer(filePath) {
-    const rel = path.relative(SRC_DIR, filePath);
-    const top = rel.split(path.sep)[0];
-    return Object.prototype.hasOwnProperty.call(LAYER_MAP, top) ? LAYER_MAP[top] : null;
-}
-
 function getAllJsFiles(dir, out = []) {
     if (!fs.existsSync(dir)) return out;
     for (const f of fs.readdirSync(dir)) {
@@ -74,69 +68,141 @@ function getAllJsFiles(dir, out = []) {
 
 function stripComments(s) { return s.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, ''); }
 
-const allFiles = getAllJsFiles(SRC_DIR);
-const edges = [];
-
-// Per-criterion accumulators
-let c2_illegal_sites = 0;            // unauthorised finalizeBlock call sites
-let c2_writeset_violations = 0;     // direct state-store mutations outside execution
-const c3_surface_violations = [];   // L2 calls outside declared interface surface
-
-for (const file of allFiles) {
-    const raw = fs.readFileSync(file, 'utf8');
-    const code = stripComments(raw);
-    const fileName = path.basename(file);
-    const layer = getLayer(file);
-
-    // ---- C2: unauthorised finalizeBlock calls (whitespace/newline-robust) ----
-    if (fileName !== C2_DEFINER && fileName !== C2_AUTHORISED_CALLER) {
-        const normalised = code.replace(/\s+/g, ' ');
-        const m = normalised.match(/\.\s*finalizeBlock\s*\(/g);
-        if (m) {
-            c2_illegal_sites += m.length;
-            console.error(`[C2 Violation] Unauthorised finalizeBlock call in: ${path.relative(SRC_DIR, file)}`);
-        }
+/*
+ * auditSrcDir(srcDir) — runs the C1/C2/C3 static checks against any source
+ * tree laid out with the same layer convention (network/core/consensus/
+ * execution/service/routes|node|cli/utils|config). Factored out so RQ1's
+ * real-codebase mutation runner (mutation_runner_real.js) can reuse the exact
+ * same detection logic on a mutated copy, instead of re-implementing it.
+ */
+function auditSrcDir(srcDir) {
+    function getLayer(filePath) {
+        const rel = path.relative(srcDir, filePath);
+        const top = rel.split(path.sep)[0];
+        return Object.prototype.hasOwnProperty.call(LAYER_MAP, top) ? LAYER_MAP[top] : null;
     }
 
-    // ---- C2 write-set proxy: direct state-store mutation outside execution ----
-    if (layer !== null && layer >= 0 && layer !== EXECUTION_LAYER) {
-        const norm = code.replace(/\s+/g, ' ');
-        const muts = norm.match(/\.\s*(applyStateChange|applyBlock)\s*\(/g);
-        if (muts) {
-            c2_writeset_violations += muts.length;
-            console.error(`[C2 Write-set] Direct state mutation outside L3 in: ${path.relative(SRC_DIR, file)}`);
-        }
-    }
+    const allFiles = getAllJsFiles(srcDir);
+    const edges = [];
 
-    // ---- C3 method surface: L2 (consensus) calls on the execution interface ----
-    if (layer === 2) {
-        const callRegex = /(?:this\.exec|executionInterface)\s*\.\s*([A-Za-z_$][\w$]*)\s*\(/g;
-        let cm;
-        while ((cm = callRegex.exec(code)) !== null) {
-            const method = cm[1];
-            if (!INTERFACE_SURFACE.has(method)) {
-                c3_surface_violations.push({ file: fileName, method });
-                console.error(`[C3 Surface] L2 calls non-interface method '${method}' in: ${path.relative(SRC_DIR, file)}`);
+    let c2_illegal_sites = 0;
+    let c2_writeset_violations = 0;
+    const c3_surface_violations = [];
+
+    for (const file of allFiles) {
+        const raw = fs.readFileSync(file, 'utf8');
+        const code = stripComments(raw);
+        const fileName = path.basename(file);
+        const layer = getLayer(file);
+
+        // ---- C2: unauthorised finalizeBlock calls (whitespace/newline-robust) ----
+        if (fileName !== C2_DEFINER && fileName !== C2_AUTHORISED_CALLER) {
+            const normalised = code.replace(/\s+/g, ' ');
+            const m = normalised.match(/\.\s*finalizeBlock\s*\(/g);
+            if (m) {
+                c2_illegal_sites += m.length;
+                console.error(`[C2 Violation] Unauthorised finalizeBlock call in: ${path.relative(srcDir, file)}`);
+            }
+        }
+
+        // ---- C2 write-set proxy: direct state-store mutation outside execution ----
+        if (layer !== null && layer >= 0 && layer !== EXECUTION_LAYER) {
+            const norm = code.replace(/\s+/g, ' ');
+            const muts = norm.match(/\.\s*(applyStateChange|applyBlock)\s*\(/g);
+            if (muts) {
+                c2_writeset_violations += muts.length;
+                console.error(`[C2 Write-set] Direct state mutation outside L3 in: ${path.relative(srcDir, file)}`);
+            }
+        }
+
+        // ---- C3 method surface: L2 (consensus) calls on the execution interface ----
+        if (layer === 2) {
+            const callRegex = /(?:this\.exec|executionInterface)\s*\.\s*([A-Za-z_$][\w$]*)\s*\(/g;
+            let cm;
+            while ((cm = callRegex.exec(code)) !== null) {
+                const method = cm[1];
+                if (!INTERFACE_SURFACE.has(method)) {
+                    c3_surface_violations.push({ file: fileName, method });
+                    console.error(`[C3 Surface] L2 calls non-interface method '${method}' in: ${path.relative(srcDir, file)}`);
+                }
+            }
+        }
+
+        // ---- Build dependency edges from require() ----
+        const requireRegex = /require\(['"]([^'"]+)['"]\)/g;
+        let match;
+        while ((match = requireRegex.exec(code)) !== null) {
+            const dep = match[1];
+            if (!dep.startsWith('.')) continue;
+            let resolved = path.resolve(path.dirname(file), dep) + (dep.endsWith('.js') ? '' : '.js');
+            if (!fs.existsSync(resolved)) {
+                const idx = path.join(path.dirname(resolved), path.basename(resolved, '.js'), 'index.js');
+                if (fs.existsSync(idx)) resolved = idx;
+            }
+            if (fs.existsSync(resolved) && resolved.startsWith(srcDir)) {
+                edges.push({ from: file, to: resolved, fromLayer: getLayer(file), toLayer: getLayer(resolved) });
             }
         }
     }
 
-    // ---- Build dependency edges from require() ----
-    const requireRegex = /require\(['"]([^'"]+)['"]\)/g;
-    let match;
-    while ((match = requireRegex.exec(code)) !== null) {
-        const dep = match[1];
-        if (!dep.startsWith('.')) continue;
-        let resolved = path.resolve(path.dirname(file), dep) + (dep.endsWith('.js') ? '' : '.js');
-        if (!fs.existsSync(resolved)) {
-            const idx = path.join(path.dirname(resolved), path.basename(resolved, '.js'), 'index.js');
-            if (fs.existsSync(idx)) resolved = idx;
-        }
-        if (fs.existsSync(resolved) && resolved.startsWith(SRC_DIR)) {
-            edges.push({ from: file, to: resolved, fromLayer: getLayer(file), toLayer: getLayer(resolved) });
+    let c1_violations = 0;
+    let interLayerEdges = 0;
+    const c1_violation_details = [];
+    for (const e of edges) {
+        const { fromLayer: a, toLayer: b } = e;
+        if (a !== null && b !== null && a >= 0 && b >= 0) {
+            if (a !== b) interLayerEdges++;
+            if (a < b) {
+                c1_violations++;
+                c1_violation_details.push({ from: path.relative(srcDir, e.from), to: path.relative(srcDir, e.to), fromLayer: a, toLayer: b });
+            }
         }
     }
+
+    let c1b_violations = 0;
+    const c1b_violation_details = [];
+    for (const e of edges) {
+        const { fromLayer: a, toLayer: b } = e;
+        if (a !== null && b !== null && a >= 0 && a < EXECUTION_LAYER && b === EXECUTION_LAYER) {
+            c1b_violations++;
+            c1b_violation_details.push({ from: path.relative(srcDir, e.from), to: path.relative(srcDir, e.to) });
+        }
+    }
+
+    let c3_violations = 0;
+    const c3_violation_details = [];
+    for (const e of edges) {
+        if (e.fromLayer === 2 && e.toLayer === 3) {
+            c3_violations++;
+            c3_violation_details.push({ from: path.relative(srcDir, e.from), to: path.relative(srcDir, e.to) });
+        }
+    }
+
+    return {
+        allFiles, edges, interLayerEdges,
+        c1_violations, c1_violation_details,
+        c1b_violations, c1b_violation_details,
+        c2_illegal_sites, c2_writeset_violations,
+        c3_violations, c3_violation_details, c3_surface_violations,
+    };
 }
+
+module.exports = { auditSrcDir, LAYER_MAP, EXECUTION_LAYER, C2_DEFINER, C2_AUTHORISED_CALLER, INTERFACE_SURFACE };
+
+if (require.main === module) {
+    runCli();
+}
+
+function runCli() {
+
+const audit = auditSrcDir(SRC_DIR);
+const { allFiles, interLayerEdges } = audit;
+const c1_violations = audit.c1_violations;
+const c1b_violations = audit.c1b_violations;
+const c2_illegal_sites = audit.c2_illegal_sites;
+const c2_writeset_violations = audit.c2_writeset_violations;
+const c3_violations = audit.c3_violations;
+const c3_surface_violations = audit.c3_surface_violations;
 
 console.log('='.repeat(70));
 console.log('   Architectural Conformance Audit (Criteria C1-C4)');
@@ -144,29 +210,15 @@ console.log('='.repeat(70) + '\n');
 
 // ---- C1a: structural lower-triangular ----
 console.log('Evaluating C1a: Structural Layer Dependency Integrity...');
-let c1_violations = 0;
-let interLayerEdges = 0;
-for (const e of edges) {
-    const { fromLayer: a, toLayer: b } = e;
-    if (a !== null && b !== null && a >= 0 && b >= 0) {
-        if (a !== b) interLayerEdges++;
-        if (a < b) {
-            c1_violations++;
-            console.error(`[C1a Violation] Upward L${a}->L${b}: ${path.relative(SRC_DIR, e.from)} -> ${path.relative(SRC_DIR, e.to)}`);
-        }
-    }
+for (const v of audit.c1_violation_details) {
+    console.error(`[C1a Violation] Upward L${v.fromLayer}->L${v.toLayer}: ${v.from} -> ${v.to}`);
 }
 if (c1_violations === 0) console.log('  [PASS] C1a: 0 upward/same-level dependencies (matrix lower-triangular).');
 
 // ---- C1b: responsibility-leakage proxy (sub-L3 importing concrete L3) ----
 console.log('\nEvaluating C1b: Responsibility-Leakage Proxy...');
-let c1b_violations = 0;
-for (const e of edges) {
-    const { fromLayer: a, toLayer: b } = e;
-    if (a !== null && b !== null && a >= 0 && a < EXECUTION_LAYER && b === EXECUTION_LAYER) {
-        c1b_violations++;
-        console.error(`[C1b Violation] Sub-execution layer L${a} reaches into L3: ${path.relative(SRC_DIR, e.from)}`);
-    }
+for (const v of audit.c1b_violation_details) {
+    console.error(`[C1b Violation] Sub-execution layer reaches into L3: ${v.from}`);
 }
 if (c1b_violations === 0) console.log('  [PASS] C1b: 0 lower-layer (L0/L1/L2) imports of concrete L3 modules.');
 
@@ -177,12 +229,8 @@ if (c2_writeset_violations === 0) console.log('  [PASS] C2 (write-set proxy): 0 
 
 // ---- C3 ----
 console.log('\nEvaluating C3: Consensus-Execution Interface Isolation...');
-let c3_violations = 0;
-for (const e of edges) {
-    if (e.fromLayer === 2 && e.toLayer === 3) {
-        c3_violations++;
-        console.error(`[C3 Violation] L2 imports L3 directly: ${path.relative(SRC_DIR, e.from)} -> ${path.relative(SRC_DIR, e.to)}`);
-    }
+for (const v of audit.c3_violation_details) {
+    console.error(`[C3 Violation] L2 imports L3 directly: ${v.from} -> ${v.to}`);
 }
 if (c3_violations === 0) console.log('  [PASS] C3: 0 direct L2->L3 concrete imports (D_2,3 = 0).');
 if (c3_surface_violations.length === 0) console.log('  [PASS] C3 (method surface): all L2->L3 calls confined to {processProposal, finalizeBlock}.');
@@ -268,3 +316,5 @@ fs.mkdirSync(RESULTS_DIR, { recursive: true });
 const outPath = path.join(RESULTS_DIR, 'audit_results.json');
 fs.writeFileSync(outPath, JSON.stringify(logData, null, 4));
 console.log(`\n[+] Audit results written to: ${outPath}`);
+
+}

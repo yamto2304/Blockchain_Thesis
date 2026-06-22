@@ -1,6 +1,6 @@
 {
     "metadata": {
-        "timestamp": "2026-06-21T08:27:34.418Z",
+        "timestamp": "2026-06-22T13:23:00.929Z",
         "description": "C4 validated over a finite, deterministic divergence-scenario set (evidence by scenario coverage, not a completeness proof).",
         "appHashSource": "src/execution/executionEngine.js::_computeStateRoot",
         "verificationSource": "src/consensus/pbftService.js::handlePrePrepare"

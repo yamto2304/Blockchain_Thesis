@@ -152,7 +152,7 @@ mutationLogs.push({
 });
 
 // Write detailed logs
-const outPath = path.join(__dirname, 'results', 'detailed_mutation_logs.json');
+const outPath = path.join(__dirname, '..', 'results', 'detailed_mutation_logs.json');
 fs.mkdirSync(path.dirname(outPath), { recursive: true });
 fs.writeFileSync(outPath, JSON.stringify(mutationLogs, null, 4));
 

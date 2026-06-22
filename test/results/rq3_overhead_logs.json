@@ -9,28 +9,28 @@
         "timer": "process.hrtime.bigint (ns resolution)"
     },
     "appHashDigestMs": {
-        "mean": 0.39428469999999544,
-        "std": 0.08644067693471061,
-        "cvPercent": 21.923416489331597,
-        "p25": 0.3655,
-        "p50": 0.373,
-        "p75": 0.3872,
-        "iqr": 0.021699999999999997,
-        "p95": 0.5653,
-        "p99": 0.7208,
-        "min": 0.3306,
-        "max": 4.6419
+        "mean": 0.39644031666666973,
+        "std": 0.06232318169722766,
+        "cvPercent": 15.720697183689698,
+        "p25": 0.3681,
+        "p50": 0.3748,
+        "p75": 0.393,
+        "iqr": 0.024900000000000033,
+        "p95": 0.5246,
+        "p99": 0.6686,
+        "min": 0.3595,
+        "max": 1.3548
     },
     "reproducibility": {
         "repetitions": 10,
-        "meanOfMeansMs": 0.3942846999999997,
-        "stdOfMeansMs": 0.017758413350032556,
-        "cvOfMeansPercent": 4.503957001129531
+        "meanOfMeansMs": 0.3964403166666666,
+        "stdOfMeansMs": 0.008093902143814514,
+        "cvOfMeansPercent": 2.0416445562018852
     },
-    "interfaceDispatchMs": 0.0000075275,
+    "interfaceDispatchMs": 0.0000079175,
     "interfaceDispatchNote": "amortised over 200k calls; below single-call timer resolution (negligible, <0.001 ms)",
-    "totalMeanOverheadMs": 0.39429222749999543,
-    "worstCaseP99PlusDispatchMs": 0.7208075275,
+    "totalMeanOverheadMs": 0.39644823416666974,
+    "worstCaseP99PlusDispatchMs": 0.6686079174999999,
     "budgetMs": 10,
     "status": "PASS",
     "note": "per-call distribution over N=0 samples; mean reproduced across 10 independent runs. Figures are hardware-dependent."

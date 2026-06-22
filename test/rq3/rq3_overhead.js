@@ -150,7 +150,7 @@ console.log(`\nInterface dispatch (amortised): ${f(dispatchMs, 6)} ms/block (neg
 console.log(`\nTotal mean architectural overhead: ${f(totalMeanOverheadMs)} ms/block`);
 console.log(`Worst-case (digest p99 + dispatch): ${f(digest.p99 + dispatchMs)} ms  vs  budget ${budget} ms -> [${status}]`);
 
-const outPath = path.join(__dirname, 'results', 'rq3_overhead_logs.json');
+const outPath = path.join(__dirname, '..', 'results', 'rq3_overhead_logs.json');
 fs.mkdirSync(path.dirname(outPath), { recursive: true });
 fs.writeFileSync(outPath, JSON.stringify({
     rq: 'RQ3',

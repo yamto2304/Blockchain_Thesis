@@ -175,7 +175,7 @@ for (const m of mutationLogs) {
     if (!m.matchesExpectation) allPass = false;
 }
 
-const outPath = path.join(__dirname, 'results', 'extended_mutation_logs.json');
+const outPath = path.join(__dirname, '..', 'results', 'extended_mutation_logs.json');
 fs.mkdirSync(path.dirname(outPath), { recursive: true });
 fs.writeFileSync(outPath, JSON.stringify({ allRobustnessChecksPass: allPass, cases: mutationLogs }, null, 4));
 

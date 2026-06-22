@@ -117,12 +117,17 @@ trắng trước đây fail).
 ---
 
 ## Thứ tự chạy pipeline (đã kiểm chứng)
+
+> **Cập nhật 2026-06-22:** các script đã được tổ chức lại vào `rq1/`, `rq2/`,
+> `rq3/` (xem `test/README.md` mục "Layout"). Lệnh dưới đây là đường dẫn hiện
+> tại; nội dung tường thuật phía trên giữ tên file gốc tại thời điểm review.
+
 ```
-node mutation_runner.js
-node extended_mutation_runner.js
-node c4_scenario_runner.js      # phải chạy trước analyzer
-node rq3_overhead.js            # phải chạy trước analyzer
-node analyzer.js
+node rq1/mutation_runner.js
+node rq1/extended_mutation_runner.js
+node rq2/c4_scenario_runner.js      # phải chạy trước analyzer
+node rq3/rq3_overhead.js            # phải chạy trước analyzer
+node rq2/analyzer.js
 ```
 Kết quả: 46 module, 38 inter-layer edges, C1a/C1b/C2/C3/C4 đều PASS; C4 19 kịch
 bản (13 div + 6 clean) DDR=1.0 FPR=0.0; 9/9 robustness PASS; overhead mean 0.356 ms (p99 0.610 ms, CV của trung bình 2.7%).

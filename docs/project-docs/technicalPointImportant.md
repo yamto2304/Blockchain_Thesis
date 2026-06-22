@@ -2,7 +2,7 @@
 
 > **Mục đích:** Ghi lại các lỗ hổng đã phát hiện trong quá trình phát triển, nguyên nhân gốc rễ, và cách khắc phục. Tài liệu này hướng đến người đọc không nhất thiết phải hiểu code.
 >
-> **Cập nhật lần cuối:** 2026-04-09 (IS-6 fixed — BatteryStateStore wiring trong PBFTNode; 212/212 tests pass)
+> **Cập nhật lần cuối:** 2026-06-22 (IS-7 — RQ1 mutation testing mở rộng sang codebase thật + đo lường E1/E2 extractor limitations + reorganize test/ theo rq1/rq2/rq3)
 
 ---
 
@@ -45,6 +45,7 @@
 | IS-4 | `src/contract/` không thuộc rõ layer nào ("floating layer") | 🟡 Medium | 2026-04-08 | ✅ Fixed (Bước 2, v2.4) |
 | IS-5 | Không có AppHash / StateRoot sau mỗi block execution | 🟡 Medium | 2026-04-08 | ✅ Fixed (Bước 7, v2.4) |
 | IS-6 | `pbftNode.js` dùng `this.blockchain.batteryStateStore` sau khi T-12 đã xóa field này khỏi `Blockchain` class | 🔴 Critical | 2026-04-09 | ✅ Fixed (2026-04-09) |
+| IS-7 | RQ1 (paper Section IV) chỉ mutate synthetic 6-module baseline, chưa chứng minh bắt lỗi trên codebase thật 46-module | 🟡 Trung bình | 2026-06-21 | ✅ Fixed (2026-06-21, Nhóm A — `test/mutation_runner_real.js`) |
 
 **IS-6 Detail (phát hiện 2026-04-09 khi review v2.4):**
 
@@ -96,6 +97,64 @@
 ## CHI TIẾT TỪNG LỖ HỔNG
 
 > Format mỗi mục: **📅 Ngày phát hiện | Ngày vá** ghi cuối mỗi section.
+
+### IS-7 — RQ1 (Soundness) chỉ verify trên synthetic baseline, chưa verify trên codebase thật
+
+**Mức độ:** 🟡 Trung bình — không phải bug runtime, là gap về rigor học thuật trong validation framework (paper Section IV).
+
+#### Bối cảnh
+
+RQ1 trong paper (`paper/main.txt` dòng 463-493) chứng minh soundness bằng cách cấy 4 mutant (M-C1..M-C4) và kiểm tra analyzer có bắt được không. Trước fix này, `mutation_runner.js` và `extended_mutation_runner.js` chỉ cấy mutant vào một baseline **6-module synthetic** tự viết (`L0_network.js`...`L5_api.js`), hoàn toàn tách biệt với `src/` — bản 46-module thật mà RQ2 (`analyzer.js`) audit.
+
+#### Vấn đề
+
+- RQ1 chứng minh đúng **logic detection trên ví dụ tối giản**, chưa chứng minh **analyzer áp dụng đúng trên codebase thật** khi lỗi xuất hiện ở đó.
+- M-C4 (appHash bypass) trong `mutation_runner.js` không chạy thật — kết quả `c4_caught: true` là **hardcode**, không phải output của một engine thực thi mutant (vi phạm tuyên bố phương pháp luận "we re-run the full validation framework and observe which checks fire").
+- C1/C2/C3 detection logic bị viết trùng lặp giữa `mutation_runner.js`, `extended_mutation_runner.js`, và `analyzer.js` — rủi ro drift (ví dụ bản basic không robust với whitespace/newline evasion mà bản extended đã sửa).
+
+#### Cách khắc phục đã áp dụng (Nhóm A — đóng gap "framework bắt lỗi trên codebase thật")
+
+File mới `mutation_runner_real.js`: với mỗi criterion C1-C4, copy `src/` (46-module thật) ra thư mục tạm, cấy 1 mutant tối giản vào đúng vị trí thật, chạy lại logic phát hiện, ghi log, rồi xóa thư mục tạm (không sửa `src/` thật).
+
+| Mutant | Target file thật | Kết quả |
+|---|---|---|
+| M-C1-real | `core/blockchain.js` (L1→L3 upward) | detected=true |
+| M-C2-real | `routes/blockchain.js` (illegal finalizeBlock call) | detected=true |
+| M-C3-real | `consensus/pbftService.js` (L2→L3 direct import) | detected=true |
+| M-C4-real | `execution/executionEngine.js` (appHash bypass, patch `_computeStateRoot`) | detected=false (đúng kỳ vọng — chứng minh mutant disable đúng cơ chế check) |
+
+Refactor `analyzer.js`: tách logic quét C1/C2/C3 thành hàm `auditSrcDir(srcDir)` tái sử dụng được — `mutation_runner_real.js` gọi lại đúng hàm này trên thư mục tạm, loại bỏ trùng lặp detection logic giữa RQ1 và RQ2.
+
+M-C4-real chạy qua `ExecutionEngine` thật được load từ bản copy (không hardcode): patch `_computeStateRoot()` luôn trả hash cố định, sau đó dựng 1 scenario divergence thật (cycleCount khác giữa primary/backup) và xác nhận divergence không còn bị `backupRejects()` phát hiện — đúng là một mutant thật.
+
+**Giới hạn còn lại (Nhóm A):** chỉ đại diện 1 vị trí/criterion trên codebase thật, chưa test các biến thể evasion thực tế khác mà paper chưa tự khai báo (ví dụ re-export trung gian nhiều hop) — phạm vi này cố ý không mở rộng thêm, để tránh tập hợp mở không có tiêu chí dừng.
+
+#### Đo lường 2 hạn chế extractor đã được paper tự khai báo (E1, E2 — 2026-06-22)
+
+Paper (`main.txt` dòng 453-461, Section IV Setup) tự khai báo 3 hạn chế lý thuyết của regex-based extractor — *"path aliases are not resolved, conditional imports are not statically visible, and compile-time resolution in languages like Rust cannot be observed"* — nhưng kết luận "none of these patterns appear [in the reference codebase]" **chưa được kiểm chứng bằng thực nghiệm**, chỉ là khẳng định lý thuyết.
+
+Đã bổ sung 2 probe vào `mutation_runner_real.js` để đo lường 2/3 hạn chế đó trên chính codebase thật (hạn chế thứ 3 — compile-time resolution ở Rust/C++ — không áp dụng vì hệ thống dùng Node.js):
+
+| Probe | Hạn chế paper khai báo | Cách cấy | Kết quả thật |
+|---|---|---|---|
+| E1-PathAlias | "path aliases are not resolved" | C1 violation (L1→L3) viết qua module alias trung gian (`require(aliasPath)` với `aliasPath` lấy từ `pathAlias.js`) | **detected=false** |
+| E2-DynamicImport | "conditional imports are not statically visible" | C1 violation viết qua `require(variable)` thay vì `require('literal-string')` | **detected=false** |
+
+**Kết luận đo lường:** cả 2 case đều không bị bắt — đúng khớp với dự đoán lý thuyết của paper. Đây là kết quả thật, không phải giả định: **quyết định không sửa `analyzer.js`** để vá 2 hạn chế này (giữ regex extractor đơn giản, không thêm dependency ngoài — đúng trade-off paper đã chọn ở dòng 457-458: *"Replacing the regex pass with an AST-level parser would eliminate all three limitations at the cost of external dependencies"*). Vì không sửa code, **không cập nhật paper** — tuyên bố hiện tại trong paper (dòng 453-461) vẫn đúng và không cần đổi.
+
+**Ý nghĩa của việc đo lường (dù không fix):** chuyển 2 hạn chế từ "giả định lý thuyết chưa kiểm chứng" thành "đã đo lường thực nghiệm trên codebase thật, kết quả khớp dự đoán" — tăng độ tin cậy của tuyên bố trong paper mà không cần thay đổi gì. Log chi tiết: `test/results/mutation_logs_real.json` (entries `E1-PathAlias`, `E2-DynamicImport`).
+
+**Reorganize thư mục (2026-06-22):** để tránh nhầm lẫn giữa `mutation_runner.js` (RQ1 trên baseline synthetic) và `mutation_runner_real.js` (RQ1 trên codebase thật) khi nằm chung 1 thư mục, toàn bộ script được tách theo từng RQ:
+- `test/rq1/` — `mutation_runner.js`, `extended_mutation_runner.js`, `mutation_runner_real.js`, `synthetic_baseline/`
+- `test/rq2/` — `analyzer.js`, `c4_scenario_runner.js`, `src/` (46-module reference codebase)
+- `test/rq3/` — `rq3_overhead.js`
+- `test/results/` giữ chung ở cấp ngoài vì `analyzer.js` tổng hợp output từ cả 3 RQ.
+
+Xem `test/README.md` (mục "Layout" và "Why `mutation_runner.js` and `mutation_runner_real.js` are two separate files") để biết lý do tách 2 file mutation runner và đường dẫn chạy lệnh mới.
+
+📅 Phát hiện: 2026-06-21 | Vá: 2026-06-21 (`mutation_runner_real.js` [NEW], refactor `analyzer.js`) | Reorganize: 2026-06-22
+
+---
 
 ### B10 — Mixed workload TX fail silently (no pre-minted state)
 
