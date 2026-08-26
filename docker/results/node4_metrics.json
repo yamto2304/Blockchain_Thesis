@@ -1,0 +1,1 @@
+{"success":true,"nodeId":"4","timestamp":1786524417879,"blockchain":{"totalBlocks":1,"lastBlockIndex":0,"lastBlockTimestamp":1640995200000},"mempool":{"pendingTxCount":0},"tps":{"windowMs":10000,"confirmedTxCount":0,"estimatedTps":0},"latency":{"avgMs":null,"samples":0}}

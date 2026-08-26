@@ -1,0 +1,28 @@
+{
+  "name": "tn3-multinode",
+  "version": "1.0.0",
+  "description": "PBFT multi-node for TN3",
+  "main": "src/node/pbftNode.js",
+  "scripts": {
+    "start": "node src/node/pbftNode.js"
+  },
+  "dependencies": {
+    "@noble/secp256k1": "^1.7.1",
+    "acorn": "^8.18.0",
+    "acorn-walk": "^8.3.5",
+    "axios": "^1.6.0",
+    "body-parser": "^2.2.0",
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "js-sha256": "^0.11.0",
+    "minimist": "^1.2.8",
+    "node-fetch": "^2.7.0",
+    "tiny-secp256k1": "^2.2.4",
+    "winston": "^3.11.0",
+    "yargs": "^17.7.2",
+    "zod": "^4.3.6"
+  },
+  "engines": {
+    "node": ">=16.0.0"
+  }
+}

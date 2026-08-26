@@ -1,0 +1,38 @@
+﻿{
+    "vehicular-stressed":  {
+                               "p50":  16,
+                               "min":  11,
+                               "samples":  11,
+                               "mean":  17.64,
+                               "p95":  33,
+                               "p99":  33,
+                               "max":  33
+                           },
+    "vehicular-ideal":  {
+                            "p50":  17,
+                            "min":  12,
+                            "samples":  11,
+                            "mean":  17.82,
+                            "p95":  28,
+                            "p99":  28,
+                            "max":  28
+                        },
+    "baseline":  {
+                     "p50":  13,
+                     "min":  11,
+                     "samples":  11,
+                     "mean":  16.73,
+                     "p95":  28,
+                     "p99":  28,
+                     "max":  28
+                 },
+    "vehicular-realistic":  {
+                                "p50":  17,
+                                "min":  13,
+                                "samples":  11,
+                                "mean":  17.45,
+                                "p95":  25,
+                                "p99":  25,
+                                "max":  25
+                            }
+}
