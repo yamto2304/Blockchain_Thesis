@@ -36,7 +36,8 @@ class BlockchainNode {
 
         // === GOSSIP SERVICE ===
         // Convert string URLs to objects with url property
-        const formattedPeers = initialPeers.map(peerUrl => ({ url: peerUrl }));
+        // v3.1 (fix O-01): app.js truyền sẵn dạng {url} — không bọc thêm (trước đây thành {url: {url}} → "[object Object]")
+        const formattedPeers = initialPeers.map(peer => (typeof peer === 'string' ? { url: peer } : peer));
         this.gossipService = new GossipService(formattedPeers, {
             retryAttempts: 3,
             retryDelay: 1000,
@@ -58,6 +59,8 @@ class BlockchainNode {
     setupStorage() {
         this.blockchain.setStorage(this.storage, this.nodeId);
         this.mempool.setStorage(this.storage, this.nodeId);
+        // 2026-10-17: mempool từ chối giao dịch đã nằm trên chuỗi (chống phát lại / đề xuất lại)
+        this.mempool.setCommittedTxChecker((txHash) => this.blockchain.hasTransaction(txHash));
         logInfo(`🗄️  Storage initialized for ${this.nodeId}`);
     }
 
@@ -150,12 +153,14 @@ class BlockchainNode {
                     const peerBlocks = peerBlockchain.blockchain.blocks;
                     logInfo(`📥 Node ${this.nodeId}: Received ${peerBlocks.length} blocks from peer`);
 
-                    if (this.blockchain.validatePeerBlocks(peerBlocks)) {
-                        this.blockchain.blocks = peerBlocks;
-                        await this.blockchain.saveToStorage();
-                        logInfo(`✅ Node ${this.nodeId}: Blockchain synced successfully (${peerBlocks.length} blocks)`);
-                    } else {
+                    // 2026-10-17: validatePeerChain dùng kiểm tra PBFT nếu node đã gắn (PBFTNode);
+                    // syncFromPeer chỉ nối thêm khối mới qua đường commit (finalizeBlock). Trước đây chỉ kiểm tra liên kết.
+                    if (!this.blockchain.validatePeerChain(peerBlocks)) {
                         logInfo(`❌ Node ${this.nodeId}: Peer blockchain validation failed, rejecting sync`);
+                    } else if (await this.blockchain.syncFromPeer(peerBlocks)) {
+                        logInfo(`✅ Node ${this.nodeId}: Blockchain synced successfully (${this.blockchain.blocks.length} blocks)`);
+                    } else {
+                        logInfo(`⚠️  Node ${this.nodeId}: Nothing appended from peer chain (diverged prefix, C4 mismatch, or not longer)`);
                     }
                 }
             }
@@ -316,11 +321,99 @@ class BlockchainNode {
         this.app.get('/', (req, res) => {
             res.json({ message: 'Welcome Blockchain', nodeId: this.nodeId, port: this.port });
         });
+		
+		// ─── POST /transactions ──────────────────────────────────────────────────
+		this.app.post('/transactions', async (req, res) => {
+			try {
+				const { fromAddress, toAddress, amount, data } = req.body;
 
+				if (!fromAddress || !toAddress || amount === undefined) {
+					return res.status(400).json({
+						success: false,
+						error: 'Missing required fields: fromAddress, toAddress, amount'
+					});
+				}
+
+				const crypto = require('crypto');
+				const tx = {
+					id: `tx-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
+					// 2026-08-30 fix (lệch field fromAddress/toAddress vs from/to):
+					// Object này KHÔNG chỉ được add vào mempool cục bộ mà còn được
+					// gossip nguyên vẹn tới các peer (xem broadcastNewTransaction bên
+					// dưới). Trước fix, tx chỉ có fromAddress/toAddress; mempool.
+					// addTransactionInternal() có tự chuẩn hóa thêm from/to, nhưng
+					// CHỈ áp dụng cho bản lưu nội bộ trong Map của chính node này —
+					// object `tx` gốc dùng để broadcast không được cập nhật. Kết quả:
+					// mọi peer nhận qua gossip đều validate theo from/to (xem
+					// walletService.validateTransactionStructure) và luôn thấy
+					// undefined → reject 100% transaction gossip, mempool backup
+					// luôn trống, khiến backup không bao giờ tự propose block được
+					// sau view-change. Fix tại nguồn: điền cả 2 quy ước ngay khi tạo,
+					// để BẤT KỲ đâu tx này đi tới (mempool nội bộ, gossip broadcast,
+					// hay đưa vào block để hash/execute) đều thấy đủ field.
+					fromAddress,
+					toAddress,
+					from: fromAddress,
+					to: toAddress,
+					amount: Number(amount),
+					data: data || '',
+					timestamp: Date.now(),
+					status: 'pending',
+					hash: crypto.createHash('sha256')
+						.update(`${fromAddress}${toAddress}${amount}${Date.now()}`)
+						.digest('hex')
+				};
+
+				// Kiểm tra transaction hợp lệ
+				if (!tx.fromAddress || !tx.toAddress || !tx.amount || tx.amount <= 0) {
+					return res.status(400).json({
+						success: false,
+						error: 'Invalid transaction: missing required fields or amount <= 0'
+					});
+				}
+
+				// Gọi mempool.addTransaction
+				const result = await this.mempool.addTransaction(tx);
+				
+				if (result && result.success === false) {
+					return res.status(400).json({ success: false, error: result.error });
+				}
+
+				await this.gossipService.broadcastNewTransaction(tx);
+				logInfo(`[BlockchainNode] Transaction added: ${tx.hash.substring(0, 16)}...`);
+
+				res.json({
+					success: true,
+					transaction: tx,
+					mempoolSize: this.mempool.size ? this.mempool.size() : this.mempool.transactions?.size || 0
+				});
+			} catch (error) {
+				logError('[BlockchainNode] Error adding transaction:', error);
+				res.status(500).json({ success: false, error: error.message });
+			}
+		});
+
+		// ─── GET /transactions ──────────────────────────────────────────────────
+		this.app.get('/transactions', (req, res) => {
+			try {
+				const txs = this.mempool.getTransactions ? 
+					this.mempool.getTransactions(100) : 
+					Array.from(this.mempool.transactions?.values?.() || []);
+				res.json({
+					success: true,
+					transactions: txs,
+					count: txs.length,
+					nodeId: this.nodeId
+				});
+			} catch (error) {
+				res.status(500).json({ success: false, error: error.message });
+			}
+		});
+		
         // === Domain routes ===
         this.app.use('/blockchain', require('../routes/blockchain')(this.blockchain, this.nodeId));
         this.app.use('/mempool', require('../routes/mempool')(this.mempool, this.nodeId));
-        this.app.use('/wallet', require('../routes/wallet')(this.blockchain, this.mempool, this.nodeId, this.gossipService));
+        this.app.use('/wallet', require('../routes/wallet')(this.blockchain, this.mempool, this.nodeId, this.gossipService, this.walletService)); // v3.1 (O-05): dùng chung WalletService
         this.app.use('/gossip', require('../routes/gossip')(this.gossipService));
         this.app.use('/nodes', require('../routes/nodes')(this.gossipService));
 
@@ -423,10 +516,10 @@ class BlockchainNode {
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
 
-            if (data?.blockchain?.blocks && this.blockchain.validatePeerBlocks(data.blockchain.blocks)) {
-                this.blockchain.blocks = data.blockchain.blocks;
-                await this.blockchain.saveToStorage();
-                logInfo(`✅ ${this.nodeId}: Startup sync complete – now at ${this.blockchain.blocks.length} blocks`);
+            if (data?.blockchain?.blocks && this.blockchain.validatePeerChain(data.blockchain.blocks)) {
+                // 2026-10-17: chỉ nối thêm, qua đường commit (xem Blockchain.syncFromPeer)
+                const appended = await this.blockchain.syncFromPeer(data.blockchain.blocks);
+                logInfo(`${appended ? '✅' : '⚠️ '} ${this.nodeId}: Startup sync ${appended ? 'complete' : 'appended nothing'} – now at ${this.blockchain.blocks.length} blocks`);
             } else {
                 logInfo(`⚠️  ${this.nodeId}: Peer blockchain validation failed on startup sync`);
             }

@@ -23,10 +23,17 @@ module.exports = function pbftRoutes(pbftService, node = null) {
     // ──────────────────────────────────────────────────────────────────
     router.get('/status', (req, res) => {
         try {
+            if (!pbftService || typeof pbftService.getStatus !== 'function') {
+                return res.status(500).json({
+                    success: false,
+                    error: 'PBFT service not available',
+                    nodeId: node?.nodeId || 'unknown'
+                });
+            }
             const status = pbftService.getStatus();
-            res.json({ success: true, pbft: status });
+            res.json({ success: true, status, nodeId: node?.nodeId });
         } catch (error) {
-            logError('[PBFT Route] /status error:', error);
+            logError('[PBFT Route] Error getting status:', error.message);
             res.status(500).json({ success: false, error: error.message });
         }
     });
@@ -37,21 +44,28 @@ module.exports = function pbftRoutes(pbftService, node = null) {
     // Fix lỗ hổng #13A: peers tự fetch key của nhau trước khi validate chain
     // ──────────────────────────────────────────────────────────────────
     router.get('/publicKey', (req, res) => {
-        if (!node || !node._nodePublicKey) {
-            return res.status(503).json({ success: false, error: 'Node public key not available' });
+        try {
+            if (!node || !node._nodePublicKey) {
+                return res.status(500).json({
+                    success: false,
+                    error: 'Node public key not available'
+                });
+            }
+            res.json({
+                success: true,
+                nodeId: node.nodeId,
+                publicKey: node._nodePublicKey
+            });
+        } catch (error) {
+            res.status(500).json({ success: false, error: error.message });
         }
-        res.json({
-            success: true,
-            nodeId: node.nodeId,
-            publicKey: node._nodePublicKey
-        });
     });
 
     // ──────────────────────────────────────────────────────────────────
     // POST /pbft/propose
     // Body: PRE-PREPARE message object (từ Primary node)
     // ──────────────────────────────────────────────────────────────────
-    router.post('/propose', (req, res) => {
+    router.post('/propose', async (req, res) => {
         try {
             const message = req.body;
             if (!message || message.type !== 'PRE-PREPARE') {
@@ -63,7 +77,8 @@ module.exports = function pbftRoutes(pbftService, node = null) {
             // Lấy private key của node này để ký PREPARE response
             const myPrivKey = node ? node._nodePrivateKey : null;
 
-            const result = pbftService.onPrePrepare(message, senderPubKey, myPrivKey);
+            // 2026-10-17 fix: onPrePrepare là async — thiếu await khiến result là Promise (result.accepted = undefined)
+            const result = await pbftService.onPrePrepare(message, senderPubKey, myPrivKey);
             logInfo(`[PBFT Route] /propose: accepted=${result.accepted}, reason=${result.reason || 'ok'}`);
 
             res.json({ success: result.accepted, result });

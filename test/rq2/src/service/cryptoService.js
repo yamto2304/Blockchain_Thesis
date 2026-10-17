@@ -78,18 +78,24 @@ class CryptoService {
   /**
    * Hash transaction – chỉ hash các content fields.
    * KHÔNG include `signature` — hash là fingerprint của content, stable trước/sau khi ký.
-   * Công thức: SHA-256( JSON.stringify({from, to, amount, timestamp}) )
+   * Công thức: SHA-256( JSON.stringify({from, to, amount, timestamp [, txType, batteryData]}) )
+   *
+   * 2026-10-17 fix: giao dịch BatteryNFT có thêm `txType` + `batteryData` trong phần được băm,
+   * để chữ ký (ký trên tx.hash) bảo vệ cả payload pin. Trước đây sửa batteryData không làm
+   * chữ ký mất hiệu lực. Giao dịch thường (không có txType) giữ nguyên công thức cũ.
    * @param {Object} transaction
    * @returns {string} 64-char hex
    */
   hashTransaction(transaction) {
-    const transactionData = JSON.stringify({
+    const content = {
       from: transaction.from,
       to: transaction.to,
       amount: transaction.amount,
       timestamp: transaction.timestamp
-    });
-    return this.hash(transactionData);
+    };
+    if (transaction.txType !== undefined) content.txType = transaction.txType;
+    if (transaction.batteryData !== undefined) content.batteryData = transaction.batteryData;
+    return this.hash(JSON.stringify(content));
   }
 
   /**

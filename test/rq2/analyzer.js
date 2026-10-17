@@ -75,60 +75,31 @@ function stripComments(s) { return s.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, ''); }
  * real-codebase mutation runner (mutation_runner_real.js) can reuse the exact
  * same detection logic on a mutated copy, instead of re-implementing it.
  */
-function auditSrcDir(srcDir) {
+function auditSrcDir(srcDir, opts = {}) {
     function getLayer(filePath) {
         const rel = path.relative(srcDir, filePath);
         const top = rel.split(path.sep)[0];
         return Object.prototype.hasOwnProperty.call(LAYER_MAP, top) ? LAYER_MAP[top] : null;
     }
 
+    // Optional per-phase timing (experiment E1, Bảng 2 "chi phí kiểm tra từng tiêu chí"): when
+    // opts.timings is an object, the ms spent in each phase is added to it. The checks run as separate
+    // passes over the parsed files so each criterion can be timed after the graph is built; results are
+    // identical to the earlier single-pass version.
+    const timings = opts.timings || null;
+    const clock = () => process.hrtime.bigint();
+    const mark = (key, t0) => { if (timings) timings[key] = (timings[key] || 0) + Number(clock() - t0) / 1e6; };
+
+    // ---- Phase 0: read + strip comments + build dependency edges from require() ----
+    let t0 = clock();
     const allFiles = getAllJsFiles(srcDir);
     const edges = [];
-
-    let c2_illegal_sites = 0;
-    let c2_writeset_violations = 0;
-    const c3_surface_violations = [];
-
+    const parsed = [];
     for (const file of allFiles) {
         const raw = fs.readFileSync(file, 'utf8');
         const code = stripComments(raw);
-        const fileName = path.basename(file);
-        const layer = getLayer(file);
+        parsed.push({ file, code, fileName: path.basename(file), layer: getLayer(file) });
 
-        // ---- C2: unauthorised finalizeBlock calls (whitespace/newline-robust) ----
-        if (fileName !== C2_DEFINER && fileName !== C2_AUTHORISED_CALLER) {
-            const normalised = code.replace(/\s+/g, ' ');
-            const m = normalised.match(/\.\s*finalizeBlock\s*\(/g);
-            if (m) {
-                c2_illegal_sites += m.length;
-                console.error(`[C2 Violation] Unauthorised finalizeBlock call in: ${path.relative(srcDir, file)}`);
-            }
-        }
-
-        // ---- C2 write-set proxy: direct state-store mutation outside execution ----
-        if (layer !== null && layer >= 0 && layer !== EXECUTION_LAYER) {
-            const norm = code.replace(/\s+/g, ' ');
-            const muts = norm.match(/\.\s*(applyStateChange|applyBlock)\s*\(/g);
-            if (muts) {
-                c2_writeset_violations += muts.length;
-                console.error(`[C2 Write-set] Direct state mutation outside L3 in: ${path.relative(srcDir, file)}`);
-            }
-        }
-
-        // ---- C3 method surface: L2 (consensus) calls on the execution interface ----
-        if (layer === 2) {
-            const callRegex = /(?:this\.exec|executionInterface)\s*\.\s*([A-Za-z_$][\w$]*)\s*\(/g;
-            let cm;
-            while ((cm = callRegex.exec(code)) !== null) {
-                const method = cm[1];
-                if (!INTERFACE_SURFACE.has(method)) {
-                    c3_surface_violations.push({ file: fileName, method });
-                    console.error(`[C3 Surface] L2 calls non-interface method '${method}' in: ${path.relative(srcDir, file)}`);
-                }
-            }
-        }
-
-        // ---- Build dependency edges from require() ----
         const requireRegex = /require\(['"]([^'"]+)['"]\)/g;
         let match;
         while ((match = requireRegex.exec(code)) !== null) {
@@ -144,8 +115,57 @@ function auditSrcDir(srcDir) {
             }
         }
     }
+    mark('graph', t0);
 
+    // ---- C2: unauthorised finalizeBlock calls (whitespace/newline-robust) + write-set proxy ----
+    t0 = clock();
+    let c2_illegal_sites = 0;
+    let c2_writeset_violations = 0;
+    for (const { file, code, fileName, layer } of parsed) {
+        if (fileName !== C2_DEFINER && fileName !== C2_AUTHORISED_CALLER) {
+            const normalised = code.replace(/\s+/g, ' ');
+            const m = normalised.match(/\.\s*finalizeBlock\s*\(/g);
+            if (m) {
+                c2_illegal_sites += m.length;
+                console.error(`[C2 Violation] Unauthorised finalizeBlock call in: ${path.relative(srcDir, file)}`);
+            }
+        }
+        // write-set proxy: direct state-store mutation outside execution
+        if (layer !== null && layer >= 0 && layer !== EXECUTION_LAYER) {
+            const norm = code.replace(/\s+/g, ' ');
+            const muts = norm.match(/\.\s*(applyStateChange|applyBlock)\s*\(/g);
+            if (muts) {
+                c2_writeset_violations += muts.length;
+                console.error(`[C2 Write-set] Direct state mutation outside L3 in: ${path.relative(srcDir, file)}`);
+            }
+        }
+    }
+    mark('C2', t0);
+
+    // ---- C3 method surface (C3b): L2 (consensus) calls on the execution interface ----
+    t0 = clock();
+    const c3_surface_violations = [];
+    for (const { file, code, fileName, layer } of parsed) {
+        if (layer !== 2) continue;
+        const callRegex = /(?:this\.exec|executionInterface)\s*\.\s*([A-Za-z_$][\w$]*)\s*\(/g;
+        let cm;
+        while ((cm = callRegex.exec(code)) !== null) {
+            const method = cm[1];
+            if (!INTERFACE_SURFACE.has(method)) {
+                c3_surface_violations.push({ file: fileName, method });
+                console.error(`[C3 Surface] L2 calls non-interface method '${method}' in: ${path.relative(srcDir, file)}`);
+            }
+        }
+    }
+    mark('C3b', t0);
+
+    // ---- C1a ----
+    t0 = clock();
     let c1_violations = 0;
+    // Số cạnh liên tầng kỳ vọng trên src/ hiện tại: 39 (đều đi xuống, đều xuất phát từ L5 node/ hoặc routes/).
+    //   38 trước v3.0; cạnh thêm từ v3.0 là node/pbftNode → service/cooperationService (composition root
+    //   tạo CooperationService rồi tiêm vào PBFTService — requirement/v3.0/README.md R-01).
+    //   Danh sách đủ 39 cạnh: requirement/v3.1/Bo-sung-thuc-nghiem.md (ghi chú dưới Bảng 2).
     let interLayerEdges = 0;
     const c1_violation_details = [];
     for (const e of edges) {
@@ -158,7 +178,10 @@ function auditSrcDir(srcDir) {
             }
         }
     }
+    mark('C1a', t0);
 
+    // ---- C1b ----
+    t0 = clock();
     let c1b_violations = 0;
     const c1b_violation_details = [];
     for (const e of edges) {
@@ -168,7 +191,10 @@ function auditSrcDir(srcDir) {
             c1b_violation_details.push({ from: path.relative(srcDir, e.from), to: path.relative(srcDir, e.to) });
         }
     }
+    mark('C1b', t0);
 
+    // ---- C3a ----
+    t0 = clock();
     let c3_violations = 0;
     const c3_violation_details = [];
     for (const e of edges) {
@@ -177,6 +203,7 @@ function auditSrcDir(srcDir) {
             c3_violation_details.push({ from: path.relative(srcDir, e.from), to: path.relative(srcDir, e.to) });
         }
     }
+    mark('C3a', t0);
 
     return {
         allFiles, edges, interLayerEdges,
@@ -187,7 +214,47 @@ function auditSrcDir(srcDir) {
     };
 }
 
-module.exports = { auditSrcDir, LAYER_MAP, EXECUTION_LAYER, C2_DEFINER, C2_AUTHORISED_CALLER, INTERFACE_SURFACE };
+/*
+ * auditTestDir(testDir, srcDir) — C5 (requirement/v3.1/Bo-sung-thuc-nghiem.md, mutant M5): a test suite
+ * of an L2 module must not import a concrete L3 module. The subject of a test file is the module named
+ * by its first dot-segment (repo convention <module>.<topic>.test.js), located in srcDir by basename;
+ * imported modules are classified by the folder right after "src/" in the require path.
+ * Test files whose subject is not found in srcDir are listed as unmapped (not counted).
+ */
+function auditTestDir(testDir, srcDir) {
+    const byBase = new Map();
+    for (const f of getAllJsFiles(srcDir)) {
+        const top = path.relative(srcDir, f).split(path.sep)[0];
+        if (Object.prototype.hasOwnProperty.call(LAYER_MAP, top)) byBase.set(path.basename(f, '.js'), LAYER_MAP[top]);
+    }
+    const violations = [];
+    const unmapped = [];
+    let scanned = 0;
+    for (const file of getAllJsFiles(testDir).filter(f => f.endsWith('.test.js'))) {
+        scanned++;
+        const subject = path.basename(file).split('.')[0];
+        if (!byBase.has(subject)) { unmapped.push(path.basename(file)); continue; }
+        const subjectLayer = byBase.get(subject);
+        if (subjectLayer !== 2) continue;
+        const code = stripComments(fs.readFileSync(file, 'utf8'));
+        const re = /require\(['"]([^'"]+)['"]\)/g;
+        let m;
+        const seen = new Set();
+        while ((m = re.exec(code)) !== null) {
+            const parts = m[1].split('/');
+            const i = parts.lastIndexOf('src');
+            if (i < 0 || i + 1 >= parts.length) continue;
+            const top = parts[i + 1];
+            if (LAYER_MAP[top] === EXECUTION_LAYER && !seen.has(m[1])) {
+                seen.add(m[1]);
+                violations.push({ test: path.basename(file), subject, imports: parts.slice(i + 1).join('/') });
+            }
+        }
+    }
+    return { scanned, unmapped, c5_violations: violations.length, c5_violation_details: violations };
+}
+
+module.exports = { auditSrcDir, auditTestDir, LAYER_MAP, EXECUTION_LAYER, C2_DEFINER, C2_AUTHORISED_CALLER, INTERFACE_SURFACE };
 
 if (require.main === module) {
     runCli();

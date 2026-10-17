@@ -1,0 +1,111 @@
+{
+  "runId": "E4-20261018T114848Z",
+  "experimentId": "E4",
+  "startedAt": "2026-10-18T11:48:48.892Z",
+  "source": {
+    "commit": "2719f1d9ce6cc427c7f9c2fdecf5f15b5e3067db",
+    "branch": "complete-thesis-after-paper",
+    "dirty": true,
+    "dirtyFileCount": 52
+  },
+  "machine": {
+    "documented": "docs/environment/moi-truong-trien-khai.md §2 (Bảng cấu hình phần cứng)",
+    "measured": {
+      "cpuModel": "12th Gen Intel(R) Core(TM) i5-12600K",
+      "logicalCpus": 16,
+      "totalMemGiB": 31.7,
+      "platform": "win32",
+      "osRelease": "10.0.22000",
+      "arch": "x64",
+      "node": "v20.18.0"
+    }
+  },
+  "config": {
+    "srcDir": "test\\rq2\\src",
+    "digest": {
+      "warmupCalls": 2000,
+      "rounds": 20,
+      "samplesPerRound": 3000,
+      "records": 500,
+      "source": "§5.2 S1; records: rq3_overhead.js:20"
+    },
+    "dispatch": {
+      "rounds": 20,
+      "callsPerRound": 200000,
+      "source": "§5.2 S2; calls: rq3_overhead.js:135"
+    },
+    "pipeline": {
+      "blocks": 200,
+      "txPerBlock": 10,
+      "txType": "BATTERY_MINT",
+      "runsPerVariant": 10,
+      "order": "A, C, B interleaved per run",
+      "source": "§5.2 S3; runs: user decision 2026-10-18 (doc §9.3 S1 says 5)"
+    },
+    "gates": {
+      "covPercent": 5,
+      "budgetMs": 10,
+      "source": "§10.2, Bảng 5"
+    },
+    "fixture": {
+      "nominalCapacity": 75,
+      "maxCycle": 500,
+      "manufacturer": "ACME",
+      "ts": 1700000000000,
+      "source": "test/rq2/c4_scenario_runner.js battery()"
+    }
+  },
+  "command": "test\\experiments\\e4-overhead-pipeline.js",
+  "finishedAt": "2026-10-18T11:49:25.992Z",
+  "summary": {
+    "digestMsPerBlock": {
+      "mean": 0.5591066416666751,
+      "p95": 0.762,
+      "p99": 1.0954,
+      "roundsPassingCovGate": "0/20"
+    },
+    "dispatchNsPerBlock": {
+      "mean": 2.5940250000000002,
+      "std": 4.47267827003428,
+      "max": 15.435
+    },
+    "variantA": {
+      "p50": 1.0537100000000001,
+      "p95": 2.13611,
+      "p99": 2.4249700000000005,
+      "meanPerBlockMs": 1.1143939499999997,
+      "blocksPerSecond": 897.4397979413477
+    },
+    "variantC": {
+      "p50": 0.009059999999999999,
+      "p95": 0.013690000000000003,
+      "p99": 0.0206,
+      "meanPerBlockMs": 0.009770049999999995,
+      "blocksPerSecond": 105301.89946934508
+    },
+    "variantB": {
+      "p50": 0.005209999999999999,
+      "p95": 0.01033,
+      "p99": 0.023159999999999997,
+      "meanPerBlockMs": 0.007538550000000001,
+      "blocksPerSecond": 131330.77242378952
+    },
+    "variantA_p99WithinBudget": true,
+    "b3": {
+      "deltaC4_AminusC_msPerBlock": 1.1046238999999998,
+      "deltaAbstraction_CminusB_msPerBlock": 0.0022314999999999948,
+      "wilcoxon_A_vs_C": {
+        "n": 10,
+        "Wplus": 55,
+        "p": 0.001953125,
+        "minAchievableP": 0.001953125
+      },
+      "wilcoxon_C_vs_B": {
+        "n": 10,
+        "Wplus": 55,
+        "p": 0.001953125,
+        "minAchievableP": 0.001953125
+      }
+    }
+  }
+}

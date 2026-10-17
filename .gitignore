@@ -1,7 +1,12 @@
 # Node.js
 node_modules/
 package-lock.json
+# v3.1 (O-06): Dockerfile của cụm dùng `npm ci` nên cần lock file này trong repo
+!test/docker-cluster/package-lock.json
 .env
+# v3.1 (O-02): khóa riêng ECDSA của node (dạng PEM rõ) — không bao giờ commit
+**/node-key.json
+**/node-key.json.invalid-*
 .DS_Store
 *.log
 *.tmp
@@ -36,3 +41,5 @@ build/
 .claude/
 CLAUDE.md
 .codecompass/
+# Thư mục tạm của thực nghiệm E2 (tự xóa sau mỗi lần chạy)
+test/experiments/.tmp-*/

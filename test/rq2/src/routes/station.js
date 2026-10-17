@@ -150,7 +150,7 @@ module.exports = function stationRouter(node) {
                 if (bId === batteryId) { node.slots.set(slotId, null); break; }
             }
 
-            node.mempool.addTransaction(tx);
+            node._submitStationTx(tx);
             return res.json({ success: true, txHash: tx.hash });
         } catch (err) {
             logError('[Station Route] /release-battery error:', err);

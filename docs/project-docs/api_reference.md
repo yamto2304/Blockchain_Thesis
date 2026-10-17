@@ -223,7 +223,14 @@ Kiểm tra tính hợp lệ của một block (PBFT mode mặc định).
 
 ### `POST /blockchain/sync`
 
-Đồng bộ blockchain thủ công với peer data được gửi vào. Áp dụng Longest Chain Rule (dùng cho PoW-compatible sync, không dùng cho PBFT sync — PBFTNode override version này).
+Đồng bộ blockchain thủ công với peer data được gửi vào.
+
+v3.0: chuỗi peer phải qua `validatePeerChain`. Trên PBFTNode, đây là `validatePeerBlocksPBFT`: hash khối khớp nội dung, ≥ 2f+1 chữ ký COMMIT hợp lệ của các validator khác nhau. Sau đó `syncFromPeer` **chỉ nối thêm** khối mới:
+- phần đầu chuỗi peer phải trùng chuỗi local, nếu không thì từ chối;
+- `lastAppHash` của mỗi khối phải bằng appHash local;
+- mỗi khối được thực thi qua `finalizeBlock`.
+
+Khối đã commit không bao giờ bị thay. Node không chạy PBFT vẫn thay cả chuỗi.
 
 **Request body:**
 ```json
@@ -247,6 +254,35 @@ Kiểm tra tính hợp lệ của một block (PBFT mode mặc định).
 | Code | Mô tả |
 |---|---|
 | `400` | `peerBlocks` array is required |
+
+---
+
+### `POST /transactions` ★ v3.0
+
+Tạo giao dịch **không ký** từ `{fromAddress, toAddress, amount, data?}`, thêm vào mempool và broadcast. Dùng cho thực nghiệm đo throughput/latency. Giao dịch có cả `from/to` lẫn `fromAddress/toAddress`; `hash = sha256(from + to + amount + Date.now())`.
+
+**Request body:**
+```json
+{ "fromAddress": "a", "toAddress": "b", "amount": 1 }
+```
+
+**Response:**
+```json
+{ "success": true, "transaction": { "id": "tx-…", "from": "a", "to": "b", "amount": 1, "hash": "…", "status": "pending" }, "mempoolSize": 1 }
+```
+
+**Errors:**
+| Code | Mô tả |
+|---|---|
+| `400` | Thiếu `fromAddress`, `toAddress` hoặc `amount`; `amount <= 0`; mempool từ chối (ví dụ `Transaction already committed`) |
+
+---
+
+### `GET /transactions` ★ v3.0
+
+Tối đa 100 giao dịch trong mempool theo thứ tự FIFO.
+
+**Response:** `{ "success": true, "transactions": [ … ], "count": 1, "nodeId": "1" }`
 
 ---
 
@@ -390,7 +426,7 @@ Balance của một địa chỉ cụ thể (tính từ blockchain).
 
 ### `POST /wallet/transaction`
 
-Tạo transaction mới (ký ECDSA) và thêm vào mempool. Dùng cho giao dịch thông thường trong cùng node.
+Tạo transaction mới (ký ECDSA), thêm vào mempool và broadcast qua gossip (v3.0; trước đó giao dịch không vào được mempool). Mempool trả `400` nếu giao dịch đã commit.
 
 **Request body:**
 ```json
@@ -505,7 +541,7 @@ Lấy Stealth Address công khai (scan key + spend key) của một ví. Publish
 
 ### `POST /wallet/send-anonymous`
 
-Gửi Anonymous Transaction dùng Stealth Address (ECDH OTA). Người ngoài không thể liên kết `to` address với receiver.
+Gửi Anonymous Transaction dùng Stealth Address (ECDH OTA). Người ngoài không thể liên kết `to` address với receiver. v3.0: giao dịch được thêm vào mempool **và broadcast** qua gossip.
 
 **Request body:**
 ```json
@@ -582,21 +618,41 @@ Quét blockchain tìm các Stealth TX thuộc về wallet (dùng scan private ke
 
 Trạng thái hiện tại của PBFT state machine. Dùng cho benchmark script và monitoring.
 
-**Response:**
+**Response (v3.0):**
 ```json
 {
   "success": true,
-  "pbft": {
-    "view": 0,
+  "status": {
+    "nodeId": "2",
+    "view": 1,
     "sequence": 5,
-    "primaryNode": "node-3000",
     "isPrimary": true,
-    "prepareVotes": { "node-3001": true, "node-3002": true },
-    "commitVotes":  { "node-3001": true, "node-3002": true, "node-3003": true },
-    "pendingBlockIndex": 6
-  }
+    "primaryIndex": 1,
+    "currentPrimaryNode": "2",
+    "isActive": false,
+    "totalNodes": 4,
+    "f": 1,
+    "requiredVotes": 3,
+    "hasPendingBlock": false,
+    "pendingBlockIndex": null,
+    "pendingBlockSeq": null,
+    "currentPrepareVotes": 0,
+    "currentCommitVotes": 0,
+    "consensusMode": "equal_weight_pbft",
+    "weightedQuorum": 0.6666666666666666
+  },
+  "nodeId": "2"
 }
 ```
+
+> [!IMPORTANT]
+> **Thay đổi không tương thích (v3.0):** trạng thái nằm trong trường `status` (trước là `pbft`), có thêm `nodeId` ở ngoài. `currentPrimaryNode` là **nodeId thật** của primary (trước là chuỗi `node-{index}`). `primaryIndex` là vị trí (0-based) của primary trong `KNOWN_VALIDATORS` đã sắp. `consensusMode` là `weighted_poc_bft` chỉ khi bật `POC_BFT.WEIGHTED_QUORUM_ENABLED`.
+> v3.1 (O-13): `requiredVotes` = kích thước quorum q = ⌈(n+f+1)/2⌉, bằng 2f+1 khi n = 3f+1.
+
+**Errors:**
+| Code | Mô tả |
+|---|---|
+| `500` | `PBFT service not available` |
 
 ---
 
@@ -703,13 +759,16 @@ Nhận COMMIT message.
 {
   "type": "VIEW-CHANGE",
   "newView": 1,
-  "senderId": "node-3001",
-  "signature": "hexsig..."
+  "senderId": "2",
+  "reason": "ROUND_TIMEOUT",
+  "signature": "base64sig..."
 }
 ```
 Response: `{ "success": true, "result": { ... } }`
 
-**Chế độ 2 – Trigger view change từ node hiện tại (body rỗng):**
+> v3.0: `senderId` phải thuộc `KNOWN_VALIDATORS`, chữ ký **bắt buộc** (ký trên `{type, newView, senderId, reason}`, và digest khối đang khoá nếu có). Thiếu chữ ký hoặc public key thì `result.accepted = false`.
+
+**Chế độ 2 – Trigger view change từ node hiện tại (body rỗng):** node tự ký và gửi **1 phiếu** VIEW-CHANGE; cần ≥ 2f+1 phiếu mới đổi view.
 ```json
 {}
 ```
@@ -753,7 +812,7 @@ Tổng hợp số liệu benchmark realtime: TPS, latency, mempool. Dùng cho be
 
 **Cách đo:**
 - **TPS:** đếm TX trong blocks commit trong `windowMs` giây gần nhất
-- **Latency:** `avg(tx.committedAt - tx.submittedAt)` của 10 blocks cuối (chỉ TX có đủ cả 2 timestamps)
+- **Latency:** `avg(commitTime - submitTime)` của 10 blocks cuối. v3.0: `commitTime = block.committedAt` (fallback `tx.committedAt` cho khối cũ), `submitTime = tx.submittedAt` (fallback `tx.timestamp`)
 
 **Response:**
 ```json
@@ -780,7 +839,7 @@ Tổng hợp số liệu benchmark realtime: TPS, latency, mempool. Dùng cho be
   }
 }
 ```
-> `latency.avgMs = null` nếu chưa có TX nào có `committedAt`.
+> `latency.avgMs = null` nếu chưa có khối nào có thời điểm commit.
 
 **Config** (`src/config/global.js`):
 ```javascript
@@ -803,9 +862,27 @@ Thống kê storage: số wallets, blocks, mempool TX, network nodes.
     "mempoolTransactions": 2,
     "networkNodes": 4,
     "path": "./data/node-3000"
-  }
+  },
+  "lastBlock": { "index": 11, "hash": "9f2c…", "appHash": "3b7e…" }
 }
 ```
+> v3.0: thêm `lastBlock` (`null` nếu chuỗi rỗng).
+
+---
+
+### `GET /database/appHash/:index` ★ v3.0
+
+`hash` và `appHash` của khối có `index`. Dùng để so trạng thái thực thi giữa các node (thực nghiệm C4).
+
+**Response:**
+```json
+{ "success": true, "index": 5, "hash": "9f2c…", "appHash": "3b7e…" }
+```
+
+**Errors:**
+| Code | Mô tả |
+|---|---|
+| `404` | `Block not found` |
 
 ---
 
@@ -1006,6 +1083,8 @@ Broadcast một block mới đến toàn mạng.
 }
 ```
 
+> **v3.1 (O-07):** trên node PBFT, khối nhận qua `NEW_BLOCK` **không được nối vào chuỗi**. Nếu `index` ≥ độ dài chuỗi local, node chỉ chạy đồng bộ có kiểm chứng từ peer (`validatePeerChain`: verify ECDSA `commitProofs`, rồi `syncFromPeer` qua `finalizeBlock`). Response vẫn `success: true` vì route chỉ phát tin, không có nghĩa là khối đã được nhận.
+
 ---
 
 ### `POST /gossip/transactions`
@@ -1197,6 +1276,8 @@ Danh sách `MESSAGE_TYPES` hợp lệ trong Gossip protocol (`broadcastService.j
 > Các endpoint read (`GET /:id`, `/owner/:nodeId`, `/cs/:nodeId`) hoạt động trên bất kỳ node nào có battery state đã được sync.
 >
 > **★ v2.3.1 — Tất cả write operations là async.** TX được submit vào mempool → PBFT consensus → ExecutionEngine validate → block finalize. Kết quả phản ánh trong state sau ~2–5s.
+>
+> **v3.1 (O-09):** TX pin được thêm vào mempool của trạm **và gossip tới các peer** (`StationNode._submitStationTx`), nên lên chuỗi được dù trạm không phải primary. Mempool và `WalletService` chấp nhận `amount = 0` khi TX có `txType`. Giao dịch thường vẫn yêu cầu `amount > 0`.
 
 ### `POST /battery/mint`
 

@@ -3,6 +3,25 @@
  * Provides common logging functions with emoji and timestamp
  */
 
+// v3.1 (fix O-10): mức log — error < warn < info < debug. Mặc định 'debug' (in tất cả, giữ hành vi cũ
+//   cho test/app.js); pbftNode CLI đặt theo --log-level. BENCHMARK=1 vẫn tắt riêng logInfo như trước.
+const LEVELS = { error: 0, warn: 1, info: 2, debug: 3 };
+let currentLevel = LEVELS.debug;
+
+/**
+ * Đặt mức log. Giá trị không hợp lệ → giữ nguyên mức hiện tại.
+ * @param {'error'|'warn'|'info'|'debug'} level
+ * @returns {boolean} true nếu đã đổi
+ */
+function setLogLevel(level) {
+    const v = LEVELS[String(level).toLowerCase()];
+    if (v === undefined) return false;
+    currentLevel = v;
+    return true;
+}
+
+const enabled = (level) => LEVELS[level] <= currentLevel;
+
 /**
  * Get current timestamp in format: 2024-01-01 10:30:45
  * @returns {string} Formatted timestamp
@@ -26,7 +45,7 @@ function getTimestamp() {
  */
 function logInfo(message, ...args) {
     //Remove log when running benchmark
-    if (process.env.BENCHMARK === '1') return;
+    if (process.env.BENCHMARK === '1' || !enabled('info')) return;
     const timestamp = getTimestamp();
     console.log(`[${timestamp}] ℹ️  ${message}`, ...args);
 }
@@ -47,6 +66,7 @@ function logError(message, ...args) {
  * @param {...any} args - Additional arguments
  */
 function logWarning(message, ...args) {
+    if (!enabled('warn')) return;
     const timestamp = getTimestamp();
     console.warn(`[${timestamp}] ⚠️  ${message}`, ...args);
 }
@@ -57,6 +77,7 @@ function logWarning(message, ...args) {
  * @param {...any} args - Additional arguments
  */
 function logDebug(message, ...args) {
+    if (!enabled('debug')) return;
     const timestamp = getTimestamp();
     console.log(`[${timestamp}] 🐛 ${message}`, ...args);
 }
@@ -67,6 +88,7 @@ function logDebug(message, ...args) {
  * @param {...any} args - Additional arguments
  */
 function logSuccess(message, ...args) {
+    if (!enabled('info')) return;
     const timestamp = getTimestamp();
     console.log(`[${timestamp}] ✅ ${message}`, ...args);
 }
@@ -77,5 +99,6 @@ module.exports = {
     logWarning,
     logDebug,
     logSuccess,
+    setLogLevel,
     getTimestamp
 };

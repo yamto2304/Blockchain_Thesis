@@ -122,8 +122,7 @@ sequenceDiagram
     PBFT->>PBFT: proposeBlock(txs)
     Note over PBFT,Peers: PBFT 3-phase consensus (see §2)
     PBFT->>PBFT: block.committedAt = Date.now() ← latency end
-    PBFT->>L0: broadcast NEW_BLOCK (with commitProofs)
-    L0->>Peers: gossip block
+    Note over PBFT,Peers: mỗi node tự commit khi đủ quorum COMMIT — không phát NEW_BLOCK (v3.0). v3.1 (O-07): NEW_BLOCK nhận được chỉ kích hoạt sync có kiểm chứng
     Peers-->>User: ✅ Transaction confirmed
 ```
 
@@ -168,10 +167,10 @@ Normal TX:
   to:        "addr_hex_64",    // regular address
   amount:    100,
   timestamp: 1706185200000,
-  hash:      "sha256_hex_64",  // = SHA-256({from,to,amount,timestamp})
+  hash:      "sha256_hex_64",  // = SHA-256({from,to,amount,timestamp}); TX pin thêm txType, batteryData (v3.0)
   signature: "base64_ecdsa",   // = ECDSA_sign(tx.hash, privKey)
   submittedAt: 1706185200000,  // latency tracking
-  committedAt: null            // set khi block committed
+  committedAt: null            // v3.0: không còn ghi vào TX — thời điểm commit nằm ở block.committedAt
 }
 
 Stealth TX (thêm):
@@ -219,25 +218,26 @@ Primary Node (P)                   Backup Nodes (B1, B2, B3)
       │         {type: COMMIT, signature}  │
       │                                    │
       │     [4] collect 2f+1 COMMITs       │
+      │       khớp digest (v3.0)           │
       │     • verify each COMMIT.signature │
       │     • block.commitProofs = [       │
       │         {nodeId, signature}, ...   │
       │       ]                            │
       │     • _handlePBFTCommit(block)     │
-      │       ★[v2.4] blockchain.addBlock()│
-      │         (L1: chỉ push block)       │
-      │       ★[v2.4] executionEngine      │
+      │       block.committedAt = now      │
+      │       ★[v3.0] _finalizeCommitted   │
+      │         Block() → executionEngine  │
       │         .finalizeBlock(block,      │
       │          block.contractResults)    │
       │         → applyStateChange()       │
       │         → block.appHash =          │
       │           _computeStateRoot()      │
-      │       → tx.committedAt = now       │
-      │     • broadcast NEW_BLOCK          │
-      ├──────────────────────────────────>│
-      │         {type: NEW_BLOCK}          │
-      │         block with commitProofs    │
-      │         + contractResults          │
+      │       → blockchain.addBlock()      │
+      │       → mempool.removeMined        │
+      │         Transactions()             │
+      │     (không broadcast NEW_BLOCK —   │
+      │      mỗi node tự commit khi đủ     │
+      │      quorum COMMIT)                │
       │                                    │
       │     ✅ Block FINALIZED             │
 ```
@@ -310,33 +310,29 @@ graph TB
         B -->|6. Update connections| F[Full Mesh Network]
     end
 
-    subgraph "LAYER 1 - PBFT Sync (PBFTNode)"
-        F -->|7. syncOnStartup| G[Fetch peer blockchains]
-        G -->|8. validatePeerBlocksPBFT| H{commitProofs valid?}
-        H -->|≥2f+1 valid signatures| I[Accept peer chain]
-        H -->|Invalid| J[Reject - keep local]
-        I -->|9. Replace blockchain| K[Blockchain updated]
-    end
-
-    subgraph "LAYER 1 - Manual Sync (POST /blockchain/sync)"
-        F -->|POST /blockchain/sync| L[blockchain.syncWithPeerData]
-        L -->|validatePeerBlocks PoW-style| M{Peer chain longer?}
-        M -->|Yes + valid| N[Replace blockchain]
-        M -->|No| O[Keep local]
-        style L fill:#ffebcc
-        style M fill:#ffebcc
+    subgraph "LAYER 1 - Chain Sync (v3.0: startup / gossip sync / POST /blockchain/sync / onNeedSync)"
+        F -->|7. Fetch longer peer chain| G[blockchain.validatePeerChain]
+        G -->|validatePeerBlocksPBFT| H{hash khớp nội dung + ≥2f+1 COMMIT hợp lệ từ validator khác nhau?}
+        H -->|No| J[Reject - keep local]
+        H -->|Yes| P1{Prefix peer == chuỗi local?}
+        P1 -->|No| J
+        P1 -->|Yes| P2[syncFromPeer: với mỗi khối mới]
+        P2 --> P3{block.lastAppHash == appHash local?}
+        P3 -->|No| P4[Dừng nối - C4 sync]
+        P3 -->|Yes| P5[onSyncedBlock → _finalizeCommittedBlock → finalizeBlock]
+        P5 --> P6[Nối khối + xóa TX khỏi mempool]
     end
 
     subgraph "LAYER 2 - Mempool Sync"
         F -->|10. Request mempool| P[Mempool Service]
         P -->|11. Merge transactions| Q{New transactions?}
-        Q -->|Yes| R[addTransaction - dedup]
+        Q -->|Yes| R[addTransaction - dedup, từ chối TX đã commit]
         Q -->|No| S[Skip]
         R -->|12. Sort by timestamp| T[FIFO Queue]
     end
 ```
 
-> ⚠️ **POST /blockchain/sync** dùng PoW-style validation, không verify commitProofs. Chỉ dùng `syncOnStartup()` cho PBFT nodes.
+> **v3.0:** cả 3 đường sync (khởi động, `blockchain_sync_request` của gossip, `POST /blockchain/sync`) và catch-up khi tụt chuỗi (`onNeedSync`) đều dùng cùng cổng kiểm tra PBFT, và **chỉ nối thêm**. Khối đã commit không bao giờ bị thay. Mỗi khối nhận qua sync được thực thi bằng đúng đường commit (`finalizeBlock`) và tự tính lại appHash tại local.
 
 ---
 
@@ -463,7 +459,7 @@ ANTI-LOOP MECHANISM:
 
 | Type | Purpose | Data Flow |
 |------|---------|-----------| 
-| `NEW_BLOCK` | Thông báo block mới | PBFTNode → All Peers |
+| `NEW_BLOCK` | Thông báo block mới. v3.1 (O-07): node PBFT không nối khối này, chỉ coi là tín hiệu để sync có kiểm chứng | `POST /gossip/blocks`, miningNode (PoW) → All Peers |
 | `NEW_TRANSACTION` | Phát tán giao dịch | User → All Peers |
 | `PEER_ANNOUNCEMENT` | Khám phá node mới | New Node → All Peers |
 | `CHAIN_SYNC` | Đồng bộ blockchain | Node ↔ Node |
@@ -507,8 +503,8 @@ PBFT Propose Block
     │                                         ▼                    ▼                  ▼
     │                                      [TX Array]    [Block+commitProofs]   [All Peers]
     │                                                         │
-    │                                                         │ addBlock()
-    │                                                         │ tx.committedAt = now
+    │                                                         │ finalizeBlock() → addBlock()
+    │                                                         │ block.committedAt = now (v3.0)
     │                                                         ▼
     │                                                     [Blockchain]
     │
@@ -566,8 +562,7 @@ sequenceDiagram
     PBFT->>PBFT: proposeBlock(txs)
     Note over PBFT,Peers: PBFT 3-phase consensus (see §2)
     PBFT->>PBFT: block.committedAt = Date.now() ← latency end
-    PBFT->>L0: broadcast NEW_BLOCK (with commitProofs)
-    L0->>Peers: gossip block
+    Note over PBFT,Peers: mỗi node tự commit khi đủ quorum COMMIT — không phát NEW_BLOCK (v3.0). v3.1 (O-07): NEW_BLOCK nhận được chỉ kích hoạt sync có kiểm chứng
     Peers-->>User: ✅ Transaction confirmed
 ```
 
@@ -593,12 +588,13 @@ PBFT: {
   // require: 2f+1 = 3 votes for PREPARE/COMMIT
 }
 
-POC_BFT: {                           // ★ v2.3
-  ENABLED:                 true,
-  WEIGHTED_QUORUM_THRESHOLD: 0.6667, // 2/3 by CS weight
+POC_BFT: {                           // v3.0
+  WEIGHTED_QUORUM_ENABLED: false,    // tắt mặc định → quorum = 2f+1 phiếu khớp digest
+  WEIGHTED_QUORUM:         2/3,      // ngưỡng khi bật quorum trọng số
   HANDOFF_CS_CAP:          0.3,      // Fix B: max external cert CS
-  WEIGHT_SNAPSHOT_DELAY:   5,        // blocks before snapshot used
-}
+  WEIGHT_SNAPSHOT_DELAY:   10,       // snapshot tại block.index − 1 − 10
+  KNOWN_VALIDATORS:        { '1': null, '2': null, '3': null, '4': null },  // whitelist + ánh xạ nodeId → index
+}                                    // JAIL_BLOCKS đã gỡ 2026-10-18 (không còn jail)
 
 METRICS: {
   TPS_WINDOW_MS: 10000       // rolling window cho TPS measurement

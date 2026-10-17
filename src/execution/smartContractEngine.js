@@ -51,15 +51,20 @@ class SmartContractEngine {
      * TX có contract invalid → throw ContractError.
      *
      * @param {Object} tx
+     * @param {Map<string, Object>} [pendingStates] - trạng thái đã thay đổi bởi các TX trước
+     *   trong CÙNG khối (2026-10-17). Không truyền → đọc trạng thái đã commit.
      * @returns {{ success: boolean, stateChange?: Object, events?: Array }}
      * @throws {ContractError}
      */
-    async execute(tx) {
+    async execute(tx, pendingStates = null) {
         try {
             const contract = this.registry.get(tx.txType);
             if (!contract) return { success: true }; // pass-through TX bình thường
 
-            const currentState = this.stateStore.getBattery(tx.batteryData?.batteryId);
+            const batteryId = tx.batteryData?.batteryId;
+            const currentState = (pendingStates && pendingStates.has(batteryId))
+                ? pendingStates.get(batteryId)
+                : this.stateStore.getBattery(batteryId);
             const result = contract.execute(tx, currentState);
 
             if (!result.valid) {
@@ -86,11 +91,18 @@ class SmartContractEngine {
      */
     async executeBlock(block) {
         const results = [];
+        // 2026-10-17 fix: các TX sau trong cùng khối phải thấy trạng thái do TX trước tạo ra
+        // (vd. MINT rồi DEPOSIT cùng một pin). Trước đây mọi TX đều đọc trạng thái đã commit.
+        // Overlay chỉ tồn tại trong lần chạy này — store thật không bị ghi (vẫn là dry-run).
+        const pendingStates = new Map();
         for (const tx of (block.transactions || [])) {
             if (!tx || !tx.txType) continue;
             if (!this.registry.has(tx.txType)) continue; // skip non-contract TXs
 
-            const result = await this.execute(tx); // throws ContractError nếu invalid
+            const result = await this.execute(tx, pendingStates); // throws ContractError nếu invalid
+            if (result.stateChange && result.stateChange.batteryId) {
+                pendingStates.set(result.stateChange.batteryId, result.stateChange);
+            }
             if (result.stateChange) {
                 results.push({
                     txHash:      tx.hash,

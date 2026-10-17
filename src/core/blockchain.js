@@ -1,6 +1,6 @@
 let sha256 = require('js-sha256')
 const { Block } = require('./block')
-const { GENESIS_PREVIOUS_HASH, MINING } = require('../config/global')
+const { GENESIS_PREVIOUS_HASH, MINING, POC_BFT } = require('../config/global')
 const { logInfo, logError } = require('../utils/logger');
 const { computeBlockHash } = require('../utils/blockHash');
 
@@ -15,6 +15,20 @@ class Blockchain {
         this.nodeId = null
         // v2.4 (T-15): ExecutionEngine callback to rebuild state after blocks are loaded
         this.onBlocksRestored = null;
+
+        // 2026-10-17: hook cho đồng bộ chuỗi từ peer.
+        //   peerChainValidator(blocks) → boolean: PBFTNode gắn validatePeerBlocksPBFT (commitProofs + ECDSA).
+        //                                Không gắn → dùng validatePeerBlocks (chỉ kiểm tra liên kết).
+        //   onSyncedBlock(block):        PBFTNode gắn — thực thi khối nhận qua sync bằng ĐÚNG đường commit
+        //                                (ExecutionEngine.finalizeBlock, f_commit của C2). Xem syncFromPeer().
+        this.peerChainValidator = null;
+        this.onSyncedBlock = null;
+
+        // 2026-10-17: chỉ mục hash giao dịch đã commit (chống phát lại / đề xuất lại giao dịch cũ).
+        //   Dựng lười trong hasTransaction(); tự dựng lại khi this.blocks bị thay mảng khác.
+        this._txIndex = new Set();
+        this._txIndexBlocks = null;
+        this._txIndexLen = 0;
 
         if (genesisBlock) {
             this.addBlock(genesisBlock)
@@ -122,8 +136,118 @@ class Blockchain {
         return block
     }
 
+    /**
+     * Tạo khối mới cho luồng PBFT — KHÔNG đào PoW (2026-10-17 fix).
+     * block.hash để trống; PBFTService.propose() gán block.hash = computeBlockHash(block)
+     * sau khi đã gắn view/sequence/weightSnapshot/contractResults.
+     * @param {Object[]} transactions
+     * @returns {Block}
+     */
+    createPBFTBlock(transactions) {
+        const block = new Block()
+        block.setTransactions(transactions)
+        const previousBlock = this.getPreviousBlock()
+        block.index = this.blocks.length
+        block.previousHash = previousBlock.hash
+        return block
+    }
+
     getPreviousBlock() {
         return this.blocks[this.blocks.length - 1]
+    }
+
+    /**
+     * Giao dịch có hash này đã nằm trong chuỗi chưa (2026-10-17).
+     * Chỉ mục được cập nhật tăng dần khi chuỗi chỉ được nối thêm, và dựng lại toàn bộ
+     * khi this.blocks bị thay bằng mảng khác (sync/restore).
+     * @param {string} txHash
+     * @returns {boolean}
+     */
+    hasTransaction(txHash) {
+        if (!txHash) return false
+        if (this._txIndexBlocks !== this.blocks || this._txIndexLen > this.blocks.length) {
+            this._txIndex = new Set()
+            this._txIndexBlocks = this.blocks
+            this._txIndexLen = 0
+        }
+        for (let i = this._txIndexLen; i < this.blocks.length; i++) {
+            for (const tx of (this.blocks[i].transactions || [])) {
+                if (tx && tx.hash) this._txIndex.add(tx.hash)
+            }
+        }
+        this._txIndexLen = this.blocks.length
+        return this._txIndex.has(txHash)
+    }
+
+    /**
+     * Kiểm tra chuỗi từ peer: dùng peerChainValidator nếu đã gắn (PBFT), nếu không thì
+     * chỉ kiểm tra liên kết (2026-10-17).
+     */
+    validatePeerChain(peerBlocks) {
+        if (typeof this.peerChainValidator === 'function') {
+            return this.peerChainValidator(peerBlocks)
+        }
+        return this.validatePeerBlocks(peerBlocks)
+    }
+
+    /**
+     * Đồng bộ chuỗi từ peer (2026-10-17). Gọi SAU validatePeerChain — commit certificate (≥2f+1
+     * COMMIT có chữ ký) của từng khối đã được kiểm tra, tức mạng đã đạt COMMITTED cho các khối này.
+     *
+     * Có onSyncedBlock (node PBFT) → CHỈ NỐI THÊM:
+     *   1. Phần đầu chuỗi peer phải trùng chuỗi local (cùng hash từng khối). Khác → từ chối: khối đã
+     *      commit không bao giờ bị thay (tính chất an toàn của PBFT). Node đã lệch chuỗi phải xoá dữ
+     *      liệu và đồng bộ lại từ đầu, thay vì âm thầm ghi đè.
+     *   2. Mỗi khối mới, theo thứ tự:
+     *      - C4: header.lastAppHash phải bằng appHash local của khối liền trước (giá trị node TỰ TÍNH).
+     *        Lệch → dừng đồng bộ (state local khác mạng).
+     *      - Thực thi qua onSyncedBlock → ExecutionEngine.finalizeBlock — đường commit duy nhất (C2);
+     *        appHash của khối được tính lại tại local, không lấy giá trị peer gửi.
+     *      - Nối vào chuỗi.
+     *   Trước đây (bản 2026-10-17 trước) đường này thay cả chuỗi rồi rebuildState từ đầu — một đường thay
+     *   đổi state thứ hai đi vòng qua finalizeBlock, đúng kiểu state-sync paper chỉ ra ở leaderberry.
+     * Không có onSyncedBlock (node không chạy PBFT): giữ hành vi cũ — thay chuỗi.
+     *
+     * @param {Object[]} peerBlocks
+     * @returns {Promise<boolean>} true nếu chuỗi local thay đổi
+     */
+    async syncFromPeer(peerBlocks) {
+        if (typeof this.onSyncedBlock !== 'function') {
+            this.blocks = peerBlocks
+            if (this.storage) await this.saveToStorage()
+            return true
+        }
+
+        const localLen = this.blocks.length
+        if (!Array.isArray(peerBlocks) || peerBlocks.length <= localLen) return false
+        for (let i = 0; i < localLen; i++) {
+            if (peerBlocks[i]?.hash !== this.blocks[i].hash) {
+                logError(`❌ [sync] Node ${this.nodeId}: peer chain diverges from local at block ${i} — refusing to replace committed blocks`)
+                return false
+            }
+        }
+
+        let appended = 0
+        for (let i = localLen; i < peerBlocks.length; i++) {
+            const block = peerBlocks[i]
+            const tip = this.blocks[this.blocks.length - 1]
+            // Đường commit PBFT có thể đã nối khối này trong lúc đang đồng bộ → dừng, không nối trùng
+            if (block.index !== this.blocks.length || block.previousHash !== tip.hash) break
+
+            const localAppHash = tip.appHash ?? null
+            if (localAppHash !== null && (block.lastAppHash ?? null) !== localAppHash) {
+                logError(`❌ [C4][sync] Node ${this.nodeId}: block ${block.index} lastAppHash=${String(block.lastAppHash).slice(0, 16)}… ≠ local appHash=${localAppHash.slice(0, 16)}… — stop syncing`)
+                break
+            }
+
+            await this.onSyncedBlock(block)
+            this.blocks.push(block)
+            appended++
+        }
+
+        if (appended > 0 && this.storage) await this.saveToStorage()
+        if (appended > 0) logInfo(`✅ [sync] Node ${this.nodeId}: appended ${appended} block(s) via finalizeBlock`)
+        return appended > 0
     }
 
     /**
@@ -182,11 +306,11 @@ class Blockchain {
             if (peerBlocks.length > this.blocks.length) {
                 logInfo(`🔄 Node ${this.nodeId}: Peer has ${peerBlocks.length} blocks, I have ${this.blocks.length}`)
 
-                // Kiểm tra tính hợp lệ của peer blocks
-                if (this.validatePeerBlocks(peerBlocks)) {
-                    this.blocks = peerBlocks
-                    synced = true
-                    logInfo(`✅ Node ${this.nodeId}: Synced with peer data`)
+                // Kiểm tra tính hợp lệ của peer blocks (2026-10-17: dùng validator PBFT nếu đã gắn)
+                if (this.validatePeerChain(peerBlocks)) {
+                    // 2026-10-17: chỉ nối thêm, qua đường commit (xem syncFromPeer)
+                    synced = await this.syncFromPeer(peerBlocks)
+                    if (synced) logInfo(`✅ Node ${this.nodeId}: Synced with peer data`)
                 } else {
                     logInfo(`⚠️  Node ${this.nodeId}: Peer data validation failed`)
                 }
@@ -252,7 +376,7 @@ class Blockchain {
             }
 
             const f = Math.floor((totalNodes - 1) / 3);
-            const requiredProofs = 2 * f + 1;
+            const requiredProofs = Math.ceil((totalNodes + f + 1) / 2); // v3.1 (O-13): cùng quorum với PBFTService (= 2f+1 khi n = 3f+1)
             const { cryptoService, peerPublicKeys } = options;
 
             // v2.3: Accumulated batteryStateMap để check invariant khi sync từ peer.
@@ -273,23 +397,36 @@ class Blockchain {
                     return false;
                 }
 
-                const proofs = Array.isArray(block.commitProofs) ? block.commitProofs : [];
+                // 2026-10-17 fix: chỉ đếm proof dạng {nodeId, signature}, mỗi nodeId MỘT lần, nodeId phải
+                //   thuộc KNOWN_VALIDATORS (nếu đã cấu hình). Trước đây proof dạng chuỗi được đếm không verify
+                //   và không loại trùng nodeId → 3 proof của cùng 1 node (hoặc 3 chuỗi bất kỳ) vẫn qua.
+                //   Đây là cổng duy nhất cho mọi đường sync chuỗi (validatePeerChain).
+                const validatorIds = Object.keys(POC_BFT.KNOWN_VALIDATORS || {});
+                const isValidator = (id) => validatorIds.length === 0 || validatorIds.includes(String(id));
+                const seenProofNodes = new Set();
+                const proofs = (Array.isArray(block.commitProofs) ? block.commitProofs : []).filter(p => {
+                    if (!p || typeof p !== 'object' || p.nodeId == null) return false;
+                    const id = String(p.nodeId);
+                    if (seenProofNodes.has(id) || !isValidator(id)) return false;
+                    seenProofNodes.add(id);
+                    return true;
+                });
 
                 if (proofs.length < requiredProofs) {
-                    logError(`❌ [PBFT sync] Block ${block.index} has ${proofs.length} commitProofs, need ${requiredProofs} (f=${f}, n=${totalNodes})`);
+                    logError(`❌ [PBFT sync] Block ${block.index} has ${proofs.length} distinct validator commitProofs, need ${requiredProofs} (f=${f}, n=${totalNodes})`);
                     return false;
                 }
 
                 // T1: Verify ECDSA signature của từng proof nếu có cryptoService
                 if (cryptoService && peerPublicKeys) {
+                    // 2026-10-17: payload COMMIT cần view + sequence — thiếu thì không dựng lại được để verify
+                    if (!Number.isInteger(block.view) || !Number.isInteger(block.sequence)) {
+                        logError(`❌ [PBFT sync] Block ${block.index}: missing view/sequence, cannot verify COMMIT proofs`);
+                        return false;
+                    }
                     const blockHash = block.hash;
                     let validSigCount = 0;
                     for (const proof of proofs) {
-                        // Hỗ trợ cả format mới {nodeId, signature} và format cũ (string) – backward-compat
-                        if (typeof proof === 'string') {
-                            validSigCount++; // format cũ: chỉ count, không verify sig
-                            continue;
-                        }
                         const pubKey = (peerPublicKeys instanceof Map)
                             ? peerPublicKeys.get(proof.nodeId)
                             : peerPublicKeys[proof.nodeId];
@@ -455,7 +592,7 @@ class Blockchain {
             } else {
                 // PBFT mode: kiểm tra commitProofs >= 2f+1
                 const f = Math.floor((totalNodes - 1) / 3);
-                const requiredProofs = 2 * f + 1;
+                const requiredProofs = Math.ceil((totalNodes + f + 1) / 2); // v3.1 (O-13): cùng quorum với PBFTService (= 2f+1 khi n = 3f+1)
 
                 // Genesis block (index=0) không cần commitProofs (khởi tạo bằng PoW)
                 if (block.index > 0) {

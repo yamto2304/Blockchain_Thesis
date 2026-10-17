@@ -23,7 +23,7 @@ const crypto = require('crypto');
  *
  * Fields được hash (theo thứ tự cố định):
  *   index, previousHash, merkleRoot, timestamp, transactions,
- *   weightSnapshot, weightSnapshotHeight, contractResults
+ *   weightSnapshot, weightSnapshotHeight, contractResults, lastAppHash, evidence
  *
  * v2.3: weightSnapshot + weightSnapshotHeight tham gia vào hash để đảm bảo
  *   mọi validator dùng cùng bảng weight khi tính quorum (PoC-BFT).
@@ -63,6 +63,13 @@ function computeBlockHash(block) {
         weightSnapshot:      block.weightSnapshot       ?? null,
         weightSnapshotHeight: block.weightSnapshotHeight ?? null,
         contractResults,
+        // 2026-10-17 (B1): lastAppHash nằm trong hash → được Primary ký (qua blockHash) và được
+        //   2f+1 COMMIT xác nhận. Trước đây chỉ là trường rời của PRE-PREPARE, không được ký →
+        //   node trung gian sửa được để backup trung thực vote-out Primary lành mạnh.
+        //   Cùng mô hình header.AppHash của Tendermint/CometBFT.
+        lastAppHash:         block.lastAppHash ?? null,
+        // 2026-10-17 (B2): bằng chứng vi phạm đưa lên chuỗi (xem PBFTService evidence)
+        evidence:            block.evidence ?? [],
     });
     return crypto.createHash('sha256').update(data).digest('hex');
 }

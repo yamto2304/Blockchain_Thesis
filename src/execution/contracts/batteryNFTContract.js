@@ -41,6 +41,11 @@ class BatteryNFTContract extends EventEmitter {
      * @returns {{ valid: boolean, reason?: string, stateChange?: Object, events?: Array }}
      */
     execute(tx, currentState) {
+        // 2026-10-17: thực thi tất định — bắt buộc tx.timestamp, không fallback Date.now()
+        // (mỗi node gọi Date.now() ở thời điểm khác nhau → stateChange khác nhau → lệch appHash).
+        if (!Number.isFinite(tx.timestamp)) {
+            return { valid: false, reason: 'MISSING_TX_TIMESTAMP' };
+        }
         switch (tx.txType) {
             case 'BATTERY_MINT':    return this._handleMint(tx, currentState);
             case 'BATTERY_DEPOSIT': return this._handleDeposit(tx, currentState);
@@ -70,7 +75,7 @@ class BatteryNFTContract extends EventEmitter {
         }
 
         const d = parsed.data;
-        const now = tx.timestamp || Date.now();
+        const now = tx.timestamp;
 
         const stateChange = {
             batteryId:       d.batteryId,
@@ -118,7 +123,7 @@ class BatteryNFTContract extends EventEmitter {
             ...currentState,
             depositStatus:  'deposited',
             currentStation: d.stationNodeId,
-            depositedAt:    tx.timestamp || Date.now(),
+            depositedAt:    tx.timestamp,
         };
 
         return {
@@ -244,7 +249,7 @@ class BatteryNFTContract extends EventEmitter {
         const stateChange = {
             ...currentState,
             isSlashed:  true,
-            slashedAt:  tx.timestamp || Date.now(),
+            slashedAt:  tx.timestamp,
             slashedBy:  d.reporterNodeId,
         };
 

@@ -1,0 +1,7 @@
+# Build context là gốc repo; chỉ cần src/ và test/docker-cluster/{package*.json,scripts/}.
+# File này áp dụng riêng cho test/docker-cluster/Dockerfile (BuildKit: <Dockerfile>.dockerignore).
+**
+!src/**
+!test/docker-cluster/package.json
+!test/docker-cluster/package-lock.json
+!test/docker-cluster/scripts/**

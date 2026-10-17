@@ -3,14 +3,20 @@ const router = express.Router();
 const WalletService = require('../service/walletService');
 const { logInfo, logError } = require('../utils/logger');
 
-module.exports = (blockchain, mempool, nodeId, gossipService = null) => {
+module.exports = (blockchain, mempool, nodeId, gossipService = null, sharedWalletService = null) => {
   // Create a single instance to share across all requests
-  const walletService = new WalletService(nodeId, gossipService, mempool);
+  // 2026-10-17 fix: constructor là (nodeId, mempool, blockchain) — trước đây truyền
+  // (nodeId, gossipService, mempool) nên walletService.mempool = gossipService và
+  // walletService.blockchain = mempool (getBalance rơi vào fallback đọc file).
+  // v3.1 (fix O-05): dùng chung WalletService của node khi được truyền vào. Trước đây router luôn tạo
+  //   instance riêng và setWalletService() ghi đè instance node đã gắn vào gossip → node có hai
+  //   WalletService (ví đăng nhập ở router, giao dịch đến qua gossip xử lý ở instance khác).
+  const walletService = sharedWalletService || new WalletService(nodeId, mempool, blockchain);
 
   logInfo(`🔧 Node ${nodeId}: WalletService initialized with Gossip Service: ${gossipService ? 'Yes' : 'No'}`);
 
-  // Kết nối wallet service với gossip service nếu có
-  if (gossipService) {
+  // Kết nối wallet service với gossip service nếu có (instance dùng chung đã được node gắn sẵn)
+  if (gossipService && !sharedWalletService) {
     gossipService.setWalletService(walletService);
     logInfo(`🔗 Node ${nodeId}: WalletService connected to GossipService for cross-node transactions`);
   }
@@ -164,11 +170,18 @@ module.exports = (blockchain, mempool, nodeId, gossipService = null) => {
         logInfo(`✅ Node ${nodeId}: Transaction created successfully`);
 
         // Thêm vào mempool
+        // 2026-10-17 fix: trước đây đọc req.app.locals.mempool — không được gán ở đâu, nên giao
+        // dịch có ký không bao giờ vào mempool. Dùng mempool của router và broadcast qua gossip.
         try {
-          const mempool = req.app.locals.mempool;
           if (mempool) {
-            mempool.addTransaction(result.transaction);
-            logInfo(`📦 Transaction added to mempool`);
+            const addResult = await mempool.addTransaction(result.transaction);
+            if (addResult && addResult.success === false) {
+              return res.status(400).json({ success: false, error: addResult.error });
+            }
+            if (gossipService) {
+              await gossipService.broadcastNewTransaction(result.transaction);
+            }
+            logInfo(`📦 Transaction added to mempool${gossipService ? ' and broadcast' : ''}`);
 
             res.json({
               success: true,
@@ -324,6 +337,10 @@ module.exports = (blockchain, mempool, nodeId, gossipService = null) => {
       // Lưu vào mempool
       if (mempool && typeof mempool.addTransaction === 'function') {
         await mempool.addTransaction(stealthTx);
+      }
+      // 2026-10-17 fix: broadcast để các node khác (kể cả Primary) nhận được giao dịch ẩn danh
+      if (gossipService) {
+        await gossipService.broadcastNewTransaction(stealthTx);
       }
 
       logInfo(`✅ [AnonymousTX] Sent stealth TX from ${fromAddress.substring(0, 10)}... amount=${amount}`);

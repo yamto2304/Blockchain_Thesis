@@ -1,7 +1,8 @@
 const fetch = require('node-fetch');
 const EventEmitter = require('events');
+const crypto = require('crypto');
 const BroadcastService = require('../../interfaces/broadcastService');
-const { logInfo, logError, logWarning } = require('../../../../utils/logger');
+const { logInfo, logError, logWarning, logDebug } = require('../../../../utils/logger');
 
 
 // Sử dụng MESSAGE_TYPES từ BroadcastService interface
@@ -27,6 +28,12 @@ class GossipService extends BroadcastService {
     };
 
     this.eventEmitter = new EventEmitter();
+    // Option C 2026-08-29: peer-key readiness flag + deferred PBFT message queue.
+    //    Until pbftNode calls markPeerKeysReady(true), all incoming PBFT_MESSAGE packets are
+    //    buffered (max 200) instead of forwarded to PBFTService — which would otherwise drop
+    //    them at verifyPayload because peerPublicKeys is still empty.
+    this._peerKeysReady = false;
+    this._deferredPbftMessages = [];
     this.messageHistory = new Map(); // Để tránh duplicate messages
     this.peerHealth = new Map(); // Theo dõi sức khỏe của peers
     this.heartbeatTimer = null;
@@ -260,7 +267,11 @@ class GossipService extends BroadcastService {
       // Kiểm tra duplicate
       const messageId = this.generateMessageId(message);
       if (this.messageHistory.has(messageId)) {
-        logInfo('Đã nhận message trước đó:', messageId);
+        // Demoted debug-level: gossip echo hop is EXPECTED behavior with
+        // full-mesh fan-out. Set LOG_LEVEL=debug to see per-dedup detail.
+        if (process.env.LOG_LEVEL === 'debug') {
+          logDebug(`[gossip] echo dedup ${messageId}`);
+        }
         return;
       }
 
@@ -320,9 +331,23 @@ class GossipService extends BroadcastService {
         // PBFT consensus messages (PRE-PREPARE/PREPARE/COMMIT/VIEW-CHANGE).
         // GossipService không xử lý nội dung — chỉ emit event.
         // PBFTNode.setupGossipListeners() đã đăng ký handler 'PBFT_MESSAGE'.
+        // Option C 2026-08-29: defer dispatch if peer pubkeys not yet loaded.
+        if (!this._peerKeysReady) {
+          if (this._deferredPbftMessages.length < 200) {
+            this._deferredPbftMessages.push(message);
+            logInfo(`[GossipService] DEFER PBFT_MESSAGE from ${message.senderId} waiting for peer pubkeys (queue=${this._deferredPbftMessages.length})`);
+          } else {
+            logWarning(`[GossipService] DEFER queue full (200), dropping PBFT_MESSAGE from ${message.senderId}`);
+          }
+          break;
+        }
         logInfo(`[GossipService] PBFT_MESSAGE from ${message.senderId}, forwarding to node handler`);
         this.eventEmitter.emit('PBFT_MESSAGE', message);
         break;
+
+      // 2026-10-17 (E4): bỏ case MESSAGE_TYPES.PBFT_MESSAGE_DEFERRED_FLUSH — hằng số này không
+      // được định nghĩa trong broadcastService.js nên nhánh đó không bao giờ chạy. Hàng đợi
+      // PBFT bị hoãn được xả trực tiếp trong markPeerKeysReady().
       default:
         logWarning('Không biết loại message:', message.type);
     }
@@ -558,13 +583,36 @@ class GossipService extends BroadcastService {
   async forwardMessage(message) {
     const senderId = message.senderId;
     // Forward tới tất cả peers (trừ sender)
-    const forwardPeers = this.nodes.filter(peer => {
+    let forwardPeers = this.nodes.filter(peer => {
       // Skip nếu peer có nodeId trùng với senderId
       if (peer.nodeId && peer.nodeId === senderId) return false;
       // Skip nếu peer có url trùng với selfUrl (node hiện tại)
       if (peer.url && this.selfUrl && peer.url === this.selfUrl) return false;
       return true;
     });
+
+    // Forward fan-out limiter: instead of broadcasting to ALL N-1 peers,
+    // pick a small random subset to bound echo count. Default 2 (configurable
+    // via GOSSIP_FANOUT env). Full-mesh N=4 produces k*(k-1) = 12 echoes per
+    // send; k=2 produces <= 6. Dedup at receiver still ensures correctness.
+    const fanoutRaw = process.env.GOSSIP_FANOUT;
+    const fanout = Math.max(1, parseInt(fanoutRaw, 10) || 2);
+    if (forwardPeers.length > fanout) {
+      // Deterministic shuffle by messageId to keep behavior reproducible
+      // 2026-10-17 fix: seed từ message ID (chuỗi). Trước đây dùng message.timestamp (số) nên
+      // seedStr.length = undefined → vòng lặp không chạy → seed luôn 0 → mọi thông điệp
+      // đều chọn cùng một tập k peer.
+      const seedStr = String(message.messageId || this.generateMessageId(message));
+      let seed = 0;
+      for (let i = 0; i < seedStr.length; i++) seed = (seed * 31 + seedStr.charCodeAt(i)) >>> 0;
+      const shuffled = [...forwardPeers];
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        seed = (seed * 1103515245 + 12345) >>> 0;
+        const j = seed % (i + 1);
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
+      forwardPeers = shuffled.slice(0, fanout);
+    }
 
     // Chỉ log forwarding cho các message quan trọng
     if (message.type !== 'HEARTBEAT') {
@@ -781,7 +829,27 @@ class GossipService extends BroadcastService {
    * @returns {string}
    */
   generateMessageId(message) {
-    return `${message.type}_${message.senderId}_${message.timestamp}`;
+    // Content-derived ID (sha256 of canonical payload). Dedup across gossip
+    // echo hops: same logical message arriving from multiple peers shares
+    // one ID, so receivers stop re-processing and stop spamming the log.
+    // Timestamp intentionally excluded because gossip re-broadcasts preserve
+    // the original timestamp but nodes used to log "Đã nhận message trước đó"
+    // once per peer hop (heartbeat 2s × 4 nodes × 3 echo = 36 lines/min).
+    try {
+      const canonical = JSON.stringify({
+        t: message.type,
+        s: message.senderId,
+        // For PBFT_MESSAGE / HEARTBEAT, the inner `data` carries the stable
+        // identity (view/sequence/blockHash for PBFT, view/sequence/timestamp
+        // for HEARTBEAT). Excluding outer `timestamp` ensures echoes dedup.
+        d: message.data && typeof message.data === 'object' ? message.data : null
+      });
+      const hash = crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 16);
+      return `${message.type}_${message.senderId}_${hash}`;
+    } catch (_) {
+      // Fallback if hashing throws (e.g., circular refs) - keep legacy ID
+      return `${message.type}_${message.senderId}_${message.timestamp}`;
+    }
   }
 
   /**
@@ -855,6 +923,28 @@ class GossipService extends BroadcastService {
   async close() {
     await this.stop();
     this.eventEmitter.removeAllListeners();
+  }
+
+  /**
+   * Option C 2026-08-29: callers (pbftNode) invoke after peer pubkeys loaded.
+   * Flushes any PBFT_MESSAGE that arrived during the boot-time key-exchange grace window.
+   */
+  markPeerKeysReady(isReady = true) {
+    // Sticky mutex: once marked ready, ignore further calls. Without this, pbftNode firing every
+    //   2s retry cycle logs silly "no deferred to flush" lines and masks the actual problem of
+    //   keys not loaded. After this fix, markPeerKeysReady(true) is a no-op if already true.
+    if (isReady && this._peerKeysReady) {
+      return;  // already ready, no-op
+    }
+    this._peerKeysReady = !!isReady;
+    if (this._peerKeysReady && this._deferredPbftMessages.length > 0) {
+      const queue = this._deferredPbftMessages.slice();
+      this._deferredPbftMessages = [];
+      for (const m of queue) this.eventEmitter.emit('PBFT_MESSAGE', m);
+      logInfo(`[GossipService] markPeerKeysReady(true): flushed ${queue.length} deferred PBFT_MESSAGE(s)`);
+    } else if (this._peerKeysReady) {
+      logInfo(`[GossipService] markPeerKeysReady(true): no deferred PBFT_MESSAGE to flush`);
+    }
   }
 
 

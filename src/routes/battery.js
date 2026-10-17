@@ -240,7 +240,7 @@ module.exports = function batteryRouter(node) {
                 }
             }
 
-            node.mempool.addTransaction(tx);
+            node._submitStationTx(tx);
             return res.json({ success: true, txHash: tx.hash });
         } catch (err) {
             return res.status(500).json({ success: false, error: err.message });

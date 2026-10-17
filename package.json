@@ -5,9 +5,9 @@
   "main": "app.js",
   "scripts": {
     "check:app": "node --check app.js",
-    "test": "jest",
-    "test:watch": "jest --watch",
-    "test:coverage": "jest --coverage",
+    "test": "node --test test/unit/",
+    "test:watch": "node --test --watch test/unit/",
+    "test:coverage": "node --test --experimental-test-coverage test/unit/",
     "check:all": "npm run check:app && npm test",
     "wallet": "node wallet-cli.js",
     "wallet:cli": "node src/cli/wallet-cli.js",
@@ -15,6 +15,7 @@
     "wallet:cli:3001": "node src/cli/wallet-cli.js http://localhost:3001",
     "wallet:cli:3002": "node src/cli/wallet-cli.js http://localhost:3002",
     "start": "node app.js",
+    "pbft": "node src/node/pbftNode.js",
     "mining": "node src/node/miningNode.js",
     "mining:cli": "node src/cli/mining-cli.js"
   },
@@ -29,6 +30,7 @@
     "minimist": "^1.2.8",
     "node-fetch": "^2.7.0",
     "tiny-secp256k1": "^2.2.4",
+    "yargs": "^17.7.2",
     "zod": "^4.3.6"
   },
   "devDependencies": {

@@ -1,0 +1,9 @@
+{
+  "criterion": "C5",
+  "scanned": 15,
+  "unmapped": [
+    "walletRoute.sharedService.test.js"
+  ],
+  "c5_violations": 0,
+  "c5_violation_details": []
+}

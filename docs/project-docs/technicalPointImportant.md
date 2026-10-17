@@ -1191,3 +1191,146 @@ KNOWN_VALIDATORS: {
 **Lý do không tự động hóa được:** `nodeId` và `publicKey` được generate tại runtime (ECDSA keypair), không có giá trị cố định để hard-code trước khi deploy.
 
 > 📅 **Phát hiện:** 2026-04-02 | **Trạng thái:** ⏳ Operational step – thực hiện khi setup benchmark cluster
+
+---
+
+## [v3.0] Vấn đề A — Tách chuỗi khi đổi Primary (A1 + A2) — CẦN REVIEW LẠI
+
+> 📅 **Phát hiện & sửa:** 2026-10-17 (có trong `src/` từ v3.0) | **Mức độ:** 🔴 Critical (an toàn — có thể tách chuỗi) | **Trạng thái:** ✅ Đã fix, ⏳ **user cần review lại**
+
+### Vấn đề (ví dụ cụ thể)
+1. Primary (node 1) đề xuất khối 10 = **X**. Cả 4 node gửi COMMIT cho X.
+2. Node 2 nhận đủ 3 COMMIT → **ghi X**. Node 3, 4 mất gói tin → chưa ghi.
+3. Node 1 chết → đổi view. Code cũ xoá khối đang dở (`_resetRoundState` → `pendingBlock = null`) → Primary mới không biết X.
+4. Primary mới đề xuất khối 10 khác = **Y** → node 3, 4 ghi Y.
+5. **Chuỗi tách đôi:** node 2 có X, node 3/4 có Y. Tệ hơn: node 2 còn nối Y vào sau X thành khối 11 vì backup không kiểm tra khối có nối đúng đỉnh chuỗi.
+
+Kịch bản này đúng là thứ thí nghiệm **kill-primary** tạo ra (kill đúng lúc đang commit).
+
+### A1 — Khối phải nối đúng đỉnh chuỗi
+- `PBFTService._checkExtendsTip()`: PRE-PREPARE chỉ được chấp nhận khi `block.index = tip.index + 1` và `block.previousHash = tip.hash`. Sai → từ chối (`NOT_EXTENDING_TIP`).
+- Khối ở độ cao cao hơn → node biết mình tụt chuỗi → callback `onNeedSync` → `PBFTNode._catchUpFromPeers()` (tối đa 1 lần / 5 s; chuỗi peer phải qua commit certificate và chỉ được nối thêm qua `Blockchain.syncFromPeer`).
+- `PBFTNode._handlePBFTCommit()`: khối commit không nối đúng đỉnh → không thực thi, không nối (tránh thực thi 2 lần khi đường sync đã nối trước).
+- **Tác dụng:** không *ngăn* được tách chuỗi, nhưng làm nó **lộ ra** thay vì chuỗi hỏng âm thầm.
+
+### A2 — Khoá khối đang dở qua view-change (ngăn tách chuỗi)
+**Cơ sở:** Castro & Liskov 1999 §4.4 (VIEW-CHANGE mang tập *P* = PRE-PREPARE + 2f PREPARE cho khối đã PREPARED; Primary mới đề xuất lại khối PREPARED có view cao nhất) + quy tắc *lock* của Tendermint (Buchman, Kwon, Milosevic 2018). Rút gọn vì mỗi lúc chỉ có 1 khối đang dở → **không có thông điệp NEW-VIEW riêng**.
+
+| Bước | Code |
+|---|---|
+| Node đạt PREPARED trên X → **khoá X** (`_lock`), kèm *prepared cert* (PRE-PREPARE của Primary + 2f PREPARE của backup khác, đều có chữ ký) | `_evaluatePrepare`, `_buildPreparedCert` |
+| VIEW-CHANGE mang `prepared` = X + cert. Digest của X nằm trong phần được ký (`preparedHash`) → node trung gian không tráo được | `startViewChange`, `_viewChangePayload` |
+| Node nhận VIEW-CHANGE kiểm tra cert (chữ ký thật), giữ cert có view cao nhất. Phiếu đến muộn cho view hiện tại vẫn được đọc để lấy cert | `onViewChange`, `_recordViewChangePrepared`, `_verifyPreparedCert` |
+| Primary mới **đề xuất lại đúng X** (cùng nội dung → cùng blockHash), kèm `justification` = cert. Propose kể cả khi mempool rỗng | `propose` (`_pickReproposal`), `hasPendingReproposal`, pbftNode auto-proposal |
+| Node đang khoá X **từ chối khối khác** ở cùng độ cao, trừ khi PRE-PREPARE kèm cert hợp lệ của khối đó ở **view cao hơn** (unlock) | `onPrePrepare` (`LOCKED_ON_OTHER_BLOCK`) |
+| Khoá tự bỏ khi chuỗi local đã có khối ở độ cao đó | `_activeLock`, `_evaluateCommit` |
+
+**Vì sao an toàn:** X đã commit ở bất kỳ node nào ⇒ ≥ 3 node đã PREPARED X ⇒ ≥ 2 node trung thực đang khoá X ⇒ Y không thể gom đủ 3 phiếu, kể cả khi Primary mới gian lận.
+
+### Side effect cần biết
+- VIEW-CHANGE nặng hơn (mang cả khối) và **định dạng chữ ký VIEW-CHANGE đổi** khi có khối đang khoá → 4 node phải chạy cùng phiên bản.
+- Lưu thêm chữ ký PREPARE (`_prepareSigs`, được dọn theo `_pruneLogs`).
+- Node khoá "nhầm" (X chưa commit ở đâu cả, mạng đã chọn Y) có thể chậm 1 khối rồi bắt kịp qua A1/sync.
+- Không đổi cách chọn Primary (vẫn round-robin), không thêm import (vẫn **39 cạnh**), vẫn 1 chỗ gọi `finalizeBlock`, L2 vẫn chỉ gọi `processProposal`.
+
+### Test
+`test/unit/pbftService.lock.test.js` (9 test: A1 ×2, A2 ×7). Toàn bộ `test/unit` (`npm test`): 82/82 pass (2026-10-18, v3.0).
+
+### Điểm nên review lại
+1. Kịch bản kill-primary thật trên cụm 4 node (`test/docker-cluster/`): có còn chuỗi lệch giữa các node không (so `/database/appHash/:index` và hash từng khối).
+2. Hành vi khi node bị khoá nhầm: có bắt kịp sau 1 khối không (log `NOT_EXTENDING_TIP` → `caught up`).
+3. Chưa làm phần **checkpoint/garbage-collection** của Castro §4.3 (`_pruneLogs` chỉ giữ cửa sổ 10 sequence) và quy tắc liveness §4.5.2 (f+1 VIEW-CHANGE, nhân đôi timeout) — watchdog/escalation hiện tại là cơ chế riêng.
+
+---
+
+## [v3.0] Ánh xạ nodeId → index và trạng thái primary (P-01 … P-05)
+
+> 📅 **Phát hiện:** 2026-10-18 | **Trạng thái:** ✅ Đã fix trong v3.0 (F-01 … F-04), có test `test/unit/pbftService.nodeIndex.test.js` (7 test)
+
+| # | Vấn đề | Mức độ | Fix |
+|---|---|---|---|
+| P-01 | `GET /pbft/status` báo `currentPrimaryNode = "node-{index}"`, lệch 1 so với nodeId thật (`"node-0"` trong khi primary là `"1"`) | Trung bình | F-03: trả nodeId thật |
+| P-02 | `_getNodeIndex` không nhất quán (`1` → 1 nhưng `"1"` → 0; `"node-1"` → 1) | Trung bình (tiềm ẩn) | F-01: index = vị trí trong `KNOWN_VALIDATORS` đã sắp; ngoài danh sách → `-1` |
+| P-03 | nodeId lạ (`"0"`, `"node-0"`, `"abc"`) rơi về index 0, tự coi là primary view 0 | Thấp | F-02: constructor `PBFTService` từ chối nodeId ngoài danh sách |
+| P-04 | Index suy từ chuỗi nodeId nên đổi `KNOWN_VALIDATORS` làm hỏng luân phiên primary mà không báo lỗi | Trung bình | F-01 + F-02: danh sách là nguồn duy nhất; số phần tử phải = `totalNodes` |
+| P-05 | Script fault-tolerance đọc `pbft.view` từ `/metrics` (trường không tồn tại) nên không bao giờ phát hiện view-change | Thấp | F-04: `test/docker-cluster/scripts/run-fault-tolerance-experiment.ps1` đọc `status.view` từ `GET /pbft/status` |
+
+**Lưu ý vận hành:** node validator (kể cả `StationNode`) phải chạy với `--id` thuộc `KNOWN_VALIDATORS` (mặc định `"1"`…`"4"`), nếu không node dừng ngay lúc khởi tạo.
+
+---
+
+## [v3.0] Vấn đề còn mở phát hiện khi chuyển mã (2026-10-18)
+
+| # | Vấn đề | Mức độ | Trạng thái |
+|---|---|---|---|
+| O-01 | `app.js` đẩy peer dạng `{url}` vào `initialPeers`, còn `BlockchainNode` lại bọc thêm `{url: peer}` → URL thành `[object Object]`, gossip/sync tới peer luôn lỗi `Only absolute URLs are supported`. Có từ trước v3.0. | Trung bình (chỉ ảnh hưởng `app.js`, không ảnh hưởng `pbftNode.js` CLI) | ✅ Đã fix 2026-10-18 (v3.1): `BlockchainNode` chỉ bọc `{url}` khi peer là chuỗi |
+| O-02 | Khóa ECDSA của node sinh lại mỗi lần khởi động, nhưng `commitProofs` được verify bằng public key **hiện tại**. Khối có người ký đã khởi động lại sẽ mất chữ ký hợp lệ; < 2f+1 chữ ký còn lại thì sync từ chối chuỗi. | Trung bình | ✅ Đã fix 2026-10-18 (v3.1): `PBFTNode._loadOrCreateNodeKey` lưu khóa ở `data/<id>/node-key.json` và dùng lại khi khởi động (file bị `.gitignore`; khóa riêng PEM rõ, chưa mã hóa). Đã chạy 4 node: public key giữ nguyên sau restart |
+| O-03 | `test/docker-cluster/docker-compose.yml` đặt `HEARTBEAT_INTERVAL_MS` / `WATCHDOG_TIMEOUT_MS` / `WATCHDOG_CHECK_INTERVAL_MS`, nhưng code đọc tên có tiền tố `PBFT_` → giá trị 2000/8000 không có tác dụng, thực tế vẫn 5000/15000. | Thấp (ảnh hưởng cấu hình thực nghiệm) | ✅ Đã fix 2026-10-18 (v3.1): compose đặt `PBFT_HEARTBEAT_INTERVAL_MS` / `PBFT_WATCHDOG_TIMEOUT_MS` / `PBFT_WATCHDOG_CHECK_INTERVAL_MS` (tên biến phía host giữ nguyên). Mặc định đặt 5000/15000/1000 ms = giá trị thực chạy ở docker2o (bản chạy dữ liệu paper; paper không ghi số, docker2o ghi 2000/8000 nhưng không có tác dụng). `run-fault-tolerance-experiment.ps1` cũng về 5000/15000/1000, bỏ ép 1000/4000 ở DryRun (2026-10-18) |
+| O-04 | `INJECT_APPHASH_FAULT_MODE` (chế độ tiêm lỗi liên tục) được code đọc nhưng compose không chuyển biến này vào container → `-EnableContinuousByzantine` không có tác dụng. | Thấp | ✅ Đã fix 2026-10-18 (v3.1): compose chuyển `INJECT_APPHASH_FAULT_MODE` vào container |
+| O-05 | Router `/wallet` tạo `WalletService` riêng và gọi `gossipService.setWalletService(...)`, ghi đè instance `BlockchainNode` đã gắn → giao dịch đến qua gossip được xử lý bởi instance của router. | Thấp | ✅ Đã fix 2026-10-18 (v3.1): router `/wallet` nhận `WalletService` của node (tham số thứ 5) và không gọi `setWalletService` khi dùng chung; `lightNode` giữ hành vi cũ |
+| O-06 | `test/docker-cluster/package-lock.json` và `test/docker-cluster/.env` bị `.gitignore` (quy tắc `package-lock.json`, `.env` toàn repo). `Dockerfile` dùng `npm ci` nên cần lock file; clone repo mới sẽ không build được image. | Thấp | ✅ Đã fix 2026-10-18 (v3.1): `.gitignore` có ngoại lệ `!test/docker-cluster/package-lock.json`; `.env` vẫn bị ignore. Lock file cần được `git add` |
+| O-07 | **Chèn khối giả qua `NEW_BLOCK`.** `POST /gossip/blocks` (endpoint mở, `src/routes/gossip.js:180-198`) phát khối tùy ý dạng `NEW_BLOCK`. Mọi node nhận gọi `PBFTNode.handleNewBlock` (`src/node/pbftNode.js:711-731`) → `validateSingleBlock(…,'pbft')` (`src/core/blockchain.js:540-598`), hàm này chỉ kiểm tra liên kết với đỉnh chuỗi và **đếm** `commitProofs` ≥ 2f+1, không verify chữ ký, không tính lại `computeBlockHash`, không kiểm tra `lastAppHash`. Sau đó `addBlock` + lưu, **không gọi `finalizeBlock`** → khối giả lên chuỗi và state không được thực thi (đi vòng qua đường commit duy nhất của C2). Phát hiện 2026-10-18 khi trả lời request A. | **Critical** | ✅ Đã fix 2026-10-18 (v3.1): `PBFTNode.handleNewBlock` không nối khối; khối có `index` ≥ độ dài chuỗi chỉ kích hoạt `_catchUpFromPeers()` (validatePeerChain + syncFromPeer). Đã chạy 4 node: khối giả bơm qua `POST /gossip/blocks` không lên node nào |
+| O-08 | Node khởi động lại có `view = 0` (view/sequence chỉ nằm trong RAM), trong khi cụm có thể đang ở view k > 0. Theo code: PRE-PREPARE của view k bị đưa vào buffer view tương lai (`onPrePrepare`), heartbeat của primary view k bị từ chối vì `view !== this.view` (`onHeartbeat`), và VIEW-CHANGE của node này cho view ≤ k bị node khác bỏ qua → không thấy cơ chế nào đưa node về view hiện tại của cụm cho tới lần đổi view kế tiếp. | Trung bình | ✅ Đã fix 2026-10-18 (v3.1): `PBFTService._noteHigherView` / `_enterView`: ≥ f+1 validator có thông điệp đã ký ở view ≥ v thì chuyển sang v (Castro & Liskov §4.5.2). Đã chạy 4 node: kill primary → cụm sang view 1 → node khởi động lại ở view 0 tự `VIEW SYNC` lên view 1 và commit các khối tiếp theo. Giới hạn: khi cụm nhàn rỗi chỉ có heartbeat của primary nên node bắt kịp ở vòng đồng thuận kế tiếp |
+| O-09 | Giao dịch pin do `StationNode` tạo (`receiveBattery`, `measureBattery`, `mintBattery`, `rentBattery`, `detectSlashing`; `src/node/stationNode.js:139,190,220,257,310`) và route `POST /battery/:id/return`, `POST /station/release-battery` chỉ `mempool.addTransaction` cục bộ, không `broadcastNewTransaction` → chỉ lên khối khi chính trạm là primary. | Thấp (StationNode không chạy trong cụm Docker) | ✅ Đã fix 2026-10-18 (v3.1): `StationNode._submitStationTx` (mempool + gossip); `SortedMempool.validateTransaction` và `WalletService.validateTransactionStructure` nhận `amount = 0` khi có `txType` |
+| O-10 | `--log-level` không có tác dụng: `pbftNode.js` import `setLogLevel` nhưng `logger.js` không export hàm này, và lời gọi bị comment (`src/node/pbftNode.js:23,96-97`). Chỉ `BENCHMARK=1` tắt được `logInfo`. | Thấp | ✅ Đã fix 2026-10-18 (v3.1): `logger.setLogLevel` (error < warn < info < debug, mặc định debug); `pbftNode.js` gọi theo `--log-level` |
+| O-11 | Bật `WEIGHTED_QUORUM_ENABLED` hiện không an toàn. (1) `computeWeightsAtHeight` lấy trọng số theo `ownerNodeId` của pin (chủ xe), không giới hạn trong `KNOWN_VALIDATORS`, không có trần mỗi node: validator có thể có weight 0 (treo) hoặc ≥ 2/3 (tự commit một mình) (`src/service/cooperationService.js:129-157`). (2) Hai fallback trọng số đều không khớp nhau: `1/số chủ pin` và `1/totalNodes` (`src/consensus/pbftService.js:1970-1973`). (3) Ngưỡng là `>= 2/3` trên số thực (Tendermint dùng `> 2/3` trên voting power số nguyên) (`:1987-1995`). (4) Chỉ PREPARE/COMMIT dùng trọng số; VIEW-CHANGE (`:1726`), prepared cert (`:749`) và kiểm tra `commitProofs` khi sync (`src/core/blockchain.js:400-415`) vẫn đếm phiếu, nên khối commit với < 2f+1 chữ ký sẽ bị node khác từ chối khi sync. (5) Trong cụm Docker không có giao dịch pin lên chuỗi (O-09), nên snapshot luôn `{}` và bật cờ cho kết quả giống hệt PBFT. Phát hiện 2026-10-18. | Cao (khi bật cờ) | ⏳ Chưa fix (cờ đang tắt; PoC-BFT tạm bỏ 2026-10-18) |
+| O-12 | `PBFTNode.ensurePeerPublicKeys` bỏ mọi peer có URL chứa `localhost` (coi là chính mình, `src/node/pbftNode.js:562-567`). Chạy nhiều node trên một máy với peer `localhost:<port>` thì node không lấy được public key nào và bỏ qua PREPARE/COMMIT. Dùng `127.0.0.1:<port>` thì chạy được. Không ảnh hưởng cụm Docker (peer là `nodeN`). | Thấp | ✅ Đã fix 2026-10-18 (v3.1): `PBFTNode._isSelfPeer`: hostname `node<id>` hoặc loopback cùng port HTTP; dùng cho cả 4 chỗ lọc peer. Đã chạy 4 node với peer `localhost:<port>` |
+| O-13 | Chế độ đếm phiếu dùng ngưỡng `2f+1` với `f = ⌊(n−1)/3⌋` (`src/consensus/pbftService.js:144,1726,1993`; `src/core/blockchain.js:379,595`). Ngưỡng này chỉ an toàn khi n = 3f+1. Với n = 5 hoặc 6 (f = 1), 2f+1 = 3: hai quorum 3 node có thể giao nhau ở đúng 1 node Byzantine (n = 5) hoặc không giao nhau (n = 6) → hai khối khác nhau cùng được commit. Ngưỡng đúng là ⌈(n+f+1)/2⌉. Hiện chưa xảy ra vì `KNOWN_VALIDATORS` cố định 4 node. Phát hiện 2026-10-18. | Cao (khi n ≠ 3f+1) | ✅ Đã fix 2026-10-18 (v3.1): `PBFTService.quorum = ⌈(n+f+1)/2⌉` cho PREPARE, COMMIT, VIEW-CHANGE, prepared cert; `blockchain.js` (sync, `validateSingleBlock`) dùng cùng công thức. n = 4 vẫn là 3 |
+| O-14 | Chứng chỉ CS là tự cấp: lúc khởi động `importExternalCS(cert.nodeId, cert.nodeCS, cert.nodeId)` (`src/node/pbftNode.js`, `_exchangeCSCertificates`) dùng chính node được chứng nhận làm bên cấp, không phải RSU/trạm thứ ba. CS từ ngoài bị chặn trần 0.3 và hiện không vào quorum. Phát hiện 2026-10-18. | Thấp (chỉ ảnh hưởng PoC) | ⏳ Chưa fix |
+| O-15 | Mốc im lặng của watchdog (`_lastPrimaryLiveness`) đặt lúc tạo `PBFTService`, trong khi `main()` chờ ≥ 5 s + trao đổi khóa rồi mới `startWatchdog()` → khi `WATCHDOG_TIMEOUT_MS` ngắn hơn khoảng chờ đó, cả cụm VIEW-CHANGE (`WATCHDOG_SILENCE`) ngay khi khởi động dù primary còn sống. Thấy khi chạy thử 4 node với 4000 ms; ảnh hưởng E6-S5 (quét {4000, 8000, 16000} ms, `requirement/v3.1/Bo-sung-thuc-nghiem.md` §7.2). Phát hiện 2026-10-18 khi chạy 4 node. | Trung bình (sai kết quả E6) | ✅ Đã fix 2026-10-18 (v3.1): `startWatchdog()` đặt lại mốc. Đã chạy 4 node: không còn đổi view lúc khởi động |
+| O-16 | `PBFT_VIEW_TIMEOUT_MS` bị bỏ qua khi chạy bằng `src/node/pbftNode.js`: yargs luôn đặt `--view-timeout` mặc định 5000 (`src/node/pbftNode.js:89-92`) và `main()` truyền giá trị này vào `pbftConfig.viewTimeout` (`:1005`), được dùng trước `PBFT_CONFIG.VIEW_TIMEOUT_MS` (`:206`). Muốn đổi thời gian chờ đổi view trong cụm Docker phải thêm `--view-timeout` vào `start-node.sh`. Giá trị thực chạy vẫn là 5000 nên không làm sai số liệu. Phát hiện 2026-10-18 khi rà `docs/environment/moi-truong-trien-khai.md`. | Thấp | ⏳ Chưa fix |
+| O-17 | **C5 trên cây test thật: 6 vi phạm.** C5 (test của module L2 không được import module L3 cụ thể; mutant M5 của E2) được thêm vào analyzer (`auditTestDir`, `test/rq2/analyzer.js`). Chạy trên `test/unit/`: `pbftService.followup.test.js` import `execution/batteryStateStore`; `pbftService.security.test.js` import `execution/contractRegistry`, `smartContractEngine`, `batteryStateStore`, `contracts/batteryNFTContract`, `contracts/batterySchema`. Đây là test tích hợp đặt dưới tên module L2. RQ1 yêu cầu hệ tham chiếu thỏa C1–C5, nên cần quyết định: tách các test này ra (đặt tên theo module L3 hoặc thành test tích hợp riêng), hay giới hạn phạm vi C5. Phát hiện 2026-10-18 khi chạy E1. | Trung bình (ảnh hưởng kết luận RQ1) | ✅ Đã fix 2026-10-18 (user chọn tách test): 2 test `computeWeightsAtHeight` chuyển sang `cooperationService.weightSnapshot.test.js` (L4), 2 test L3 chuyển sang `smartContractEngine.batteryTx.test.js` (L3), nguyên văn. C5 = 0; `npm test` vẫn 87/87. C5 xác định tầng của test theo tên file, nên file không theo quy ước `<module>.<chủ đề>.test.js` bị bỏ qua (ghi là unmapped) |
+
+
+## [v3.0] Tham số tự đặt — trạng thái duyệt (2026-10-18)
+
+Các con số dưới đây không có trong paper và docker2o (tính năng chưa tồn tại lúc đó). Mỗi chỗ trong code có comment ghi mục đích và nguồn gốc.
+
+| Tham số | Vị trí | Mục đích | Trạng thái |
+|---|---|---|---|
+| `KEEP = 10` | `PBFTService._pruneLogs` | Giữ log/phiếu 10 sequence gần nhất, chặn bộ nhớ tăng vô hạn | Đã duyệt giữ |
+| `MAX_BUFFERED = 500` | `PBFTService._bufferMessage` | Giới hạn bộ đệm thông điệp future-view chưa xác thực (C-14) | Đã duyệt giữ |
+| `2000` ms | `PBFTNode._ensureSenderKey` | Khoảng tối thiểu giữa 2 lần tải lại public key (R-03, do C-01 bắt buộc chữ ký) | Đã duyệt giữ |
+| `5000` ms | `PBFTNode._catchUpFromPeers` | Khoảng tối thiểu giữa 2 lần catch-up khi tụt chuỗi (A1, C-16) | Đã duyệt giữ |
+| ~~`JAIL_BLOCKS = 100`~~ | `config/global.js` `POC_BFT`, `PBFTService` | Độ dài jail theo evidence (C-11) | **Đã gỡ 2026-10-18** cùng toàn bộ cơ chế jail — xem mục "Jail (đã gỡ)" bên dưới |
+| ~~`MAX_EVIDENCE_PER_BLOCK = 10`~~ | `PBFTService` | Giới hạn số evidence trong một khối | **Đã bỏ 2026-10-18** — xem ý tưởng tương lai bên dưới |
+
+**Ý tưởng tương lai (mức Thấp): giới hạn số evidence mỗi khối.** Từ 2026-10-18, Primary đưa toàn bộ evidence hợp lệ trong pool vào khối và backup chấp nhận khối với số evidence bất kỳ (mỗi evidence vẫn được kiểm tra chữ ký). Với N = 4 hiếm khi có nhiều evidence cùng lúc nên không ảnh hưởng thực nghiệm. Rủi ro còn lại: Primary xấu có thể nhồi nhiều evidence để các backup tốn công kiểm tra chữ ký. Nếu triển khai lại: thêm giới hạn ở `_selectEvidenceForBlock` (phía Primary) và `_verifyBlockEvidence` (phía backup), với con số cần có nguồn hoặc được duyệt (CLAUDE.md §5.1).
+
+## Jail (đã gỡ 2026-10-18) — thiết kế, lý do gỡ, cách triển khai lại
+
+**Trạng thái:** đã gỡ khỏi `src/` để có phiên bản ổn định, bám sát paper. Paper (Sec. *Consensus Protocol Parameters*) chỉ mô tả *"rotating the primary role to the next replica in a fixed round-robin order"*, không có hình phạt. Mức: Thấp (cải thiện liveness, không ảnh hưởng an toàn). Có thể cân nhắc triển khai lại sau.
+
+**Hiện tại (sau khi gỡ):** Primary = `view mod n` (`PBFTService._computePrimary`). Evidence (`PRIMARY_EQUIVOCATION`, `BAD_APPHASH`) vẫn được phát hiện, gossip, ghi vào `block.evidence` và backup kiểm tra trước khi PREPARE, nhưng **không phạt**: node vi phạm vẫn được lượt Primary. Khi tới lượt node lỗi, cụm phải chờ timeout (`VIEW_TIMEOUT_MS` 5 s hoặc `WATCHDOG_TIMEOUT_MS` 15 s) mới đổi view.
+
+### Lịch sử
+
+| Phiên bản | Cơ chế | Vấn đề |
+|---|---|---|
+| docker2o (bản chạy dữ liệu paper) | Ledger strike cục bộ: 2f+1 VIEW-CHANGE cùng `reason=APPHASH_DIVERGENCE` → 1 strike; ≥ `BYZANTINE_JAIL_THRESHOLD` (2) strike trong `BYZANTINE_STRIKE_WINDOW_MS` (10 phút) → bị loại khỏi vòng quay qua `CooperationService.electWeightedPrimaryIndex` | Không tất định giữa các node (thứ tự phiếu, restart, `Date.now()` riêng) → node có thể bất đồng "ai là Primary", từ chối PRE-PREPARE hợp lệ; strike hết hạn làm Primary đổi không qua view-change; strike chỉ là "lời khai" |
+| v3.0 (2026-10-17, B3 / C-11) | Jail suy ra từ evidence on-chain trong `JAIL_BLOCKS` (100) khối gần nhất; `_computePrimary` giữ round-robin, lượt của node bị jail bị bỏ qua bằng VIEW-CHANGE ngay | Tất định, nhưng không có trong paper; con số 100 tự đặt, không có nguồn |
+| 2026-10-18 | Gỡ jail | — |
+
+### Thiết kế jail v3.0 (để triển khai lại)
+
+Cơ sở: CometBFT `spec/consensus/evidence.md` cho phần evidence ("evidence in itself does not punish" — hình phạt do ứng dụng quyết định). Hình phạt jail là thiết kế riêng: N = 4 không cho phép loại hẳn validator như Cosmos `x/slashing` (n = 3 → f = 0).
+
+1. **Cấu hình:** `POC_BFT.JAIL_BLOCKS` trong `config/global.js`; `this.JAIL_BLOCKS` trong constructor `PBFTService`.
+2. **Chỉ mục:** `_scanChainEvidence()` lưu thêm `heightsByOffender: Map<index, number[]>` (độ cao các khối chứa evidence chống từng validator).
+3. **`_jailedIndices()`:** validator có evidence ở độ cao `h` với `tip − h < JAIL_BLOCKS` → bị jail. Nếu số node bị jail > f → trả tập rỗng (fail-safe liveness, vượt giả định BFT). `_isJailed(idx)` = `_jailedIndices().has(idx)`.
+4. **`_skipJailedPrimary()`:** Primary của view hiện tại bị jail → `_triggerViewChangeFromRejection('JAILED_PRIMARY')` (không chờ timeout).
+5. **Sáu điểm kiểm tra:**
+   - `propose()`: node tự thấy mình bị jail → không đề xuất (throw);
+   - `onPrePrepare()`: Primary bị jail → từ chối (`JAILED_PRIMARY`) + `_skipJailedPrimary()`;
+   - `sendHeartbeat()`: Primary bị jail không phát heartbeat (để watchdog của node lệch chuỗi vẫn phát hiện);
+   - `onHeartbeat()`: heartbeat của Primary bị jail không làm mới liveness;
+   - watchdog tick: sau `_promoteAppHashSuspects()`, gọi `_skipJailedPrimary()`;
+   - cuối `_enterView()` (sau `onViewChanged`): gọi `_skipJailedPrimary()`.
+6. **An toàn:** node lệch chuỗi (chưa thấy evidence) cùng lắm chấp nhận đề xuất của Primary bị jail cùng tối đa f node khác → không đủ quorum → không ảnh hưởng an toàn.
+7. **Test cũ (đã xóa, lấy lại từ git history trước 2026-10-18 nếu cần):** 5 test nhóm "B3" trong `test/unit/pbftService.evidence.test.js` (từ chối PRE-PREPARE + VIEW-CHANGE ngay; hết hạn theo số khối; > f bị jail thì bỏ qua; đổi sang view có Primary bị jail; không propose/không heartbeat).
+
+**Khi triển khai lại:**
+- Con số `JAIL_BLOCKS` phải có nguồn hoặc được user duyệt (CLAUDE.md §5.1).
+- Ghi rõ trong luận văn/paper là phần mở rộng ngoài round-robin của paper.
+- Chạy lại Exp 5 thì diễn biến view change sau mỗi lần tiêm lỗi AppHash sẽ khác: tiêm lỗi → evidence `BAD_APPHASH` → node bị jail.
+- Phần dư trong `cooperationService.js` (`electWeightedPrimaryIndex`, `setStrikeCountProvider`) từ thời docker2o hiện không được runtime dùng. Dọn hoặc tái sử dụng tùy thiết kế mới.

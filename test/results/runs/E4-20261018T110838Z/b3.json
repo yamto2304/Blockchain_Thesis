@@ -1,0 +1,16 @@
+{
+  "deltaC4_AminusC_msPerBlock": 1.6832828000000002,
+  "deltaAbstraction_CminusB_msPerBlock": 0.0107466,
+  "wilcoxon_A_vs_C": {
+    "n": 5,
+    "Wplus": 15,
+    "p": 0.0625,
+    "minAchievableP": 0.0625
+  },
+  "wilcoxon_C_vs_B": {
+    "n": 5,
+    "Wplus": 15,
+    "p": 0.0625,
+    "minAchievableP": 0.0625
+  }
+}

@@ -83,10 +83,28 @@ class ExecutionEngine {
             }
 
             const appHash = this._computeStateRoot();
+            const originalAppHash = appHash;
             block.appHash = appHash;
 
             logInfo(`[ExecutionEngine] Block #${block.index} finalized — appHash: ${appHash.slice(0, 16)}…`);
-            return { appHash };
+
+            // v3.x ADDITION: deterministic appHash fault injection.
+            // When env INJECT_APPHASH_FAULT_AT_BLOCK=/^d+$/ and block.index matches,
+            // overwrite block.appHash with a fake SHA256 so cross-node divergence detector fires.
+            // 2026-10-17: INJECT_APPHASH_FAULT_MODE=continuous → tiêm ở MỌI khối có index ≥ N
+            // (run-c4-experiment.ps1 -EnableContinuousByzantine đặt biến này; trước đây không được đọc).
+            const injectAt = parseInt(process.env.INJECT_APPHASH_FAULT_AT_BLOCK || '', 10);
+            const continuous = process.env.INJECT_APPHASH_FAULT_MODE === 'continuous';
+            const shouldInject = Number.isFinite(injectAt) &&
+                (continuous ? block.index >= injectAt : block.index === injectAt);
+            if (shouldInject) {
+                const corruptPayload = `FAULT_AT_BLOCK_${block.index}_${originalAppHash.slice(0, 8)}`;
+                const corrupted = 'corrupted_' + crypto.createHash('sha256').update(corruptPayload).digest('hex').slice(0, 56);
+                block.appHash = corrupted;
+                logError(`[FAULT INJECTED] epochMs=${Date.now()} block #${block.index} appHash OVERRIDE: ${originalAppHash.slice(0, 16)}… → ${corrupted.slice(0, 16)}… (will diverge cross-node since only this node ran injector)`);
+            }
+
+            return { appHash: block.appHash };
         } catch (err) {
             logError('[ExecutionEngine] finalizeBlock failed:', err.message);
             return { appHash: null };

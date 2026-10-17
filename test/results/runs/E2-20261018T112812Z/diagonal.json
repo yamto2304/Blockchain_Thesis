@@ -1,0 +1,113 @@
+[
+  {
+    "mutant": "M1",
+    "description": "Cạnh đi lên L1→L3",
+    "baseline": "synthetic",
+    "target": "C1a/C1b",
+    "fired": [
+      "C1a",
+      "C1b"
+    ],
+    "detected": true,
+    "expectedFired": [
+      "C1a",
+      "C1b"
+    ],
+    "crossFiringMatchesExpectation": true,
+    "importGraphUnchanged": false,
+    "importGraphUnchangedExpected": false,
+    "c4": null
+  },
+  {
+    "mutant": "M2",
+    "description": "Caller thứ hai của f_commit ngoài tập cho phép",
+    "baseline": "synthetic",
+    "target": "C2",
+    "fired": [
+      "C2"
+    ],
+    "detected": true,
+    "expectedFired": [
+      "C2"
+    ],
+    "crossFiringMatchesExpectation": true,
+    "importGraphUnchanged": true,
+    "importGraphUnchangedExpected": true,
+    "c4": null
+  },
+  {
+    "mutant": "M3",
+    "description": "Import trực tiếp L2→L3",
+    "baseline": "synthetic",
+    "target": "C3a",
+    "fired": [
+      "C1a",
+      "C1b",
+      "C3a"
+    ],
+    "detected": true,
+    "expectedFired": [
+      "C1a",
+      "C1b",
+      "C3a"
+    ],
+    "crossFiringMatchesExpectation": true,
+    "importGraphUnchanged": false,
+    "importGraphUnchangedExpected": false,
+    "c4": null
+  },
+  {
+    "mutant": "M4",
+    "description": "L2 gọi phương thức ngoài I2,3 trên đối tượng thực thi",
+    "baseline": "synthetic",
+    "target": "C3b",
+    "fired": [
+      "C3b"
+    ],
+    "detected": true,
+    "expectedFired": [
+      "C3b"
+    ],
+    "crossFiringMatchesExpectation": true,
+    "importGraphUnchanged": true,
+    "importGraphUnchangedExpected": true,
+    "c4": null
+  },
+  {
+    "mutant": "M5",
+    "description": "Bộ kiểm thử của L2 import module L3",
+    "baseline": "synthetic",
+    "target": "C5",
+    "fired": [
+      "C5"
+    ],
+    "detected": true,
+    "expectedFired": [
+      "C5"
+    ],
+    "crossFiringMatchesExpectation": true,
+    "importGraphUnchanged": true,
+    "importGraphUnchangedExpected": true,
+    "c4": null
+  },
+  {
+    "mutant": "M6",
+    "description": "appHash trả về hằng số",
+    "baseline": "real",
+    "target": "C4",
+    "fired": [
+      "C4"
+    ],
+    "detected": true,
+    "expectedFired": [
+      "C4"
+    ],
+    "crossFiringMatchesExpectation": true,
+    "importGraphUnchanged": true,
+    "importGraphUnchangedExpected": true,
+    "c4": {
+      "DDR": 0,
+      "FPR": 0
+    }
+  }
+]

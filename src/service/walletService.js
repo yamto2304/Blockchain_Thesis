@@ -43,14 +43,31 @@ class WalletService {
         return false;
       }
 
+      // 2026-08-30 fix (lệch field fromAddress/toAddress vs from/to):
+      // Một số nguồn tạo transaction (vd. POST /transactions ở blockchainNode.js)
+      // dùng quy ước fromAddress/toAddress; hàm này trước đây CHỈ chấp nhận
+      // from/to nên mọi transaction gossip đến từ nguồn đó bị reject 100%
+      // ("Missing required fields") dù transaction hoàn toàn hợp lệ. Mirror
+      // đúng logic chuẩn hóa đã có sẵn ở sortedMempool.js (addTransactionInternal)
+      // để 2 nơi validate/lưu trữ luôn đồng nhất — chấp nhận cả 2 quy ước và
+      // MUTATE object gốc để code phía sau (transaction.from/.to ở
+      // handleIncomingTransaction, getWallet, updateBalance...) luôn thấy đủ field
+      // bất kể transaction được tạo theo quy ước nào.
+      if (!transaction.from && transaction.fromAddress) transaction.from = transaction.fromAddress;
+      if (!transaction.to && transaction.toAddress) transaction.to = transaction.toAddress;
+
       // Kiểm tra các field bắt buộc
-      if (!transaction.from || !transaction.to || !transaction.amount || !transaction.timestamp) {
+      // v3.1 (fix O-09): giao dịch hợp đồng (có txType, vd. BATTERY_*) mang amount = 0 — trước đây bị loại
+      //   ở đây nên giao dịch pin gossip tới peer không vào được mempool. Ngữ nghĩa giao dịch pin do
+      //   hợp đồng kiểm tra khi thực thi khối.
+      const isContractTx = typeof transaction.txType === 'string' && transaction.txType.length > 0;
+      if (!transaction.from || !transaction.to || transaction.amount == null || !transaction.timestamp) {
         logInfo('❌ Transaction structure validation failed: Missing required fields');
         return false;
       }
 
       // Kiểm tra amount
-      if (typeof transaction.amount !== 'number' || transaction.amount <= 0) {
+      if (!Number.isFinite(transaction.amount) || transaction.amount < 0 || (!isContractTx && transaction.amount === 0)) {
         logInfo('❌ Transaction structure validation failed: Invalid amount');
         return false;
       }

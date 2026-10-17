@@ -206,14 +206,14 @@ PRIMARY NODE — PBFTService.propose(block)  [v2.4]
        → contractEngine.executeBlock(block)
            → for each tx: registry.has(tx.txType)?
                No  → skip (pass-through TX)
-               Yes → engine.execute(tx)
-                       → stateStore.getBattery(batteryId) → currentState
+               Yes → engine.execute(tx, pendingStates)
+                       → currentState = pendingStates[batteryId] ?? stateStore.getBattery(batteryId)  (v3.0 overlay)
                        → BatteryNFTContract.execute(tx, currentState)
                            → Zod schema validate
                            → check business rules
                            → return { valid, stateChange, events }
                        → valid=false → throw ContractError → propose() FAILS
-                       → valid=true  → collect { txHash, stateChange, events }
+                       → valid=true  → collect { txHash, stateChange, events }; pendingStates[batteryId] = stateChange
        → return { valid: true, contractResults: [...] }
   3. block.contractResults = result.contractResults
   4. blockHash = computeBlockHash(block)  ← contractResults VÀO HASH
@@ -222,9 +222,10 @@ PRIMARY NODE — PBFTService.propose(block)  [v2.4]
 ═══════════════════════════════════════════════
 MỖI BACKUP NODE — PBFTService.onPrePrepare(message)  [v2.4]
 ═══════════════════════════════════════════════
-  1. Verify Primary signature
+  1. Xác thực (validator + chữ ký bắt buộc), người gửi là Primary, hash khối khớp nội dung,
+     evidence hợp lệ, block.lastAppHash = appHash local  (v3.0; kiểm tra jail đã gỡ 2026-10-18)
   2. executionInterface.processProposal(block)  ← TỰ CHẠY LẠI ĐỘC LẬP
-       (đọc BatteryStateStore — last committed state, không phải in-flight state)
+       (đọc BatteryStateStore — last committed state + overlay của các TX trước trong cùng khối)
        → result.valid=false → reject toàn bộ block, không gửi PREPARE
   3. JSON.stringify(localResults) === JSON.stringify(block.contractResults)?
        → không khớp → reject (EXECUTION_RESULTS_MISMATCH)
@@ -260,7 +261,7 @@ SAU KHI ĐỦ 2f+1 PREPARE + COMMIT  [v2.4]
 - `isActive = true` được set khi bắt đầu round, chặn `propose()` song song
 - `messageLog` duplicate check chặn cùng PRE-PREPARE được xử lý hai lần
 
-→ Khi `executeBlock(block)` chạy, `batteryStateStore` luôn reflect **last committed state** (không bị dirty bởi in-flight block khác).
+→ Khi `executeBlock(block)` chạy, `batteryStateStore` luôn reflect **last committed state** (không bị dirty bởi in-flight block khác). Thay đổi trong cùng khối chỉ nằm ở overlay `pendingStates` của lần chạy đó (v3.0).
 
 **Key order trong JSON comparison:** `JSON.stringify` so sánh `localResults` vs `block.contractResults` an toàn trong PoC vì cả Primary và Backup dùng cùng contract handlers với spread operator cố định thứ tự key. JSON.parse khi deserialize message qua mạng giữ nguyên thứ tự. Đây là implicit assumption — nếu thay đổi implementation stateChange (ví dụ dùng Object.assign với thứ tự khác), cần thêm normalizeStateChange() trước khi stringify.
 
@@ -279,6 +280,11 @@ Không được lưu block trước khi contract đã được verified bởi qu
 ## 6. Business rules được enforce
 
 Tất cả rules dưới đây được **mọi validator độc lập verify** trước khi vote PREPARE.
+
+### Rule chung (v3.0)
+- **`tx.timestamp` bắt buộc** là số hữu hạn → nếu không thì `MISSING_TX_TIMESTAMP`. Handler dùng `tx.timestamp` cho mọi mốc thời gian (`createdAt`, `depositedAt`, `lastMeasuredAt`, `slashedAt`), không fallback `Date.now()`, nên mọi node ra cùng `stateChange`.
+- **Giao dịch trong cùng khối thấy state của nhau:** `SmartContractEngine.executeBlock()` giữ overlay `pendingStates` (`batteryId → state`) trong lần chạy. Giao dịch sau đọc state do giao dịch trước tạo, ví dụ MINT rồi DEPOSIT cùng pin trong một khối là hợp lệ. Overlay không ghi vào store thật (vẫn là dry-run).
+- **Chữ ký bảo vệ payload pin:** `tx.hash` của giao dịch pin băm cả `txType` và `batteryData` (`CryptoService.hashTransaction`).
 
 ### BATTERY_MINT
 - `batteryId` chưa tồn tại trong state (`currentState === null`) → `BATTERY_ALREADY_EXISTS`
@@ -332,8 +338,8 @@ registry.has('BATTERY_MINT');   // → boolean
 ```js
 const engine = new SmartContractEngine(registry, batteryStateStore);
 
-// Cho một TX
-await engine.execute(tx);
+// Cho một TX (pendingStates tùy chọn — v3.0)
+await engine.execute(tx, pendingStates);
 // → { success: true, stateChange?, events? }
 // throws ContractError nếu invalid
 

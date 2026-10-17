@@ -167,7 +167,7 @@ Foundation/
 │   │   └── global.js             ← Centralized config: difficulty, ports, genesis hash,
 │   │                                PBFT.VIEW_TIMEOUT_MS, METRICS.TPS_WINDOW_MS
 │   ├── consensus/                  ← L2 – Consensus Layer
-│   │   └── pbftService.js        ← PoC-BFT state machine (weighted PBFT)
+│   │   └── pbftService.js        ← PBFT state machine (v3.0: xác thực chặt, evidence, lock, heartbeat/watchdog; jail đã gỡ 2026-10-18)
 │   │                                Chỉ biết executionInterface (duck type) — không import L3
 │   ├── core/                       ← L1 – Core Blockchain Layer (sạch, không phụ thuộc L3)
 │   │   ├── blockchain.js         ← Blockchain + calculateBalance() + validateSingleBlock()
@@ -196,8 +196,8 @@ Foundation/
 │   │       └── gossipService.js  ← P2P gossip: broadcast, dedup (TTL Map), heartbeat, peer health
 │   ├── node/
 │   │   ├── blockchainNode.js     ← Full node: Express server, routes, syncOnStartup, gossip
-│   │   ├── pbftNode.js           ← PBFT node: khởi tạo ExecutionEngine + PBFTService (DI),
-│   │   │                            syncOnStartup (key-exchange + CS-handoff), PBFT gossip listener
+│   │   ├── pbftNode.js           ← PBFT node: khởi tạo ExecutionEngine + CooperationService + PBFTService (DI),
+│   │   │                            syncOnStartup, _finalizeCommittedBlock, PBFT gossip listener, entrypoint CLI (yargs)
 │   │   ├── stationNode.js        ← [v2.3] Station oracle: CooperationService inject, battery ops
 │   │   ├── lightNode.js          ← Light node
 │   │   └── miningNode.js         ← @deprecated (PoW only)
@@ -218,36 +218,48 @@ Foundation/
 │   │   └── stealthService.js     ← ECDH OTA: generateOTA, scanTransactions, derivePrivKey
 │   └── utils/
 │       ├── logger.js             ← logInfo / logError / logWarning (timestamp prefix)
-│       └── blockHash.js          ← computeBlockHash() – PBFT block hash (v2.3: +weightSnapshot)
-├── test/
-│   ├── consensus/
-│   │   ├── pbftService.test.js      ← 21 tests PBFT state machine (mock executionInterface, v2.4)
-│   │   └── weightedPBFT.test.js     ← [v2.3] 9 tests weighted quorum
-│   ├── core/
-│   │   ├── blockchain.balance.test.js     ← 13 tests balance
-│   │   ├── blockchain.pbftSync.test.js    ← 6 tests validatePeerBlocksPBFT
-│   │   ├── batteryStateStore.test.js      ← 10 tests state store
-│   │   ├── batteryNFT.test.js             ← 6 tests TX_TYPE enum + factory
-│   │   ├── contractEngine.test.js         ← 10 tests Registry + Engine
-│   │   └── block.merkleRoot.test.js       ← 5 tests Merkle
-│   ├── execution/
-│   │   └── batteryContract.test.js        ← 11 tests BatteryNFTContract
-│   ├── node/
-│   │   ├── pbftNode.init.test.js          ← [v2.4] 19 tests khởi tạo + wiring ExecutionEngine
-│   │   ├── syncOnStartup.test.js          ← 6 tests auto-sync
-│   │   ├── resolve.test.js                ← 4 tests chain resolve
-│   │   └── block.lightNode.test.js        ← 5 tests light node
-│   ├── routes/blockchain.routes.test.js   ← 15 tests API routes
-│   └── service/
-│       ├── cooperationService.test.js     ← [v2.3] 16 tests CS computation
-│       ├── gossipService.test.js          ← 27 tests gossip
-│       └── stealthService.test.js         ← 14 tests stealth address
+│       └── blockHash.js          ← computeBlockHash() – PBFT block hash (10 trường, v3.0: +lastAppHash, +evidence)
+├── test/                           ← Toàn bộ test và thực nghiệm
+│   ├── unit/                       ← [v3.0] Unit test (node:test) — chạy bằng `npm test`, không cần Docker
+│   │   ├── blockchain.sync.test.js            ← 6 tests sync append-only
+│   │   ├── cooperationService.electPrimary.test.js ← 5 tests
+│   │   ├── cooperationService.weightSnapshot.test.js ← 2 tests snapshot tăng dần (chuyển từ followup, giữ C5)
+│   │   ├── logger.level.test.js               ← 1 test mức log (setLogLevel)
+│   │   ├── pbftService.apphash.test.js        ← 6 tests kiểm tra appHash
+│   │   ├── pbftService.evidence.test.js       ← 11 tests lastAppHash trong hash, evidence, không-jail (round-robin thuần)
+│   │   ├── pbftService.followup.test.js       ← 13 tests heartbeat, quorum 2f+1, snapshot, sync proof
+│   │   ├── pbftService.lock.test.js           ← 9 tests khoá khối qua view-change
+│   │   ├── pbftService.nodeIndex.test.js      ← 7 tests ánh xạ nodeId → index
+│   │   ├── pbftService.quorumSize.test.js     ← 1 test kích thước quorum ⌈(n+f+1)/2⌉
+│   │   ├── pbftService.security.test.js       ← 20 tests xác thực chặt, equivocation, mempool, Merkle, L3
+│   │   ├── pbftService.viewSync.test.js       ← 5 tests bắt kịp view (f+1 validator ở view cao hơn)
+│   │   ├── smartContractEngine.batteryTx.test.js ← 2 tests L3 (chuyển từ security, giữ C5)
+│   │   ├── sortedMempool.contractTx.test.js   ← 2 tests giao dịch hợp đồng amount = 0
+│   │   └── walletRoute.sharedService.test.js  ← 1 test router /wallet dùng chung WalletService
+│   ├── docker-cluster/             ← [v3.0] Thực nghiệm cụm 4 node chạy bằng Docker Compose + tc netem
+│   │   ├── Dockerfile              ← build context = gốc repo, copy src/ + test/docker-cluster/scripts/
+│   │   ├── Dockerfile.dockerignore
+│   │   ├── docker-compose.yml      ← 4 node; chạy lệnh từ test/docker-cluster/
+│   │   ├── package.json, package-lock.json ← dependency runtime của container
+│   │   ├── scripts/                ← run-c4-experiment, analyze-c4-experiment, run-fault-tolerance-experiment,
+│   │   │                              start-node.sh, configure-network.sh, run-experiment.sh, aggregate-results.js
+│   │   ├── rq6-run.ps1, run-tn3.ps1, analyze-tn3.ps1
+│   │   ├── results/, logs/, data/  ← Kết quả và log các lần chạy cụm
+│   │   └── *.md, *.docx            ← Tài liệu kế hoạch đo
+│   ├── rq1/                        ← Mutation runner (RQ1)
+│   ├── rq2/                        ← analyzer.js (C1–C3, v3.1: + auditTestDir cho C5, đo thời gian từng tiêu chí), c4_scenario_runner.js (v3.1: export evaluateScenarios), src/ (bản sao src/ để audit)
+│   ├── rq3/                        ← rq3_overhead.js
+│   ├── experiments/                ← [v3.1] thực nghiệm bổ sung (requirement/v3.1/Bo-sung-thuc-nghiem.md)
+│   │   ├── lib/provenance.js       ← hồ sơ chạy: runId, commit, cấu hình, cấu hình máy → test/results/runs/<runId>/
+│   │   ├── e1-audit-timing.js      ← E1: kiểm toán C1–C5, 4 × 80 vòng, JSON theo tiêu chí
+│   │   ├── e2-mutation-soundness.js← E2: đường chéo M1–M6, chiến dịch 30 mutant trên mã thật
+│   │   ├── e4-overhead-pipeline.js ← E4/B3: digest, điều phối I2,3, 3 biến thể pipeline A/B/C
+│   │   └── lib/mutants.js          ← baseline tổng hợp 6 module + mutant M1–M6 cho E2
+│   └── results/                    ← Kết quả RQ1–RQ3
 ├── requirement/
 │   ├── STATUS.md                   ← Done/pending tracker
-│   ├── v2.0/ → v2.3/               ← Spec các version trước
-│   └── v2.4/                       ← Spec v2.4 (Architecture Review — 6-layer refactor)
-│       ├── Blockchain_Architecture_Review_v2.4.docx ← Requirement gốc
-│       └── task_list.md            ← 18 tasks (tất cả đã hoàn thành)
+│   ├── v2.0/ → v2.5/               ← Spec các version trước
+│   └── v3.0/README.md              ← v3.0: hardening đồng thuận, sync, L3
 └── docs/
     ├── architecture.md             ← (file này) – kiến trúc hệ thống
     ├── api_reference.md            ← Tài liệu API đầy đủ
@@ -318,8 +330,8 @@ Chi tiết từng endpoint: xem [api_reference.md](./api_reference.md)
 {
   // Core fields
   index:        number,          // Block index (0 = genesis)
-  previousHash: string,          // SHA-256 hash của block trước
-  hash:         string,          // SHA-256(block.key) — xem §6.2
+  previousHash: string,          // block.hash của block trước
+  hash:         string,          // v3.0: = computeBlockHash(block) cho khối PBFT; genesis = PoW — xem §6.2
   nonce:        number,          // @deprecated – PoW nonce, giữ cho genesis + backward-compat
   transactions: Array<TX>,       // Danh sách TX (có thể rỗng)
   timestamp:    number,          // Unix ms
@@ -343,7 +355,16 @@ Chi tiết từng endpoint: xem [api_reference.md](./api_reference.md)
     txHash:      string,               // hash của TX đã execute
     stateChange: Object,               // battery state mới (pure function output)
     events:      Array<Object>         // events emitted bởi contract
-  }> | undefined                       // undefined = block cũ (pre-v2.3.1), fallback parse TX
+  }> | undefined,                      // undefined = block cũ (pre-v2.3.1), fallback parse TX
+
+  // v3.0 fields — THAM GIA VÀO HASH
+  lastAppHash:  string | null,         // appHash của block liền trước (được ký + quorum xác nhận)
+  evidence:     Array<Evidence>,       // bằng chứng vi phạm PRIMARY_EQUIVOCATION / BAD_APPHASH (không giới hạn số lượng từ 2026-10-18)
+
+  // Metadata KHÔNG nằm trong hash
+  appHash:      string | null,         // digest state sau finalizeBlock() (do mỗi node tự tính)
+  createdAt:    number,                // Primary tạo block (đo latency)
+  committedAt:  number                 // v3.0: thời điểm commit, ghi ở cấp block
 }
 ```
 
@@ -354,8 +375,10 @@ Chi tiết từng endpoint: xem [api_reference.md](./api_reference.md)
 
 | Path | Dùng cho | Hàm | Input |
 |---|---|---|---|
-| **PoW path** (deprecated) | Genesis block | `blockchain.generateHash()` → `sha256(block.key)` | `JSON.stringify(txs) + index + prevHash + nonce + timestamp + merkleRoot [+ pbft suffix]` |
-| **PBFT/PoC-BFT path** (active) | Tất cả PBFT blocks | `computeBlockHash()` (`src/utils/blockHash.js`) | `JSON.stringify({index, previousHash, merkleRoot, timestamp, transactions, weightSnapshot, weightSnapshotHeight, contractResults})` |
+| **PoW path** (deprecated) | Chỉ genesis block | `blockchain.generateHash()` → `sha256(block.key)` | `JSON.stringify(txs) + index + prevHash + nonce + timestamp + merkleRoot [+ pbft suffix]` |
+| **PBFT/PoC-BFT path** (active) | Tất cả PBFT blocks; kết quả **gán vào `block.hash`** (v3.0) | `computeBlockHash()` (`src/utils/blockHash.js`) | `JSON.stringify({index, previousHash, merkleRoot, timestamp, transactions, weightSnapshot, weightSnapshotHeight, contractResults, lastAppHash, evidence})` |
+
+> **v3.0:** Primary tạo khối bằng `blockchain.createPBFTBlock()` (không đào PoW), sau đó `propose()` gán `block.hash = computeBlockHash(block)`. Backup cũng gán lại đúng digest đã kiểm chứng. Hash có thêm `lastAppHash` và `evidence` (10 trường), nên chuỗi lưu bằng định dạng cũ không qua được kiểm tra khi sync.
 
 `computeBlockHash()` là **single source of truth** cho PBFT block hash (v2.3) — dùng chung bởi:
 - `pbftService._hashBlock()` (ký/verify consensus messages)
@@ -369,12 +392,16 @@ Chi tiết từng endpoint: xem [api_reference.md](./api_reference.md)
 
 **Thứ tự thời gian:**
 ```
-Primary tạo block → contractEngine.executeBlock() → block.contractResults = [...]
-  → computeBlockHash(block)  ← contractResults VÀO HASH
-  → ký PRE-PREPARE
-  → mỗi backup: re-execute contract → verify match → verify hash → gửi PREPARE
-  → đủ 2f+1 PREPARE + COMMIT → block.commitProofs = [{nodeId:'node-1',signature:'...'}, ...]
-  → blockchain.addBlock() lưu block vào chain → applyStateChange() cập nhật state
+Primary tạo block (createPBFTBlock) → weightSnapshot → contractEngine.executeBlock() → block.contractResults
+  → block.lastAppHash = appHash khối trước; block.evidence = evidence trong pool
+  → block.hash = computeBlockHash(block)  ← contractResults, lastAppHash, evidence VÀO HASH
+  → ký PRE-PREPARE {type, view, sequence, blockHash}
+  → mỗi backup: xác thực → kiểm tra hash ↔ nội dung → evidence → lastAppHash
+                → re-execute contract → so contractResults → so weightSnapshot → gửi PREPARE
+  → đủ 2f+1 PREPARE khớp digest → COMMIT; đủ 2f+1 COMMIT khớp digest
+  → block.commitProofs = [{nodeId:'1',signature:'...'}, ...] (chỉ phiếu khớp digest)
+  → _finalizeCommittedBlock() → finalizeBlock() (applyStateChange + appHash) → blockchain.addBlock()
+  → mempool.removeMinedTransactions()
 ```
 
 ### 6.3 SortedMempool – Cơ Chế Thực Tế
@@ -388,6 +415,10 @@ Primary tạo block → contractEngine.executeBlock() → block.contractResults 
 | Fee priority | ❌ Không có |
 | Max size | 10,000 transactions |
 | Auto-cleanup | TX > 1 giờ bị xóa (disabled mặc định) |
+| Loại trùng (v3.0) | Hash đã có → bỏ qua, không chèn thêm vào sorted array |
+| Chống phát lại (v3.0) | Từ chối hash đã commit (`setCommittedTxChecker` → `blockchain.hasTransaction`) |
+| Xóa sau commit (v3.0) | `removeMinedTransactions(hashes)` trong đường commit |
+| Chọn TX cho block (v3.0) | Primary lấy tối đa 10 TX theo FIFO, bỏ TX đã commit (`_selectTransactionsForBlock`) |
 
 > **Lý do tên "Sorted":** Đề cập đến cơ chế internal (luôn duy trì sorted array), không phải chính sách priority. Trong báo cáo luận văn nên dùng: "time-ordered mempool (FIFO by submission timestamp)".
 
@@ -400,7 +431,7 @@ Primary tạo block → contractEngine.executeBlock() → block.contractResults 
   amount:        number,
   timestamp:     number,    // Unix ms khi tạo TX
   submittedAt:   number,    // Set ngay khi createTransaction() được gọi (= lúc client submit)
-  committedAt:   number|null, // null → set = block.timestamp khi _handlePBFTCommit()
+  committedAt:   number|null, // v3.0: không còn ghi vào TX (đổi JSON TX sau khi ký sẽ lệch hash) — dùng block.committedAt
   signature:     string,    // ECDSA secp256k1 (hex)
   hash:          string,    // SHA-256 của TX fields
   // Stealth-only fields (omitted nếu không phải stealth TX)
@@ -409,13 +440,14 @@ Primary tạo block → contractEngine.executeBlock() → block.contractResults 
 }
 ```
 
-**Latency measurement:** `committedAt - submittedAt` = end-to-end latency từ góc client, bao gồm mempool waiting time + PBFT consensus time.
+**Latency measurement:** `block.committedAt - tx.submittedAt` (fallback `tx.timestamp`) = end-to-end latency từ góc client, bao gồm mempool waiting time + PBFT consensus time.
 
 ### 6.5 TX Hash và Signature – Chi Tiết Chính Xác
 
 ```
 [1] Hash TX trước (hash-then-sign – v2.2):
     data = JSON.stringify({ from, to, amount, timestamp })    ← 4 fields, KHÔNG include signature
+    v3.0: TX BatteryNFT thêm txType, batteryData vào data      ← chữ ký bảo vệ cả payload pin
     tx.hash = SHA-256(data)                                   ← 64 hex chars, stable trước/sau ký
     ★ ephemeralPubKey không tham gia vào hash
 
@@ -474,51 +506,96 @@ Alice spend:
 
 ---
 
-## 8. PBFT – Chi Tiết Cơ Chế
+## 8. PBFT – Chi Tiết Cơ Chế (v3.0)
 
-### 8.1 Message Deduplication
+### 8.1 Xác thực và Message Deduplication
 
-Mỗi message được track bằng key: `"TYPE:view:seq:nodeId"`. Message đã thấy → reject ngay, không xử lý lại.
+Mọi thông điệp đồng thuận (PRE-PREPARE, PREPARE, COMMIT, VIEW-CHANGE, HEARTBEAT) đi qua `_authenticate()`:
+
+| Kiểm tra | Hành vi |
+|---|---|
+| `senderId` ∉ `KNOWN_VALIDATORS` | Reject (chống node lạ / Sybil) |
+| Thiếu public key hoặc chữ ký | Reject (`requireSignatures = true` mặc định; `false` chỉ dùng trong unit test). Thiếu khóa thì node tự lấy lại qua `_ensureSenderKey` (≤ 1 lần / 2 s) |
+| Chữ ký sai | Reject |
+
+Sau khi xác thực, mỗi message được track bằng key `"TYPE:view:seq:nodeId"` (ghi **sau** xác thực, nên message giả mạo không chặn được message thật).
 
 | Loại message | Xử lý |
 |---|---|
-| Duplicate (cùng key) | Reject ngay |
+| Duplicate (cùng key) | Reject |
 | Stale view (view < current view) | Reject |
-| **Future view (view > current view)** | **Buffer trong `messageBuffer` Map** (T2) |
+| **Future view (view > current view)** | **Buffer** trong `messageBuffer` (tối đa 500), replay qua `_flushBufferedMessages(newView)` sau view change, xác thực lúc replay |
 
-**Sau View Change:** `_flushBufferedMessages(newView)` replay tất cả messages đã buffer cho view mới.
+Log và phiếu được dọn theo cửa sổ 10 sequence gần nhất (`_pruneLogs`). Đây chưa phải checkpoint protocol của PBFT gốc.
 
-### 8.2 View Change – Ai Trigger, Khi Nào
+### 8.2 Primary và ánh xạ nodeId → index
 
-- **Bất kỳ node nào** (kể cả Primary) có thể trigger view change khi timer hết hạn
-- Timer start tại: `propose()` (Primary) và `onPrePrepare()` (Backup)
-- Timer stop khi: đủ 2f+1 PREPARE votes (PREPARED state)
-- Primary được xác định: `primary_index = view mod totalNodes` (round-robin)
+- Danh sách validator = `Object.keys(POC_BFT.KNOWN_VALIDATORS)` **sắp theo số** (`PBFTService.sortValidatorIds`).
+- `index(nodeId)` = vị trí trong danh sách đó; nodeId ngoài danh sách → `-1`.
+- `primary(view) = validators[view mod n]` (round-robin cố định).
+- Constructor kiểm tra: danh sách không rỗng, số phần tử = `totalNodes`, `nodeId` của node thuộc danh sách. Sai thì ném lỗi. `StationNode` (kế thừa `PBFTNode`) cũng phải dùng nodeId trong danh sách.
+- PRE-PREPARE chỉ được nhận từ primary của view hiện tại.
+
+### 8.3 Quorum
+
+| Pha | Điều kiện |
+|---|---|
+| PREPARED | ≥ q PREPARE **khớp digest** của khối đã chấp nhận (tính cả PREPARE ngầm của primary) |
+| COMMITTED | ≥ q COMMIT khớp digest; `commitProofs` chỉ gồm các phiếu khớp |
+| VIEW-CHANGE | ≥ q phiếu cho cùng `newView` |
+| Prepared cert | PRE-PREPARE + (q − 1) PREPARE có chữ ký |
+| Sync (`commitProofs`) | ≥ q proof từ validator khác nhau |
+
+v3.1 (O-13): `q = ⌈(n+f+1)/2⌉` (`PBFTService.quorum`), với `f = ⌊(n−1)/3⌋`. Khi n = 3f+1 thì q = 2f+1, nên cụm 4 node vẫn là 3. Mọi chỗ ghi "2f+1" trong tài liệu này hiểu là q. Hằng 2f+1 cũ không an toàn khi n ≠ 3f+1: với n = 5, 6 hai quorum 3 node có thể không chung node trung thực nào.
+
+Quorum có trọng số (PoC-BFT, §8.6) chỉ dùng khi bật `POC_BFT.WEIGHTED_QUORUM_ENABLED` (mặc định `false`).
+
+### 8.4 View Change – Ai Trigger, Khi Nào
+
+| Nguồn | Reason | Điều kiện |
+|---|---|---|
+| Timer trong round | `ROUND_TIMEOUT` | Hết `viewTimeout` (5000 ms) sau `propose()` / `onPrePrepare()` |
+| Watchdog | `WATCHDOG_SILENCE` | Primary im lặng ≥ `WATCHDOG_TIMEOUT_MS` (15000 ms); leo thang tối đa `view + 8` |
+| Từ chối PRE-PREPARE | `APPHASH_DIVERGENCE`, `PRIMARY_EQUIVOCATION` | Backup tự bỏ 1 phiếu ngay |
+
+VIEW-CHANGE luôn được ký bằng khóa gắn qua `setSigningKey()`; phiếu của chính node được cộng trực tiếp.
+
+**Bắt kịp view (v3.1, O-08):**
+- Node ghi view cao nhất mà mỗi validator đã gửi thông điệp **đã xác thực chữ ký** (PRE-PREPARE, PREPARE, COMMIT, HEARTBEAT) ở view lớn hơn view của mình (`_noteHigherView`).
+- Khi ≥ f+1 validator khác nhau đã ở view ≥ v, node chuyển sang v (lấy giá trị lớn thứ f+1) qua `_enterView`, cùng đường chuyển view của VIEW-CHANGE. Log: `VIEW SYNC (≥ f+1 …)`.
+- Trong f+1 node có ít nhất một node trung thực, nên f node Byzantine không kéo được node lên view tùy ý. Theo Castro & Liskov 1999 §4.5.2.
+- Dùng cho node khởi động lại (view chỉ nằm trong RAM nên luôn bắt đầu từ 0). Khi cụm nhàn rỗi, chỉ có heartbeat của primary (1 validator), nên node chỉ bắt kịp ở vòng đồng thuận kế tiếp.
+
+**Mốc của watchdog (v3.1, O-15):** `startWatchdog()` đặt lại `_lastPrimaryLiveness`. Trước đây mốc là lúc tạo service, trong khi `main()` chờ 5 s (`setTimeout(…, 5000)` trong `main()`) cộng thời gian trao đổi khóa rồi mới bật watchdog. Nên khi `WATCHDOG_TIMEOUT_MS` ngắn hơn khoảng đó, cả cụm đổi view ngay khi khởi động. Đã thấy khi chạy thử 4 node với 4000 ms; ảnh hưởng E6-S5 (quét {4000, 8000, 16000} ms theo `requirement/v3.1/Bo-sung-thuc-nghiem.md` §7.2).
 
 ```
-Primary fail → backups timeout → gửi VIEW-CHANGE (newView = view+1)
-→ đủ 2f+1 VIEW-CHANGE → view tăng → Primary mới = nodes[newView mod n]
-→ _resetRoundState() → pendingBlock = null
-→ **Nếu Primary mới + mempool có TX: auto-propose ngay (T4)**
-→ Nếu mempool rỗng: Primary mới chờ proposeBlock() tiếp theo
+Primary fail → VIEW-CHANGE (newView = view+1, mang khối đang khoá + prepared cert nếu có)
+→ đủ 2f+1 VIEW-CHANGE → view tăng → Primary mới = validators[newView mod n]
+→ _resetRoundState() → replay message đã buffer
+→ Primary mới: có khối PREPARED ở độ cao kế tiếp (§8.5) → đề xuất LẠI đúng khối đó
+              không có → đề xuất từ mempool nếu có TX
 ```
 
-> Transactions từ block cũ vẫn còn trong mempool → không bị mất, sẽ vào block tiếp theo.
+### 8.5 Khoá khối qua view-change (chống tách chuỗi)
 
-### 8.3 Block Proposal Trigger
+- **Nối đúng đỉnh chuỗi:** PRE-PREPARE chỉ được nhận khi `block.index = tip.index + 1` và `block.previousHash = tip.hash` (`_checkExtendsTip`, lỗi `NOT_EXTENDING_TIP`). Khối ở độ cao cao hơn → node tụt chuỗi → `onNeedSync` → `PBFTNode._catchUpFromPeers()` (≤ 1 lần / 5 s).
+- **Khoá:** node đạt PREPARED thì khoá khối đó (`_lock`) kèm prepared certificate (PRE-PREPARE + 2f PREPARE có chữ ký). VIEW-CHANGE mang khối khoá + cert; digest của khối nằm trong phần được ký.
+- **Đề xuất lại:** primary mới chọn khối PREPARED có view cao nhất (`_pickReproposal`) và đề xuất lại đúng nội dung, kèm `justification` = cert.
+- **Mở khoá:** node đang khoá chỉ chấp nhận khối khác ở cùng độ cao khi PRE-PREPARE kèm cert hợp lệ ở view cao hơn (ngược lại `LOCKED_ON_OTHER_BLOCK`). Khoá tự bỏ khi độ cao đó đã commit.
+- Cơ sở: Castro & Liskov 1999 §4.4 và quy tắc lock của Tendermint. Không có thông điệp NEW-VIEW riêng. Chi tiết: `technicalPointImportant.md`, mục "Vấn đề A".
+
+### 8.6 Block Proposal Trigger
 
 `proposeBlock()` hỗ trợ hai mode:
 
 | Mode | Cách kích hoạt | Dùng cho |
 |---|---|---|
-| **Manual** | Benchmark script gọi trực tiếp vía HTTP | Đo TPS controlled throughput |
-| **Auto-proposal loop** | `POST /pbft/auto-propose/start` với `{intervalMs, txThreshold}` (T5) | Production-like behavior |
+| **Manual** | Benchmark script gọi trực tiếp qua HTTP | Đo TPS controlled throughput |
+| **Auto-proposal loop** | `POST /pbft/auto-propose/start` với `{intervalMs, txThreshold}`; entrypoint CLI tự bật với `(3000, 1)` | Production-like behavior |
 
 ```javascript
-// Auto-proposal: propose mỗi intervalMs nếu là Primary + mempool ≥ threshold
 node.startAutoProposal(intervalMs = 3000, txThreshold = 1);
 node.stopAutoProposal();
-// API equivalent:
 POST /pbft/auto-propose/start  { "intervalMs": 3000, "txThreshold": 1 }
 POST /pbft/auto-propose/stop
 ```
@@ -526,29 +603,42 @@ POST /pbft/auto-propose/stop
 > [!NOTE]
 > Khi benchmark dùng **manual mode**: TPS đo được là controlled throughput (script-driven), không phải max throughput của system. Cần note trong benchmark methodology.
 
-### 8.4 Weighted Quorum – Weight Snapshot Pattern
+### 8.7 Evidence on-chain
 
-### Why Use Snapshot at N−k Instead of Realtime?
-- **Consistency**: Using a snapshot ensures all validators use the same weight table for a given block height.
-- **Security**: Prevents manipulation of weights during consensus rounds.
-- **Performance**: Reduces computational overhead by avoiding recalculations during runtime.
+| Evidence | Điều kiện | Kiểm chứng |
+|---|---|---|
+| `PRIMARY_EQUIVOCATION` | Primary gửi 2 PRE-PREPARE cùng `(view, seq)`, khác digest | 2 chữ ký của primary |
+| `BAD_APPHASH` | PRE-PREPARE có `block.lastAppHash` khác `lastAppHash` của khối cùng độ cao đã commit | Chữ ký PRE-PREPARE + khối đã commit trên chuỗi |
 
-### Why Include Weight Snapshot in Block Hash?
-- **Integrity**: Ensures the block hash reflects the exact state of the network at the time of proposal.
-- **Validation**: Validators can independently verify the snapshot without relying on external data.
+Luồng: phát hiện → pool (`_addEvidence`) → gossip `EVIDENCE` → primary đưa vào `block.evidence` → backup verify trước khi PREPARE → commit thì rời pool. Mỗi vi phạm `(type, offender, view, sequence)` chỉ bị tính một lần.
 
----
+**Không có hình phạt (2026-10-18):** evidence chỉ được ghi lên chuỗi để kiểm chứng về sau. Node vi phạm vẫn được lượt primary theo round-robin cố định (`view mod n`) như paper. Cơ sở: CometBFT `spec/consensus/evidence.md` ("evidence in itself does not punish"). Cơ chế jail (v3.0, đã gỡ) và cách triển khai lại: `technicalPointImportant.md`, mục "Jail (đã gỡ)".
 
-### 8.5 CS-based Primary Election
+### 8.8 Heartbeat + Watchdog (liveness giữa các round)
 
-### Primary Election Algorithm
-- **Objective**: Select the node with the highest Contribution Score (CS) as the primary.
-- **Algorithm**: `primary = argmax(CS[nodeId])`.
-- **Requirement**: Validators must use the `KNOWN_VALIDATORS` whitelist to ensure only trusted nodes participate.
+- Vòng gửi heartbeat chạy trên mọi node; mỗi `HEARTBEAT_INTERVAL_MS` (5000 ms), node đang là primary của view hiện tại gửi HEARTBEAT có chữ ký phủ cả `timestamp`.
+- Backup chỉ nhận heartbeat của **view hiện tại**, đúng primary, chữ ký hợp lệ, `timestamp` lệch ≤ 2 × watchdog timeout. Heartbeat hợp lệ hủy nghi ngờ `WATCHDOG_SILENCE` (không hủy nghi ngờ do appHash/equivocation).
+- Watchdog kiểm tra mỗi `WATCHDOG_CHECK_INTERVAL_MS` (1000 ms, sàn 500 ms).
+- Cấu hình qua env `PBFT_HEARTBEAT_INTERVAL_MS`, `PBFT_WATCHDOG_TIMEOUT_MS`, `PBFT_WATCHDOG_CHECK_INTERVAL_MS`.
 
-### Why Not Use Dynamic Peer List?
-- **Stability**: A fixed peer list prevents frequent changes that could disrupt consensus.
-- **Security**: Reduces the risk of Sybil attacks by limiting participation to known validators.
+### 8.9 Đồng bộ chuỗi (append-only)
+
+3 đường (lúc khởi động, `blockchain_sync_request` của gossip, `POST /blockchain/sync`) đều đi qua:
+1. `blockchain.validatePeerChain()` → trên PBFTNode là `validatePeerBlocksPBFT`: hash khối khớp nội dung; ≥ 2f+1 proof `{nodeId, signature}` từ validator khác nhau; có `view`/`sequence`; chữ ký COMMIT verify được; invariant `cycleCount`.
+2. `blockchain.syncFromPeer()`: phần đầu chuỗi peer phải trùng chuỗi local, nếu không thì từ chối. Với mỗi khối mới: `lastAppHash` phải bằng appHash local; thực thi qua `onSyncedBlock` → `_finalizeCommittedBlock()` → `finalizeBlock()`; nối vào chuỗi.
+
+Khối đã commit không bao giờ bị thay. `_finalizeCommittedBlock()` là call site **duy nhất** của `finalizeBlock`, dùng chung cho commit PBFT và sync.
+
+**`NEW_BLOCK` qua gossip (v3.1, O-07):** `PBFTNode.handleNewBlock` không nối khối nhận được. Trước đây khối được nối nếu `validateSingleBlock(…,'pbft')` qua, mà hàm này chỉ đếm `commitProofs`; khối được thêm không qua `finalizeBlock`, nên `POST /gossip/blocks` chèn được khối giả. Giờ khối có `index` ≥ độ dài chuỗi local chỉ kích hoạt `_catchUpFromPeers()`, tức đường 1–2 ở trên.
+
+**Khóa node (v3.1, O-02):** khóa ECDSA của node được lưu ở `data/<nodeId>/node-key.json` (`_loadOrCreateNodeKey`) và dùng lại khi khởi động. Nhờ đó `commitProofs` node đã ký trước khi khởi động lại vẫn verify được lúc sync. File bị `.gitignore`. Giới hạn: khóa riêng lưu dạng PEM rõ, chưa mã hóa.
+
+### 8.10 Weighted Quorum – Weight Snapshot Pattern (tùy chọn)
+
+- Primary tính `weightSnapshot` tại độ cao `block.index − 1 − WEIGHT_SNAPSHOT_DELAY` và ghi vào khối (nằm trong hash).
+- Backup **tự tính lại** và từ chối nếu lệch (`WEIGHT_SNAPSHOT_MISMATCH`), kể cả khi cờ quorum trọng số đang tắt.
+- Snapshot được dựng tăng dần có cache (`BatteryStateStore.getSnapshotAtHeight`).
+- Quorum chỉ dùng trọng số khi `WEIGHTED_QUORUM_ENABLED = true`. Lý do tắt mặc định: trọng số chia theo chủ pin (`ownerNodeId`), không theo validator, nên có thể làm mọi validator có trọng số 0 hoặc một validator một mình đạt quorum.
 
 ---
 
@@ -862,18 +952,19 @@ Security reasoning:
 ### 11.13 KNOWN_VALIDATORS – Cấu Hình Bắt Buộc Trước Deploy
 
 ```javascript
-// src/config/global.js
+// src/config/global.js (v3.0)
 POC_BFT: {
-    KNOWN_VALIDATORS: {}  // ⚠️ PHẢI điền trước khi deploy weighted PBFT
+    KNOWN_VALIDATORS: { '1': null, '2': null, '3': null, '4': null }
 }
 ```
 
-**Khi rỗng:** `isPrimary()` fallback về round-robin (backward compat). Weighted CS-based election KHÔNG hoạt động.
+**v3.0:** đây là **whitelist validator bắt buộc** và là nguồn duy nhất của ánh xạ nodeId → index (§8.2). Code chỉ đọc `Object.keys()`; public key để `null` vì khóa được trao đổi lúc chạy qua `GET /pbft/publicKey`.
 
-**Quy trình điền:**
-1. Start 4 nodes
-2. Lấy nodeId từ `GET /wallet/info` hoặc `GET /pbft/publicKey`
-3. Điền vào `KNOWN_VALIDATORS: { "node-3001": "<pubkey>", ... }`
-4. Restart tất cả nodes
+**Ràng buộc** (kiểm tra trong constructor `PBFTService`, sai thì node không khởi động):
+1. Danh sách không rỗng.
+2. Số phần tử = `totalNodes` (`--total-nodes`, mặc định 4).
+3. nodeId của node (`--id`) thuộc danh sách.
+
+**Đổi tên/số lượng validator:** sửa danh sách trên cho mọi node, rồi khởi động lại cả cụm. Thứ tự luân phiên primary đi theo thứ tự đã sắp của danh sách.
 
 Đây là **lỗ hổng mở #13B** — cần giải quyết trước benchmark chính thức.

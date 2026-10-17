@@ -12,20 +12,26 @@ function getMerkleProof(transactions, txIndex) {
   let proof = []
   let index = txIndex
 
+  // 2026-10-17 fix: lá lẻ cuối tầng được ĐẨY NGUYÊN lên tầng trên (không nhân đôi),
+  // khớp đúng Block.calculateMerkleRoot(). Trước đây hàm này nhân đôi lá lẻ
+  // (sha256(left+left)) nên proof cho lá đó không khớp merkleRoot của khối.
   while (hashes.length > 1) {
     let temp = []
     for (let i = 0; i < hashes.length; i += 2) {
-      let left = hashes[i]
-      let right = (i + 1 < hashes.length) ? hashes[i + 1] : left
+      const left = hashes[i]
+      const hasRight = i + 1 < hashes.length
       if (i === index || i + 1 === index) {
-        if (index % 2 === 0) {
-          proof.push({ hash: right, position: 'right' })
-        } else {
-          proof.push({ hash: left, position: 'left' })
+        if (hasRight) {
+          if (index % 2 === 0) {
+            proof.push({ hash: hashes[i + 1], position: 'right' })
+          } else {
+            proof.push({ hash: left, position: 'left' })
+          }
         }
+        // Không có anh em → node được đẩy lên, không thêm phần tử proof ở tầng này
         index = Math.floor(index / 2)
       }
-      temp.push(sha256(left + right))
+      temp.push(hasRight ? sha256(left + hashes[i + 1]) : left)
     }
     hashes = temp
   }

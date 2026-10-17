@@ -1,0 +1,75 @@
+{
+  "runId": "E1-20261018T111252Z",
+  "experimentId": "E1",
+  "startedAt": "2026-10-18T11:12:52.062Z",
+  "source": {
+    "commit": "2719f1d9ce6cc427c7f9c2fdecf5f15b5e3067db",
+    "branch": "complete-thesis-after-paper",
+    "dirty": true,
+    "dirtyFileCount": 49
+  },
+  "machine": {
+    "documented": "docs/environment/moi-truong-trien-khai.md §2 (Bảng cấu hình phần cứng)",
+    "measured": {
+      "cpuModel": "12th Gen Intel(R) Core(TM) i5-12600K",
+      "logicalCpus": 16,
+      "totalMemGiB": 31.7,
+      "platform": "win32",
+      "osRelease": "10.0.22000",
+      "arch": "x64",
+      "node": "v20.18.0"
+    }
+  },
+  "config": {
+    "srcDir": "test\\rq2\\src",
+    "testDir": "test\\unit",
+    "runs": {
+      "value": 4,
+      "source": "Bo-sung-thuc-nghiem.md §2.2 S4, §10.2"
+    },
+    "iterationsPerRun": {
+      "value": 80,
+      "source": "Bo-sung-thuc-nghiem.md §2.2 S4, §10.2"
+    },
+    "covGatePercent": {
+      "value": 5,
+      "source": "Bo-sung-thuc-nghiem.md §10.2"
+    },
+    "ciGateMs": {
+      "value": 30,
+      "source": "Bo-sung-thuc-nghiem.md Bảng 12"
+    },
+    "warmup": "none (§10.2 requires warm-up only for microbenchmarks)"
+  },
+  "command": "test\\experiments\\e1-audit-timing.js",
+  "finishedAt": "2026-10-18T11:12:58.295Z",
+  "summary": {
+    "modules": 46,
+    "interLayerEdges": 39,
+    "violations": {
+      "C1a": 0,
+      "C1b": 0,
+      "C2": 0,
+      "C3a": 0,
+      "C3b": 0,
+      "C5": 6
+    },
+    "C4": {
+      "DDR": 1,
+      "FPR": 0,
+      "scenarios": 19
+    },
+    "auditTimeMs": {
+      "mean": 16.26022281249999,
+      "std": 3.5517219680661203,
+      "min": 13.278,
+      "max": 57.6837
+    },
+    "ciGate": {
+      "thresholdMs": 30,
+      "meanPassed": true,
+      "maxPassed": false
+    },
+    "covGatePassedAllRuns": false
+  }
+}

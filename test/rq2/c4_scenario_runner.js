@@ -34,11 +34,16 @@
 const fs = require('fs');
 const path = require('path');
 
-const { ExecutionEngine } = require('./src/execution/executionEngine');
-const BatteryStateStore = require('./src/execution/batteryStateStore');
-
-// BatteryStateStore is exported as a bare class via module.exports = ...
-const StateStore = BatteryStateStore.BatteryStateStore || BatteryStateStore;
+// Execution modules are loaded from a source tree (default ./src) so the same 19
+// scenarios can also be evaluated on a mutated copy (experiment E2, mutant M6) —
+// see evaluateScenarios(srcDir). CLI behaviour and output file are unchanged.
+const DEFAULT_SRC_DIR = path.join(__dirname, 'src');
+function loadExecution(srcDir) {
+    const { ExecutionEngine } = require(path.join(srcDir, 'execution', 'executionEngine'));
+    const BatteryStateStore = require(path.join(srcDir, 'execution', 'batteryStateStore'));
+    // BatteryStateStore is exported as a bare class via module.exports = ...
+    return { ExecutionEngine, StateStore: BatteryStateStore.BatteryStateStore || BatteryStateStore };
+}
 
 // A dummy contract engine — finalizeBlock() never calls it (it only consumes
 // the contractResults we pass in), but the constructor requires it truthy.
@@ -70,7 +75,7 @@ function battery(id, owner, cycleCount, healthScore, extra = {}) {
 
 // Compute the appHash for a list of battery records by driving the REAL
 // ExecutionEngine.finalizeBlock() over a fresh state store.
-async function appHashFor(records) {
+async function appHashFor(records, { ExecutionEngine, StateStore } = loadExecution(DEFAULT_SRC_DIR)) {
     const store = new StateStore();
     const engine = new ExecutionEngine({ contractEngine: DUMMY_CONTRACT_ENGINE, stateStore: store });
     const block = { index: 1 };
@@ -231,7 +236,13 @@ const scenarios = [
 // Run
 // ---------------------------------------------------------------------------
 
-async function main() {
+/**
+ * Evaluate the 19 scenarios against the execution modules of `srcDir`.
+ * @returns {Promise<{results, truePositives, falseNegatives, trueNegatives, falsePositives,
+ *                    totalDivergence, totalClean, DDR, FPR, allCorrect}>}
+ */
+async function evaluateScenarios(srcDir = DEFAULT_SRC_DIR) {
+    const mods = loadExecution(srcDir);
     const results = [];
     let truePositives = 0;   // divergence correctly rejected
     let falseNegatives = 0;  // divergence missed
@@ -241,8 +252,8 @@ async function main() {
     let totalClean = 0;
 
     for (const s of scenarios) {
-        const primaryHash = await appHashFor(s.primary);
-        const backupHash = await appHashFor(s.backup);
+        const primaryHash = await appHashFor(s.primary, mods);
+        const backupHash = await appHashFor(s.backup, mods);
         const lastAppHash = s.lastAppHashNull ? null : primaryHash;
         const rejected = backupRejects(lastAppHash, backupHash);
 
@@ -274,6 +285,12 @@ async function main() {
     const DDR = totalDivergence > 0 ? truePositives / totalDivergence : 1.0;
     const FPR = totalClean > 0 ? falsePositives / totalClean : 0.0;
     const allCorrect = results.every((r) => r.correct);
+    return { results, truePositives, falseNegatives, trueNegatives, falsePositives, totalDivergence, totalClean, DDR, FPR, allCorrect };
+}
+
+async function main() {
+    const { results, truePositives, falseNegatives, trueNegatives, falsePositives, totalDivergence, totalClean, DDR, FPR, allCorrect }
+        = await evaluateScenarios(DEFAULT_SRC_DIR);
 
     console.log('='.repeat(70));
     console.log('   C4: Execution Correctness Verifiability — Scenario Validation');
@@ -323,4 +340,8 @@ async function main() {
     if (!allCorrect) process.exitCode = 1;
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+module.exports = { evaluateScenarios, SCENARIO_COUNT: scenarios.length };
+
+if (require.main === module) {
+    main().catch((e) => { console.error(e); process.exit(1); });
+}

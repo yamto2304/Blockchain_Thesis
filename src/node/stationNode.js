@@ -82,6 +82,19 @@ class StationNode extends PBFTNode {
         }
     }
 
+    /**
+     * Đưa giao dịch pin vào mempool cục bộ VÀ gossip tới các peer (v3.1, fix O-09).
+     * Trước đây chỉ vào mempool cục bộ → chỉ lên chuỗi khi chính trạm này là Primary.
+     * @param {Object} tx - giao dịch đã ký
+     */
+    _submitStationTx(tx) {
+        this.mempool.addTransaction(tx);
+        if (this.gossipService && typeof this.gossipService.broadcastNewTransaction === 'function') {
+            Promise.resolve(this.gossipService.broadcastNewTransaction(tx))
+                .catch(err => logError(`[StationNode] gossip TX ${tx.hash} failed:`, err.message));
+        }
+    }
+
     // ════════════════════════════════════════════════════════════════════
     // Slot management
     // ════════════════════════════════════════════════════════════════════
@@ -136,7 +149,7 @@ class StationNode extends PBFTNode {
         }
 
         // Broadcast vào mempool
-        this.mempool.addTransaction(tx);
+        this._submitStationTx(tx);
         logInfo(`[StationNode] Battery ${batteryId} received at ${targetSlot}`);
 
         return { success: true, slotId: targetSlot, txHash: tx.hash };
@@ -187,7 +200,7 @@ class StationNode extends PBFTNode {
             tx.signature = this.cryptoServiceInstance.signTransaction(tx, this._nodePrivateKey);
         }
 
-        this.mempool.addTransaction(tx);
+        this._submitStationTx(tx);
         logInfo(`[StationNode] Measurement broadcast for ${batteryId}: cycle=${cycleCount}, health=${healthScore}`);
 
         return { success: true, txHash: tx.hash };
@@ -217,7 +230,7 @@ class StationNode extends PBFTNode {
                 tx.signature = this.cryptoServiceInstance.signTransaction(tx, this._nodePrivateKey);
             }
 
-            this.mempool.addTransaction(tx);
+            this._submitStationTx(tx);
             logInfo(`[StationNode] Minted battery ${battery.batteryId} for ${params.ownerNodeId}`);
 
             return { success: true, txHash: tx.hash, batteryId: battery.batteryId };
@@ -254,7 +267,7 @@ class StationNode extends PBFTNode {
             tx.signature = this.cryptoServiceInstance.signTransaction(tx, this._nodePrivateKey);
         }
 
-        this.mempool.addTransaction(tx);
+        this._submitStationTx(tx);
         logInfo(`[StationNode] Battery ${batteryId} rented to ${renterNodeId}`);
 
         return { success: true, txHash: tx.hash };
@@ -307,7 +320,7 @@ class StationNode extends PBFTNode {
                         slashTx.hash      = this.cryptoServiceInstance.hashTransaction(slashTx);
                         slashTx.signature = this.cryptoServiceInstance.signTransaction(slashTx, this._nodePrivateKey);
                     }
-                    this.mempool.addTransaction(slashTx);
+                    this._submitStationTx(slashTx);
                     logError(`[StationNode] SLASH TX broadcast for ${batteryId}`);
                 }
             }

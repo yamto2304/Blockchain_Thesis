@@ -18,6 +18,7 @@ class SortedMempool {
     this.sortedTransactions = []         // Array sắp xếp theo timestamp ASC (cũ nhất trước = FIFO)
     this.storage = null                  // BlockchainStorage instance để lưu/đọc dữ liệu từ file
     this.nodeId = null                   // ID của node sở hữu mempool này
+    this.isCommittedTx = null            // (hash) => boolean — 2026-10-17: từ chối giao dịch đã có trên chuỗi
 
     this.maxSize = 10000                 // Số lượng transaction tối đa trong mempool
     this.cleanupInterval = 60000         // Khoảng thời gian tự động dọn dẹp (60 giây)
@@ -40,6 +41,15 @@ class SortedMempool {
   setStorage(storage, nodeId) {
     this.storage = storage
     this.nodeId = nodeId
+  }
+
+  /**
+   * Gắn hàm kiểm tra giao dịch đã commit (thường là blockchain.hasTransaction) — 2026-10-17.
+   * Giao dịch đã nằm trên chuỗi sẽ không được thêm lại vào mempool (chống phát lại).
+   * @param {(hash: string) => boolean} fn
+   */
+  setCommittedTxChecker(fn) {
+    this.isCommittedTx = typeof fn === 'function' ? fn : null
   }
 
   /**
@@ -92,8 +102,14 @@ class SortedMempool {
    */
   async addTransactionInternal(transaction, shouldSave = true) {
     try {
-      // Validate transaction
-      if (!this.validateTransaction(transaction)) {
+      // Chuẩn hóa transaction: hỗ trợ cả from/to và fromAddress/toAddress
+	  const normalizedTx = {
+		...transaction,
+		from: transaction.from || transaction.fromAddress,
+		to: transaction.to || transaction.toAddress,
+	  };
+	  // Validate transaction
+      if (!this.validateTransaction(normalizedTx)) {
         throw new Error('Invalid transaction structure')
       }
 
@@ -101,25 +117,48 @@ class SortedMempool {
       if (this.transactions.size >= this.maxSize) {
         throw new Error('Mempool is full')
       }
+	  
+	  // Đảm bảo có hash
+	  if (!normalizedTx.hash) {
+		const crypto = require('crypto');
+		normalizedTx.hash = crypto.createHash('sha256')
+			.update(`${normalizedTx.from}${normalizedTx.to}${normalizedTx.amount}${Date.now()}`)
+			.digest('hex');
+	  }
 
       // Add timestamp nếu chưa có
-      if (!transaction.timestamp) {
-        transaction.timestamp = Date.now()
+      if (!normalizedTx.timestamp) {
+        normalizedTx.timestamp = Date.now()
+      }
+
+      // 2026-10-17: giao dịch đã commit → từ chối (chống phát lại)
+      if (this.isCommittedTx && this.isCommittedTx(normalizedTx.hash)) {
+        return { success: false, error: 'Transaction already committed' }
+      }
+      // 2026-10-17: đã có trong mempool → bỏ qua (trước đây sortedTransactions bị chèn bản trùng)
+      if (this.transactions.has(normalizedTx.hash)) {
+        return {
+          success: true,
+          duplicate: true,
+          message: 'Transaction already in mempool',
+          mempoolSize: this.transactions.size,
+          timestamp: this.transactions.get(normalizedTx.hash).timestamp
+        }
       }
 
       // Add to Map for quick lookup
-      this.transactions.set(transaction.hash, transaction)
+      this.transactions.set(normalizedTx.hash, normalizedTx);
 
       // Add to sorted array theo timestamp (cũ nhất trước)
       const item = {
-        transaction: transaction,
-        timestamp: transaction.timestamp
+        transaction: normalizedTx,
+        timestamp: normalizedTx.timestamp
       }
 
       // Insert vào vị trí đúng để duy trì thứ tự (timestamp cũ nhất trước)
       let insertIndex = this.sortedTransactions.length
       for (let i = 0; i < this.sortedTransactions.length; i++) {
-        if (this.sortedTransactions[i].timestamp > transaction.timestamp) {
+        if (this.sortedTransactions[i].timestamp > normalizedTx.timestamp) {
           insertIndex = i
           break
         }
@@ -138,7 +177,7 @@ class SortedMempool {
         success: true,
         message: 'Transaction added to sorted mempool',
         mempoolSize: this.transactions.size,
-        timestamp: transaction.timestamp
+        timestamp: normalizedTx.timestamp
       }
     } catch (error) {
       return {
@@ -151,8 +190,8 @@ class SortedMempool {
   /**
    * Thêm transaction vào mempool (public method)
    */
-  async addTransaction(transaction) {
-    return await this.addTransactionInternal(transaction, true)
+  async addTransaction(tx) {
+    return await this.addTransactionInternal(tx, true)
   }
 
   /**
@@ -163,6 +202,17 @@ class SortedMempool {
     const items = this.sortedTransactions.slice(0, maxTransactions)
     return items.map(item => item.transaction)
   }
+  
+	/**
+	 * Lấy transactions từ mempool (alias cho getTransactionsForMining)
+	 * @param {number} maxTransactions - Số lượng tối đa transactions cần lấy
+	 * @returns {Array} Danh sách transactions theo thứ tự FIFO
+	 */
+	getTransactions(maxTransactions = 100) {
+		// Lấy từ đầu sorted array (timestamp cũ nhất trước = FIFO)
+		const items = this.sortedTransactions.slice(0, maxTransactions);
+		return items.map(item => item.transaction);
+	}
 
   /**
    * Xóa transactions đã được mining
@@ -301,11 +351,19 @@ class SortedMempool {
       return false
     }
 
-    if (!transaction.from || !transaction.to || !transaction.amount) {
-      return false
+    // Support cả two naming conventions: from/to và fromAddress/toAddress
+    const from = transaction.from || transaction.fromAddress;
+    const to = transaction.to || transaction.toAddress;
+    const amount = transaction.amount;
+
+    if (!from || !to || amount === undefined || amount === null) {
+        return false;
     }
 
-    if (typeof transaction.amount !== 'number' || transaction.amount <= 0) {
+    // v3.1 (fix O-09): giao dịch hợp đồng (có txType, vd. BATTERY_*) mang amount = 0 — trước đây bị loại
+    //   ở đây nên StationNode không đưa được giao dịch pin nào vào mempool (kể cả mempool của chính nó).
+    const isContractTx = typeof transaction.txType === 'string' && transaction.txType.length > 0;
+    if (!Number.isFinite(amount) || amount < 0 || (!isContractTx && amount === 0)) {
       return false
     }
 

@@ -222,18 +222,43 @@ class BatteryStateStore {
      * Chỉ gọi khi Primary propose block – không recurring.
      * Dùng để tính computeWeightsAtHeight() trong CooperationService.
      *
+     * 2026-10-17 perf fix: dựng TĂNG DẦN. Trước đây mỗi lần gọi (Primary khi propose + MỌI backup
+     * trong _verifyWeightSnapshot) đều phát lại toàn bộ chuỗi từ block 0 → O(độ dài chuỗi) mỗi khối.
+     * Giờ giữ 1 snapshot cache và chỉ apply các block mới từ lần trước → O(1) khấu hao mỗi khối.
+     * Kết quả giống hệt bản cũ (cùng thứ tự apply, cùng điều kiện dừng index > height) nên vẫn tất
+     * định giữa các node. Cache bị bỏ khi block neo đổi hash (chuỗi bị thay qua sync); hỏi độ cao cũ
+     * hơn cache thì dựng lại đầy đủ như cũ. Logic nằm trong L3 để mọi lời gọi applyBlock vẫn ở trong
+     * Execution layer (C2 write-set của paper).
+     * Store trả về có thể là cache dùng chung — caller CHỈ được đọc.
+     *
      * @param {number} height - Block index cần snapshot (inclusive)
      * @param {Object} blockchain - Blockchain instance có .blocks array
      * @returns {BatteryStateStore} Temporary store chỉ reflect blocks[0..height]
      */
     getSnapshotAtHeight(height, blockchain) {
-        const snap = new BatteryStateStore();
         const blocks = blockchain.blocks || [];
-        for (const block of blocks) {
-            if (block.index > height) break;
-            snap.applyBlock(block);
+        let c = this._snapshotCache;
+        const anchorOk = c && (c.pos === -1 || blocks[c.pos]?.hash === c.anchorHash);
+
+        if (anchorOk && c.snap.lastAppliedHeight > height) {
+            // Hỏi độ cao cũ hơn cache (hiếm) → dựng lại đầy đủ, không đụng cache
+            const snap = new BatteryStateStore();
+            for (const block of blocks) {
+                if (block.index > height) break;
+                snap.applyBlock(block);
+            }
+            return snap;
         }
-        return snap;
+        if (!anchorOk) {
+            c = this._snapshotCache = { snap: new BatteryStateStore(), pos: -1, anchorHash: null };
+        }
+        for (let i = c.pos + 1; i < blocks.length; i++) {
+            if (blocks[i].index > height) break;
+            c.snap.applyBlock(blocks[i]);
+            c.pos = i;
+            c.anchorHash = blocks[i].hash;
+        }
+        return c.snap;
     }
 
     /**

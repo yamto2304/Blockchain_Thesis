@@ -190,6 +190,59 @@ class CooperationService {
      * @param {string[]} validatorNodeIds
      * @returns {string} nodeId của Primary
      */
+    /**
+     * Election theo VIEW, có jail-awareness — dùng riêng cho PBFT leader ROTATION.
+     *
+     * KHÁC electPrimary() bên dưới: electPrimary() chọn 1 node CS cao nhất và
+     * KHÔNG phụ thuộc view — phù hợp cho ngữ cảnh CS certificate/handoff, nhưng
+     * dùng nó làm Primary-selector cho PBFT sẽ biến Primary thành "lãnh đạo
+     * thường trực" (không xoay vòng theo view nữa), phá vỡ mô hình view-based
+     * rotation mà toàn bộ phần còn lại của pbftService.js dựa vào (HEARTBEAT
+     * expectedPrimaryIdx, log VIEW-CHANGE COMMITTED, v.v. đều dùng `view % n`).
+     *
+     * Thuật toán ở đây: round-robin THEO VIEW như PBFT gốc, chỉ khác là loại tạm
+     * (jail) các index đã được caller đánh dấu là đã nhiều lần bị minh chứng lỗi
+     * (`isJailedFn`). Đây là hàm THUẦN (pure) của (view, isJailedFn) — mọi node
+     * correct gọi cùng input sẽ luôn ra cùng kết quả, điều kiện bắt buộc để giữ
+     * an toàn BFT (mọi node phải đồng thuận về "ai là Primary hiện tại").
+     *
+     * Fail-safe: nếu isJailedFn loại bỏ hết toàn bộ validator (không nên xảy ra
+     * trừ khi > f node cùng bị nghi ngờ — vượt giả định BFT), vẫn quay lại
+     * round-robin đầy đủ để không làm treo liveness của cả cụm.
+     *
+     * @param {string[]} validatorNodeIds - danh sách nodeId (được sort để đảm bảo
+     *   thứ tự xác định — không phụ thuộc thứ tự Object.keys() của caller)
+     * @param {number} view
+     * @param {(idx:number) => boolean} [isJailedFn] - trả true nếu index bị loại
+     *   khỏi vòng quay Primary ở thời điểm gọi
+     * @returns {number} index (0-based, theo thứ tự đã sort) của Primary cho view này
+     */
+    electWeightedPrimaryIndex(validatorNodeIds, view, isJailedFn = () => false) {
+        if (!validatorNodeIds || validatorNodeIds.length === 0) return 0;
+
+        const sorted = [...validatorNodeIds].sort((a, b) => {
+            const na = parseInt(a, 10), nb = parseInt(b, 10);
+            if (!isNaN(na) && !isNaN(nb)) return na - nb;
+            return String(a).localeCompare(String(b));
+        });
+
+        const allIdx = sorted.map((_, idx) => idx);
+        const eligible = allIdx.filter(idx => !isJailedFn(idx));
+        const pool = eligible.length > 0 ? eligible : allIdx; // fail-safe liveness
+
+        return pool[view % pool.length];
+    }
+
+    /**
+     * Chọn Primary node dựa trên CS cao nhất.
+     * Tie-breaking: alphabetical order (deterministic cho consensus).
+     *
+     * LƯU Ý: hàm này KHÔNG xoay theo view — dùng cho CS certificate/handoff,
+     * KHÔNG dùng để chọn Primary PBFT (xem electWeightedPrimaryIndex ở trên).
+     *
+     * @param {string[]} validatorNodeIds
+     * @returns {string} nodeId của Primary
+     */
     electPrimary(validatorNodeIds) {
         if (!validatorNodeIds || validatorNodeIds.length === 0) return this.nodeId;
         if (validatorNodeIds.length === 1) return validatorNodeIds[0];
@@ -328,12 +381,35 @@ class CooperationService {
     }
 
     /**
+     * Gắn nguồn đếm strike Byzantine thật (thường là pbftService.getStrikeCount)
+     * để _computeReliabilityScore() phản ánh đúng bằng chứng vi phạm thay vì hằng số.
+     * @param {(nodeId:string) => number} fn - trả số strike còn hiệu lực của nodeId
+     */
+    setStrikeCountProvider(fn) {
+        this._strikeCountProvider = fn;
+    }
+
+    /**
      * Reliability score: tỉ lệ lần node deposit mà condition thực tế khớp declared.
-     * Default 1.0 khi chưa có lịch sử (mạng mới).
+     * Default 1.0 khi chưa có lịch sử (mạng mới) HOẶC khi chưa gắn strike provider.
      * Range [0, 1].
+     *
+     * 2026-08-30: trước đây stub cố định `return 1.0` — nghĩa là dù bật CS-based
+     * election, một node đã bị vote-out nhiều lần vì gửi appHash sai vẫn được tính
+     * điểm reliability tối đa như node lành mạnh, vô hiệu hóa hoàn toàn mục đích của
+     * GAMMA * reliabilityScore trong công thức NodeCS. Giờ đọc từ ledger thật (nếu
+     * đã setStrikeCountProvider) — ledger đó (xem pbftService.js) chỉ tăng khi ≥2f+1
+     * node độc lập cùng xác nhận reason='APPHASH_DIVERGENCE' cho cùng 1 lần đổi view,
+     * nên an toàn trước 1 node đơn lẻ vu khống (điều kiện tương tự ngưỡng quorum của
+     * chính view-change). Nếu chưa gắn provider (dùng CooperationService độc lập,
+     * ngoài ngữ cảnh PBFT) → giữ nguyên hành vi cũ (1.0) để không phá vỡ pipeline
+     * battery-CS hiện có ở nơi khác.
      */
     _computeReliabilityScore(nodeId) {
-        // Simplified: default 1.0 cho PoC – production cần cross-station verification
+        if (typeof this._strikeCountProvider === 'function') {
+            const strikes = this._strikeCountProvider(nodeId) || 0;
+            return Math.max(0, 1 - strikes * 0.5); // 2 strike còn hiệu lực → 0
+        }
         return 1.0;
     }
 }

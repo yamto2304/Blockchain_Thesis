@@ -1,9 +1,28 @@
+#!/usr/bin/env node
 'use strict';
 
+/**
+ * pbftNode.js – PBFT Node entry point
+ * 
+ * CLI Arguments (yargs):
+ *   --id           : Node ID (required)
+ *   --name         : Node name (required)
+ *   --p2p-port     : P2P port (default: 4000)
+ *   --http-port    : HTTP API port (default: 5000)
+ *   --metrics-port : Metrics port (default: 6000)
+ *   --peers        : Comma-separated peer addresses (required)
+ *   --byzantine    : Enable Byzantine behavior (optional)
+ *   --log-level    : Log level (default: info)
+ *   --data-dir     : Data directory (default: ./data)
+ */
+
+const fs = require('fs');
+const path = require('path');
 const BlockchainNode = require('./blockchainNode');
 const PBFTService = require('../consensus/pbftService');
 const CryptoService = require('../service/cryptoService');
-const { logInfo, logError } = require('../utils/logger');
+const CooperationService = require('../service/cooperationService');
+const { logInfo, logError, setLogLevel } = require('../utils/logger');
 const { PBFT: PBFT_CONFIG } = require('../config/global');
 const ContractRegistry = require('../execution/contractRegistry');
 const { SmartContractEngine } = require('../execution/smartContractEngine');
@@ -13,11 +32,100 @@ const { TX_TYPE } = require('../execution/batteryNFT');
 const { ExecutionEngine } = require('../execution/executionEngine');
 const BatteryStateStore = require('../execution/batteryStateStore');
 
+// ─── CLI Argument Parsing ──────────────────────────────────────────────────────
+const yargs = require('yargs');
+const argv = yargs
+    .option('id', {
+        type: 'string',
+        demandOption: true,
+        describe: 'Node ID (must be unique in cluster)',
+    })
+    .option('name', {
+        type: 'string',
+        demandOption: true,
+        describe: 'Node name (human-readable)',
+    })
+    .option('p2p-port', {
+        type: 'number',
+        default: 4000,
+        describe: 'P2P gossip port',
+    })
+    .option('http-port', {
+        type: 'number',
+        default: 5000,
+        describe: 'HTTP API port',
+    })
+    .option('metrics-port', {
+        type: 'number',
+        default: 6000,
+        describe: 'Prometheus metrics port',
+    })
+    .option('peers', {
+        type: 'string',
+        demandOption: true,
+        describe: 'Comma-separated peer addresses (e.g., node1:4000,node2:4000)',
+    })
+    .option('byzantine', {
+        type: 'boolean',
+        default: false,
+        describe: 'Enable Byzantine behavior (fault injection)',
+    })
+    .option('log-level', {
+        type: 'string',
+        default: 'info',
+        choices: ['error', 'warn', 'info', 'debug'],
+        describe: 'Log level',
+    })
+    .option('data-dir', {
+        type: 'string',
+        default: './data',
+        describe: 'Directory for persistent data',
+    })
+    .option('total-nodes', {
+        type: 'number',
+        default: 4,
+        describe: 'Total nodes in PBFT cluster (n=4 for f=1)',
+    })
+    .option('view-timeout', {
+        type: 'number',
+        default: 5000,
+        describe: 'View change timeout in ms',
+    })
+    .help()
+    .argv;
+
+// ─── Apply log level ──────────────────────────────────────────────────────────
+if (argv['log-level']) {
+    setLogLevel(argv['log-level']); // v3.1 (fix O-10): logger.js giờ có setLogLevel
+}
+
+// ─── Parse peers ──────────────────────────────────────────────────────────────
+const peerUrls = argv.peers.split(',').map(p => {
+    const trimmed = p.trim();
+    // Convert "node1:4000" → "http://node1:4000"
+    let url = trimmed.startsWith('http') ? trimmed : `http://${trimmed}`;
+    // Nếu chứa :4000, thay thành :5000
+    if (url.includes(':4000')) {
+        url = url.replace(':4000', ':5000');
+    }
+    return url;
+});
+
+logInfo(`   PBFT Node ${argv.id} (${argv.name}) starting...`);
+logInfo(`   HTTP:  http://0.0.0.0:${argv['http-port']}`);
+logInfo(`   P2P:   ${argv['p2p-port']}`);
+logInfo(`   Peers: ${argv.peers}`);
+logInfo(`   Byzantine: ${argv.byzantine}`);
+logInfo(`   Data dir: ${argv['data-dir']}`);
+logInfo(`   Total nodes: ${argv['total-nodes']}`);
+
+// ─── PBFTNode Class Definition ──────────────────────────────────────────────
+
 /**
  * PBFTNode – Full node sử dụng PBFT consensus thay thế PoW.
  *
  * Extends BlockchainNode, thêm PBFTService thông qua Dependency Injection.
- * Ghi đè handleNewBlock() để validate bằng commitProofs thay vì PoW difficulty.
+ * Ghi đè handleNewBlock(): khối qua gossip NEW_BLOCK không được nối trực tiếp, chỉ kích hoạt sync có kiểm chứng (v3.1, O-07).
  *
  * Tham khảo: Castro & Liskov (1999) – PBFT, OSDI
  *
@@ -40,105 +148,258 @@ class PBFTNode extends BlockchainNode {
             throw new Error('PBFTNode: pbftConfig.totalNodes is required (min 4)');
         }
 
-        // === Execution Layer (L3) setup ===
-        // Khởi tạo trước PBFTService để truyền executionInterface qua constructor (SoC — v2.4)
-        //
-        // v2.4: BatteryStateStore thuộc về Execution Layer (L3), không phải Core (L1).
-        // Sau T-12, Blockchain class không còn giữ batteryStateStore.
-        // PBFTNode tạo stateStore riêng, sau đó gắn lên this.blockchain.batteryStateStore
-        // để StationNode, CooperationService, và routes tiếp tục truy cập qua đường dẫn đó.
-        const stateStore = new BatteryStateStore();
-        this.blockchain.batteryStateStore = stateStore; // bridge: L1 ref → L3 instance
+        try {
+			// === Execution Layer (L3) setup ===
+			logInfo(`[PBFTNode] Creating BatteryStateStore...`);
+			const stateStore = new BatteryStateStore();
+			this.blockchain.batteryStateStore = stateStore;
 
-        const contractRegistry = new ContractRegistry();
-        const batteryContract  = new BatteryNFTContract(batterySchemas);
-        Object.values(TX_TYPE).forEach(type => contractRegistry.register(type, batteryContract));
-        this.contractEngine = new SmartContractEngine(contractRegistry, stateStore);
+			logInfo(`[PBFTNode] Creating ContractRegistry...`);
+			const contractRegistry = new ContractRegistry();
+			
+			logInfo(`[PBFTNode] Creating BatteryNFTContract...`);
+			const batteryContract = new BatteryNFTContract(batterySchemas);
+			
+			logInfo(`[PBFTNode] Registering contract types...`);
+			Object.values(TX_TYPE).forEach(type => contractRegistry.register(type, batteryContract));
+			
+			logInfo(`[PBFTNode] Creating SmartContractEngine...`);
+			this.contractEngine = new SmartContractEngine(contractRegistry, stateStore);
+			
+			logInfo(`[PBFTNode] Creating ExecutionEngine...`);
+			this.executionEngine = new ExecutionEngine({
+				contractEngine: this.contractEngine,
+				stateStore,
+			});
+			logInfo(`[PBFTNode] ExecutionEngine created successfully`);
 
-        // ExecutionEngine là interface duy nhất giữa L2 (Consensus) và L3 (Execution)
-        this.executionEngine = new ExecutionEngine({
-            contractEngine: this.contractEngine,
-            stateStore,
-        });
+			this.blockchain.onBlocksRestored = (blocks) => this.executionEngine.rebuildState(blocks);
 
-        // Wire onBlocksRestored callback → ExecutionEngine rebuild state sau node restart (T-15)
-        // Phải gán SAU khi executionEngine đã được khởi tạo
-        this.blockchain.onBlocksRestored = (blocks) => this.executionEngine.rebuildState(blocks);
+		} catch (error) {
+			logError(`[PBFTNode] Failed to initialize Execution Layer:`, error.message);
+			throw error;
+		}
+		
+		try {
+			// === PBFT Service (DI) ===
+			logInfo(`[PBFTNode] Creating CryptoService...`);
+			this.cryptoServiceInstance = new CryptoService();
 
-        // === PBFT Service (DI) ===
-        // executionInterface truyền qua constructor — PBFTService chỉ biết duck type
-        this.cryptoServiceInstance = new CryptoService();
-        this.pbftService = new PBFTService({
-            nodeId,
-            cryptoService: this.cryptoServiceInstance,
-            totalNodes: pbftConfig.totalNodes,
-            // Ưu tiên: pbftConfig.viewTimeout > global PBFT_CONFIG > fallback 5000ms
-            viewTimeout: pbftConfig.viewTimeout ?? PBFT_CONFIG?.VIEW_TIMEOUT_MS ?? 5000,
-            executionInterface: this.executionEngine,
-        });
+			// 2026-08-30: CooperationService trước đây chưa từng được khởi tạo ở đây dù
+			//   pbftNode.js có nhiều chỗ đọc `this.cooperationService` (CS certificate
+			//   handoff, v.v.) — nghĩa là toàn bộ pipeline CS-based election/weighted quorum
+			//   trong pbftService.js luôn nhận cooperationService=null trên thực tế, bất kể
+			//   POC_BFT.KNOWN_VALIDATORS có được điền hay không. Khởi tạo thật ở đây để
+			//   nhánh CS-based election (_computePrimary trong pbftService.js) có hiệu lực.
+			logInfo(`[PBFTNode] Creating CooperationService...`);
+			this.cooperationService = new CooperationService({
+				nodeId,
+				cryptoService: this.cryptoServiceInstance,
+				blockchain: this.blockchain,
+			});
 
+			logInfo(`[PBFTNode] Creating PBFTService with executionInterface: ${!!this.executionEngine}`);
+			this.pbftService = new PBFTService({
+				nodeId,
+				cryptoService: this.cryptoServiceInstance,
+				totalNodes: pbftConfig.totalNodes,
+				viewTimeout: pbftConfig.viewTimeout ?? PBFT_CONFIG?.VIEW_TIMEOUT_MS ?? 5000,
+				executionInterface: this.executionEngine,
+				blockchain: this.blockchain,
+				cooperationService: this.cooperationService,
+			});
+			logInfo(`[PBFTNode] PBFTService created successfully`);
+
+			// 2026-10-17: KHÔNG nối ledger strike vào reliabilityScore nữa. (1) Không có tác dụng lên
+			// quorum: computeWeightsAtHeight() không dùng _computeReliabilityScore (chỉ computeNodeCS dùng).
+			// (2) Ledger strike là state cục bộ, không tất định giữa các node — đưa vào trọng số sẽ làm
+			// bảng trọng số lệch nhau và _verifyWeightSnapshot từ chối mọi khối. Bật lại khi strike on-chain.
+
+		} catch (error) {
+			logError(`[PBFTNode] Failed to initialize PBFT Service:`, error.message);
+			throw error;
+		}
+
+		this._mountPBFTRoutes();
+		
         // Kết nối PBFTService callbacks với node handlers
         this.pbftService.setCallbacks({
             onBlockCommitted: (block) => this._handlePBFTCommit(block),
             onSendMessage: (message) => this._broadcastPBFTMessage(message),
             onViewChanged: async (newView, newPrimaryIdx) => {
-                logInfo(`🔄 [PBFTNode] View changed: ${newView}, new primary index: ${newPrimaryIdx}`);
-                // v2.1: Auto re-proposal sau view change — nếu node này là Primary mới và mempool không rỗng
+                logInfo(`[PBFTNode] View changed: ${newView}, new primary index: ${newPrimaryIdx}`);
                 if (this.pbftService.isPrimary()) {
                     const txs = this.mempool?.getTransactions?.(1) ?? [];
-                    if (txs.length > 0) {
-                        logInfo(`[PBFTNode] Auto re-proposal after view change (${txs.length} TX in mempool)`);
+                    // 2026-10-17 (A2): có khối PREPARED cần đề xuất lại → propose kể cả khi mempool rỗng
+                    const reproposal = this.pbftService.hasPendingReproposal();
+                    if (txs.length > 0 || reproposal) {
+                        logInfo(`[PBFTNode] Auto re-proposal after view change (${txs.length} TX in mempool${reproposal ? ', re-proposing PREPARED block' : ''})`);
                         try { await this.proposeBlock(); }
                         catch (err) { logError(`[PBFTNode] Auto re-proposal failed:`, err.message); }
                     }
                 }
-            }
+            },
+            // 2026-10-17 (A1): nhận khối ở độ cao cao hơn đỉnh chuỗi local → đồng bộ từ peer
+            onNeedSync: () => this._catchUpFromPeers(),
         });
 
-        // Lưu key pair cho node này (dùng để ký PBFT messages)
-        // Trong production: load từ persistent storage
-        const keyPair = this.cryptoServiceInstance.generateKeyPair();
+        // v3.1 (fix O-02): dùng lại khóa đã lưu thay vì sinh mới mỗi lần khởi động
+        const keyPair = this._loadOrCreateNodeKey();
         this._nodePrivateKey = keyPair.privateKey;
         this._nodePublicKey = keyPair.publicKey;
+        // 2026-10-17 (E1 fix): PBFTService tự ký các thông điệp nó tự sinh (VIEW-CHANGE, HEARTBEAT)
+        this.pbftService.setSigningKey(keyPair.privateKey);
 
-        // Registry: nodeId → publicKey (cần thiết để verify messages)
         this.peerPublicKeys = new Map();
         this.peerPublicKeys.set(nodeId, keyPair.publicKey);
+        // 2026-10-17 (B2): PBFTService verify chữ ký trong evidence bằng cùng bảng khóa (truyền tham chiếu —
+        // các khóa trao đổi sau đó được thấy ngay)
+        this.pbftService.setPeerPublicKeys(this.peerPublicKeys);
 
-        logInfo(`✅ PBFTNode ${nodeId} initialized (PBFT mode, n=${pbftConfig.totalNodes})`);
+        // 2026-10-17: mọi đường đồng bộ chuỗi (startup, gossip sync, POST /blockchain/sync) dùng
+        // kiểm tra PBFT (tính lại hash + ≥2f+1 commitProofs có verify ECDSA). Trước đây các đường này
+        // chỉ kiểm tra liên kết.
+        this.blockchain.peerChainValidator = (peerBlocks) => this.blockchain.validatePeerBlocksPBFT(
+            peerBlocks,
+            this.pbftService.totalNodes,
+            { cryptoService: this.cryptoServiceInstance, peerPublicKeys: this.peerPublicKeys }
+        );
+        // 2026-10-17: khối nhận qua sync được thực thi bằng ĐÚNG đường commit của khối commit qua PBFT
+        // (_finalizeCommittedBlock → finalizeBlock), thay cho rebuildState toàn chuỗi — giữ C2 của paper:
+        // state chỉ đổi qua f_commit, gọi từ một chỗ duy nhất trong composition root.
+        this.blockchain.onSyncedBlock = async (block) => {
+            await this._finalizeCommittedBlock(block);
+            if (Array.isArray(block.transactions) && block.transactions.length > 0) {
+                await this.mempool.removeMinedTransactions(block.transactions.map(tx => tx.hash));
+            }
+        };
+
+        // ── Byzantine mode ───────────────────────────────────────────────────────
+        this._byzantineMode = pbftConfig.byzantine || false;
+        if (this._byzantineMode) {
+            logInfo(`[PBFTNode] ${nodeId} running in BYZANTINE mode (fault injection enabled)`);
+        }
+
+        // v3.x ADDITION: deterministic appHash fault injector.
+        // Reads process.env.INJECT_APPHASH_FAULT_AT_BLOCK at boot.
+        // Numeric value -> arm at that block index; empty/non-numeric -> disarmed.
+        // Logged UNCONDITIONALLY so the next run is self-verifying.
+        const _injEnvRaw = (typeof process !== 'undefined' && process.env && process.env.INJECT_APPHASH_FAULT_AT_BLOCK) || '';
+        const _injMatch = _injEnvRaw.match(/^(\d+)$/);
+        this._appHashInjectBlock = _injMatch ? parseInt(_injMatch[1], 10) : null;
+        if (this._appHashInjectBlock !== null) {
+            logInfo(`[FAULT INJECTOR ARMED] targeting block #${this._appHashInjectBlock} on ${this.nodeId} (env INJECT_APPHASH_FAULT_AT_BLOCK=${_injEnvRaw})`);
+        } else {
+            logInfo(`[FAULT INJECTOR DISARMED] env INJECT_APPHASH_FAULT_AT_BLOCK='${_injEnvRaw}' on ${this.nodeId} (empty/non-numeric = no inject)`);
+        }
+
+        logInfo(`PBFTNode ${nodeId} initialized (PBFT mode, n=${pbftConfig.totalNodes})`);
     }
+	
+	/**
+	 * Mount PBFT routes sau khi pbftService đã được tạo
+	 */
+	_mountPBFTRoutes() {
+		if (!this.pbftService) {
+			logError(`[PBFTNode] Cannot mount PBFT routes right now: pbftService is undefined`);
+			if (!this._pbftRoutesDeferred) {
+				this._pbftRoutesDeferred = true;
+				setImmediate(() => {
+					this._pbftRoutesDeferred = false;
+					if (this.pbftService) this._mountPBFTRoutes();
+				});
+			}
+			return;
+		}
 
+		// 2026-10-17: chỉ mount 1 lần (trước đây được gọi cả từ constructor lẫn từ setImmediate
+		// của setupApiRoutes → router /pbft bị mount 2 lần).
+		if (this._pbftRoutesMounted) return;
+		this._pbftRoutesMounted = true;
+
+		const pbftRoutes = require('../routes/pbft')(this.pbftService, this);
+		this.app.use('/pbft', pbftRoutes);
+		logInfo(`[PBFTNode] PBFT routes mounted at /pbft (after PBFTService creation)`);
+		// 2026-10-17: bỏ các route app-level trùng lặp (/pbft/publicKey, /pbft/cs-certificate, /metrics)
+		// từng được đăng ký lại ở đây. /pbft/publicKey đã có ở setupApiRoutes(); /pbft/cs-certificate
+		// do router xử lý (exportCSCertificate); /metrics do routes/health.js xử lý.
+	}
+	
     /**
      * Thiết lập thêm PBFT routes khi setup API
-     * Gọi sau khi super.setupApiRoutes()
      */
     setupApiRoutes() {
-        super.setupApiRoutes();
+		// Gọi parent để mount routes cơ bản (blockchain, mempool, wallet, gossip, nodes, health)
+		super.setupApiRoutes();
+		
+		// ── Public key endpoint – mount NGAY, không phụ thuộc pbftService ──
+		this.app.get('/pbft/publicKey', (req, res) => {
+			res.json({
+				success: true,
+				nodeId: this.nodeId,
+				publicKey: this._nodePublicKey,
+				byzantine: this._byzantineMode,
+			});
+		});
 
-        // Thêm PBFT routes
-        const pbftRoutes = require('../routes/pbft')(this.pbftService, this);
-        this.app.use('/pbft', pbftRoutes);
+		// 2026-10-17 fix: bỏ route app-level /pbft/cs-certificate (gọi getCSCertificate không tồn tại
+		// nên luôn trả success:false và che route đúng trong routes/pbft.js dùng exportCSCertificate),
+		// và bỏ /metrics trùng (routes/health.js đã đăng ký trước nên route này không bao giờ chạy).
 
-        logInfo(`[PBFTNode] PBFT routes mounted at /pbft`);
-    }
+		// ── PBFT routes – mount ngay neu pbftService ready, neu chua thi defer 1 lan ───
+		// Race-fix 2026-08-29: BlockchainNode parent.start() calls setupApiRoutes() while PBFTNode
+		//    child constructor is still mid-initialization (parent setupApiRoutes fires BEFORE the
+		//    `this.pbftService = new PBFTService(...)` line at 186 of pbftNode.js). Without defer,
+		//    this guard logged "routes not mounted" permanently. With setImmediate, the deferred
+		//    retry runs after the current tick so child ctor has assigned this.pbftService.
+		if (!this.pbftService) {
+			logError(`[PBFTNode] setupApiRoutes called before pbftService ready, deferring mount with setImmediate`);
+			if (!this._pbftRoutesDeferred) {
+				this._pbftRoutesDeferred = true;
+				setImmediate(() => {
+					this._pbftRoutesDeferred = false;
+					this._mountPBFTRoutes();
+				});
+			}
+			return;
+		}
+
+		this._mountPBFTRoutes();
+	}
+
+	/**
+	 * Lấy public key của sender; nếu chưa có thì thử trao đổi khóa lại với các peer
+	 * (giới hạn 1 lần / 2 giây) rồi tra lại — 2026-10-17 (E1 fix).
+	 * Thay cho trust-fallback cũ: thay vì chấp nhận thông điệp không xác thực khi thiếu key,
+	 * node chủ động lấy key còn thiếu.
+	 * @param {string} senderId
+	 * @returns {Promise<string|null>}
+	 */
+	async _ensureSenderKey(senderId) {
+		const existing = this.peerPublicKeys.get(senderId);
+		if (existing) return existing;
+
+		const now = Date.now();
+		// 2000 ms (v3.0 R-03, tự đặt — user duyệt giữ 2026-10-18; docker2o không có vì chấp nhận thông điệp
+		//   không chữ ký): khoảng cách tối thiểu giữa 2 lần tải lại public key của peer chưa biết.
+		//   Mục đích: chữ ký bắt buộc (C-01) cần tải lại khóa, nhưng không gọi HTTP theo mỗi thông điệp đến.
+		if (!this._keyRefetchPromise || now - (this._keyRefetchAt || 0) > 2000) {
+			this._keyRefetchAt = now;
+			const peers = this.gossipService.getPeers ? this.gossipService.getPeers() : (this.gossipService.nodes || []);
+			logInfo(`[PBFTNode] ${this.nodeId}: unknown public key for ${senderId}, re-fetching peer keys`);
+			this._keyRefetchPromise = this._exchangePeerPublicKeys(peers).catch(() => 0);
+		}
+		await this._keyRefetchPromise;
+		return this.peerPublicKeys.get(senderId) || null;
+	}
 
     /**
      * Override gossip listeners để thêm PBFT_MESSAGE handler.
-     *
-     * Vấn đề gốc: BlockchainNode.setupGossipListeners() không có listener cho
-     * 'PBFT_MESSAGE', nên khi Primary broadcast PRE-PREPARE qua gossip, các peer
-     * nodes nhận được message nhưng không forward vào PBFTService.
-     *
-     * Fix: Gọi super() để giữ các listener cũ, sau đó đăng ký thêm 'PBFT_MESSAGE'.
      */
     setupGossipListeners() {
-        // Giữ tất cả listeners của BlockchainNode (blockchain_sync, mempool_sync, new_block, ...)
         super.setupGossipListeners();
 
-        // === PBFT_MESSAGE listener ===
-        // Khi một peer broadcast PBFT message qua gossip, node này nhận và
-        // chuyển vào đúng handler của PBFTService dựa trên message.type
-        this.gossipService.on('PBFT_MESSAGE', (gossipData) => {
+        this.gossipService.on('PBFT_MESSAGE', async (gossipData) => {
             try {
                 const message = gossipData?.data ?? gossipData;
                 if (!message || !message.type) {
@@ -146,14 +407,19 @@ class PBFTNode extends BlockchainNode {
                     return;
                 }
 
-                // Lấy public key của sender nếu đã register
-                const senderPubKey = this.peerPublicKeys.get(message.senderId) || null;
+                // 2026-10-17: thiếu key thì lấy lại thay vì xử lý không xác thực
+                const senderPubKey = await this._ensureSenderKey(message.senderId);
+
+                // ── Byzantine mode: drop 20% of messages ──────────────────────
+                if (this._byzantineMode && Math.random() < 0.2) {
+                    logInfo(`[Byzantine] ${this.nodeId} DROPPING PBFT ${message.type} from ${message.senderId}`);
+                    return;
+                }
 
                 logInfo(`[PBFTNode] Received PBFT ${message.type} from ${message.senderId}`);
 
                 switch (message.type) {
                     case 'PRE-PREPARE':
-                        // onPrePrepare là async (chạy contract) — fire-and-forget với error log
                         this.pbftService.onPrePrepare(message, senderPubKey, this._nodePrivateKey)
                             .catch(err => logError('[PBFTNode] onPrePrepare error:', err.message));
                         break;
@@ -165,6 +431,15 @@ class PBFTNode extends BlockchainNode {
                         break;
                     case 'VIEW-CHANGE':
                         this.pbftService.onViewChange(message, senderPubKey);
+                        break;
+                    case 'HEARTBEAT':
+                        // RQ6: HEARTBEAT from Primary → reset liveness.
+                        // Không tham gia consensus, không tính quorum.
+                        this.pbftService.onHeartbeat(message, senderPubKey);
+                        break;
+                    case 'EVIDENCE':
+                        // 2026-10-17 (B2): evidence tự kiểm chứng (chữ ký của kẻ vi phạm) — verify trong onEvidence
+                        this.pbftService.onEvidence(message);
                         break;
                     default:
                         logError(`[PBFTNode] Unknown PBFT message type: ${message.type}`);
@@ -178,43 +453,54 @@ class PBFTNode extends BlockchainNode {
     }
 
     /**
-     * Override syncOnStartup để dùng PBFT chain validation thay vì Longest Chain Rule.
-     *
-     * Vấn đề gốc: blockchainNode.syncOnStartup() chọn chain dài nhất mà không
-     * verify commitProofs. Trong PBFT không có fork nên chain dài nhất chưa chắc đúng —
-     * mỗi block PHẢI có đủ 2f+1 commitProofs.
-     *
-     * Fix: Sau khi download chain từ peer, dùng blockchain.validatePeerBlocksPBFT()
-     * để verify commitProofs của từng block trước khi accept.
+     * Override syncOnStartup để dùng PBFT chain validation.
      */
     async syncOnStartup() {
-        const peers = this.gossipService.getPeers
-            ? this.gossipService.getPeers()
-            : (this.gossipService.nodes || []);
+        const allPeers = this.gossipService.getPeers
+        ? this.gossipService.getPeers()
+        : (this.gossipService.nodes || []);
 
-        if (peers.length === 0) {
-            logInfo(`📭 [PBFTNode] ${this.nodeId}: No peers to sync from on startup`);
-            return;
-        }
+		const peers = allPeers.filter(p => !this._isSelfPeer(p)); // v3.1 (fix O-12)
 
-        logInfo(`🔄 [PBFTNode] ${this.nodeId}: PBFT startup sync – checking ${peers.length} peer(s)...`);
+		if (peers.length === 0) {
+			logInfo(`[PBFTNode] ${this.nodeId}: No peers to sync from on startup`);
+			return;
+		}
 
-        // ── Bước 0: Tự động exchange public keys với tất cả peers (fix #13A) ──────
-        // Fetch /pbft/publicKey từ mỗi peer song song, register vào peerPublicKeys
-        // để có thể verify ECDSA signatures trong commitProofs khi validate chain
-        await this._exchangePeerPublicKeys(peers);
+		logInfo(`[PBFTNode] ${this.nodeId}: PBFT startup sync – checking ${peers.length} peer(s)...`);
 
-        // ── Bước 0b: Exchange CS certificates với peers (GAP-1) ─────────────────
-        // Chỉ chạy nếu node có cooperationService (StationNode). Phải sau step 0
-        // vì cần peerPublicKeys đã populate để verify ECDSA signature của cert.
+        let keysExchanged = false;
+		for (let attempt = 1; attempt <= 5; attempt++) {
+			logInfo(`[PBFTNode] ${this.nodeId}: Key exchange attempt ${attempt}/5...`);
+			await this._exchangePeerPublicKeys(peers);
+			
+			// Kiểm tra xem đã có keys chưa
+			const hasKeys = this.peerPublicKeys.size > 1;
+			if (hasKeys) {
+				keysExchanged = true;
+				logInfo(`[PBFTNode] ${this.nodeId}: Keys exchanged successfully (${this.peerPublicKeys.size} keys)`);
+				break;
+			}
+			// Đợi 2s trước khi retry
+			await new Promise(resolve => setTimeout(resolve, 2000));
+		}
+
+		if (!keysExchanged) {
+			logInfo(`[PBFTNode] ${this.nodeId}: Warning - no peer public keys after 5 attempts, continuing without signature verification`);
+		}
+
         if (this.cooperationService) {
             await this._exchangeCSCertificates(peers);
         }
 
-        // Fetch block count từ tất cả peers song song
+        // Fetch block count từ tất cả peers
         const results = await Promise.allSettled(
             peers.map(async peer => {
                 try {
+					let peerUrl = peer.url;
+					if (peerUrl.includes(':4000')) {
+						peerUrl = peerUrl.replace(':4000', ':5000');
+					}
                     const res = await fetch(`${peer.url}/blockchain/info`);
                     if (!res.ok) return null;
                     const data = await res.json();
@@ -225,7 +511,6 @@ class PBFTNode extends BlockchainNode {
             })
         );
 
-        // Chọn peer có nhiều blocks nhất (điểm khởi đầu – vẫn cần verify sau)
         let bestPeer = null;
         let bestLength = this.blockchain.blocks.length;
 
@@ -240,13 +525,12 @@ class PBFTNode extends BlockchainNode {
         }
 
         if (!bestPeer) {
-            logInfo(`✅ [PBFTNode] ${this.nodeId}: Chain up to date (${this.blockchain.blocks.length} blocks)`);
+            logInfo(`[PBFTNode] ${this.nodeId}: Chain up to date (${this.blockchain.blocks.length} blocks)`);
             return;
         }
 
-        // Download và PBFT-validate chain từ best peer
         try {
-            logInfo(`📥 [PBFTNode] ${this.nodeId}: Downloading PBFT chain from ${bestPeer.url} (${bestLength} blocks > local ${this.blockchain.blocks.length})`);
+            logInfo(`[PBFTNode] ${this.nodeId}: Downloading PBFT chain from ${bestPeer.url} (${bestLength} blocks > local ${this.blockchain.blocks.length})`);
             const res = await fetch(`${bestPeer.url}/blockchain`);
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
@@ -254,81 +538,188 @@ class PBFTNode extends BlockchainNode {
             const peerBlocks = data?.blockchain?.blocks;
             if (!peerBlocks) throw new Error('No blocks in peer response');
 
-            // v2.1: Truyền cryptoService + peerPublicKeys để verify ECDSA signatures trong commitProofs
-            // peerPublicKeys đã được populate ở bước 0 (_exchangePeerPublicKeys)
             const validationOptions = {
                 cryptoService: this.cryptoServiceInstance,
                 peerPublicKeys: this.peerPublicKeys
             };
 
-            // PBFT validation: chain linkage + commitProofs >= 2f+1 (+ sig verify nếu có keys)
             if (this.blockchain.validatePeerBlocksPBFT(peerBlocks, this.pbftService.totalNodes, validationOptions)) {
-                this.blockchain.blocks = peerBlocks;
-                await this.blockchain.saveToStorage();
-                logInfo(`✅ [PBFTNode] ${this.nodeId}: PBFT startup sync complete – ${this.blockchain.blocks.length} blocks (all commitProofs verified)`);
+                // 2026-10-17: chỉ nối thêm khối mới, thực thi qua finalizeBlock (xem Blockchain.syncFromPeer)
+                const appended = await this.blockchain.syncFromPeer(peerBlocks);
+                logInfo(`[PBFTNode] ${this.nodeId}: PBFT startup sync ${appended ? 'complete' : 'appended nothing'} – ${this.blockchain.blocks.length} blocks (all commitProofs verified)`);
             } else {
-                logError(`⚠️  [PBFTNode] ${this.nodeId}: Peer chain FAILED PBFT validation (insufficient commitProofs), rejecting sync`);
+                logError(`[PBFTNode] ${this.nodeId}: Peer chain FAILED PBFT validation (insufficient commitProofs), rejecting sync`);
             }
         } catch (error) {
-            logError(`❌ [PBFTNode] ${this.nodeId}: Startup sync failed:`, error.message);
+            logError(`[PBFTNode] ${this.nodeId}: Startup sync failed:`, error.message);
         }
     }
+	
+	// pbftNode.js – thêm method mới
+	/**
+	 * Khóa ECDSA của node, lưu bền tại `<dataPath>/node-key.json` (v3.1, fix O-02).
+	 *
+	 * Trước đây sinh mới mỗi lần khởi động: commitProofs node này đã ký trước khi restart không còn verify
+	 * được bằng public key mới, nên sync có thể từ chối chuỗi hợp lệ. File hỏng hoặc khóa không ký/verify
+	 * được → giữ bản cũ (đổi tên `.invalid-<thời điểm>`) và sinh khóa mới.
+	 * Giới hạn: khóa riêng lưu dạng PEM rõ trên đĩa (chmod 600 trên POSIX), chưa mã hóa.
+	 * @returns {{ publicKey: string, privateKey: string }}
+	 */
+	_loadOrCreateNodeKey() {
+		const keyFile = path.join(this.storage.dataPath, 'node-key.json');
+		const usable = (k) => {
+			if (!k || typeof k.publicKey !== 'string' || typeof k.privateKey !== 'string') return false;
+			try {
+				const probe = `node-key-probe:${this.nodeId}`;
+				return this.cryptoServiceInstance.verifyMessage(probe, this.cryptoServiceInstance.signMessage(probe, k.privateKey), k.publicKey);
+			} catch (_) {
+				return false;
+			}
+		};
+		try {
+			if (fs.existsSync(keyFile)) {
+				const stored = JSON.parse(fs.readFileSync(keyFile, 'utf8'));
+				if (usable(stored)) {
+					logInfo(`[PBFTNode] ${this.nodeId}: loaded node key from ${keyFile}`);
+					return { publicKey: stored.publicKey, privateKey: stored.privateKey };
+				}
+				const bad = `${keyFile}.invalid-${Date.now()}`;
+				fs.renameSync(keyFile, bad);
+				logError(`[PBFTNode] ${this.nodeId}: node key file unusable, moved to ${bad}; generating a new key`);
+			}
+		} catch (err) {
+			logError(`[PBFTNode] ${this.nodeId}: cannot read node key (${err.message}); generating a new key`);
+		}
+		const keyPair = this.cryptoServiceInstance.generateKeyPair();
+		try {
+			fs.mkdirSync(this.storage.dataPath, { recursive: true });
+			fs.writeFileSync(keyFile, JSON.stringify({ nodeId: this.nodeId, publicKey: keyPair.publicKey, privateKey: keyPair.privateKey }), { mode: 0o600 });
+			logInfo(`[PBFTNode] ${this.nodeId}: generated new node key, saved to ${keyFile}`);
+		} catch (err) {
+			logError(`[PBFTNode] ${this.nodeId}: cannot persist node key (${err.message}); key valid only for this run`);
+		}
+		return keyPair;
+	}
+
+	/**
+	 * Peer có phải chính node này không (v3.1, fix O-12): hostname `node<id>` (Docker), hoặc địa chỉ
+	 * loopback cùng port HTTP của node. Trước đây ba chỗ lọc dùng ba quy tắc khác nhau dựa trên chuỗi
+	 * con 'localhost' / `node${id}` (khớp nhầm cả `node1` với `node10`).
+	 * @param {string|{url: string}} peer
+	 * @returns {boolean}
+	 */
+	_isSelfPeer(peer) {
+		try {
+			const u = new URL(String(peer?.url || peer));
+			const host = u.hostname.toLowerCase();
+			if (host === `node${String(this.nodeId).toLowerCase()}`) return true;
+			const loopback = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+			return loopback && Number(u.port) === Number(this.port);
+		} catch (_) {
+			return false;
+		}
+	}
+
+	async ensurePeerPublicKeys(peers, maxAttempts = 10, delayMs = 2000) {
+		logInfo(`[PBFTNode] ${this.nodeId}: Ensuring peer public keys (${maxAttempts} attempts)...`);
+		
+		// v3.1 (fix O-12): trước đây bỏ MỌI peer chứa 'localhost' → chạy nhiều node trên một máy thì không lấy được khóa nào
+		const otherPeers = peers.filter(p => !this._isSelfPeer(p));
+		
+		logInfo(`[PBFTNode] ${this.nodeId}: Found ${otherPeers.length} other peers (excluding self)`);
+		
+		if (otherPeers.length === 0) {
+			logInfo(`[PBFTNode] ${this.nodeId}: No other peers found for key exchange.`);
+			return false;
+		}
+		
+		for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+			await this._exchangePeerPublicKeys(otherPeers);
+			
+			const peerKeyCount = this.peerPublicKeys.size - 1;
+			if (peerKeyCount >= otherPeers.length) {
+				logInfo(`[PBFTNode] ${this.nodeId}: All ${peerKeyCount} peer public keys fetched successfully!`);
+				return true;
+			}
+			
+			logInfo(`[PBFTNode] ${this.nodeId}: Attempt ${attempt}/${maxAttempts}: ${peerKeyCount}/${otherPeers.length} keys fetched, retrying in ${delayMs}ms...`);
+			await new Promise(resolve => setTimeout(resolve, delayMs));
+		}
+		
+		logError(`[PBFTNode] ${this.nodeId}: Failed to fetch all peer public keys after ${maxAttempts} attempts.`);
+		return false;
+	}
 
     /**
      * Fetch public keys từ tất cả peers và register vào peerPublicKeys.
-     * Fix lỗ hổng #13A: auto key exchange trước khi validate chain.
-     * @param {Array<{url: string}>} peers
      */
     async _exchangePeerPublicKeys(peers) {
-        const results = await Promise.allSettled(
-            peers.map(async peer => {
-                try {
-                    const res = await fetch(`${peer.url}/pbft/publicKey`);
-                    if (!res.ok) return null;
-                    const data = await res.json();
-                    if (data?.success && data.nodeId && data.publicKey) {
-                        return { nodeId: data.nodeId, publicKey: data.publicKey };
-                    }
-                    return null;
-                } catch {
-                    return null; // peer offline hoặc không hỗ trợ endpoint — bỏ qua
-                }
-            })
-        );
+		const otherPeers = peers.filter(p => !this._isSelfPeer(p)); // v3.1 (fix O-12)
+		
+		logInfo(`[PBFTNode] ${this.nodeId}: Fetching public keys from ${otherPeers.length} peers...`);
+		
+		const results = await Promise.allSettled(
+			otherPeers.map(async peer => {
+				try {
+					let peerUrl = peer.url || peer;
+					// Nếu URL là localhost, thay bằng hostname để container có thể gọi
+					if (peerUrl.includes('localhost')) {
+						// Giả định nodeId từ URL (node1 → port 5001, node2 → port 5002)
+						// Hoặc dùng hostname từ docker-compose
+					}
+					// Đổi port nếu cần
+					if (peerUrl.includes(':4000')) {
+						peerUrl = peerUrl.replace(':4000', ':5000');
+					}
+					const url = `${peerUrl}/pbft/publicKey`;
+					logInfo(`[PBFTNode] ${this.nodeId}: Fetching key from ${url}`);
+					
+					const res = await fetch(url);
+					if (!res.ok) {
+						logInfo(`[PBFTNode] ${this.nodeId}: Failed to fetch key from ${peerUrl} (HTTP ${res.status})`);
+						return null;
+					}
+					const data = await res.json();
+					if (data?.success && data.nodeId && data.publicKey) {
+						logInfo(`[PBFTNode] ${this.nodeId}: Successfully fetched key for ${data.nodeId}`);
+						return { nodeId: data.nodeId, publicKey: data.publicKey };
+					}
+					logInfo(`[PBFTNode] ${this.nodeId}: Invalid response from ${peerUrl}`);
+					return null;
+				} catch (err) {
+					logInfo(`[PBFTNode] ${this.nodeId}: Error fetching key from ${peer.url}: ${err.message}`);
+					return null;
+				}
+			})
+		);
 
-        let registered = 0;
-        for (const result of results) {
-            if (result.status === 'fulfilled' && result.value) {
-                const { nodeId, publicKey } = result.value;
-                if (!this.peerPublicKeys.has(nodeId)) {
-                    this.peerPublicKeys.set(nodeId, publicKey);
-                    registered++;
-                }
-            }
-        }
+		let registered = 0;
+		for (const result of results) {
+			if (result.status === 'fulfilled' && result.value) {
+				const { nodeId, publicKey } = result.value;
+				if (!this.peerPublicKeys.has(nodeId)) {
+					this.peerPublicKeys.set(nodeId, publicKey);
+					registered++;
+					logInfo(`[PBFTNode] ${this.nodeId}: Registered public key for ${nodeId}`);
+				}
+			}
+		}
 
-        if (registered > 0) {
-            logInfo(`🔑 [PBFTNode] ${this.nodeId}: Registered ${registered} peer public key(s) via auto key-exchange`);
-        } else {
-            logInfo(`⚠️  [PBFTNode] ${this.nodeId}: No peer public keys fetched — ECDSA sig verify will be skipped during sync`);
-        }
-    }
+		logInfo(`[PBFTNode] ${this.nodeId}: Registered ${registered} new peer public key(s). Total keys: ${this.peerPublicKeys.size}`);
+		return registered;
+	}
 
     /**
      * Fetch CS certificates từ tất cả peers và import vào cooperationService.
-     * Implements GAP-1 – CS Handoff tự động khi node join zone.
-     *
-     * Điều kiện verify:
-     *   - cert phải chưa hết hạn (verifyCSCertificate kiểm tra expiresAt)
-     *   - Nếu đã có publicKey của peer → verify ECDSA signature
-     *   - Nếu chưa có publicKey → skip verify (graceful degradation)
-     *
-     * @param {Array<{url: string}>} peers
      */
     async _exchangeCSCertificates(peers) {
         const results = await Promise.allSettled(
             peers.map(async peer => {
                 try {
+					let peerUrl = peer.url;
+					if (peerUrl.includes(':4000')) {
+						peerUrl = peerUrl.replace(':4000', ':5000');
+					}
                     const res = await fetch(`${peer.url}/pbft/cs-certificate`);
                     if (!res.ok) return null;
                     const data = await res.json();
@@ -337,7 +728,7 @@ class PBFTNode extends BlockchainNode {
                     }
                     return null;
                 } catch {
-                    return null; // peer offline hoặc không hỗ trợ endpoint — bỏ qua
+                    return null;
                 }
             })
         );
@@ -349,12 +740,11 @@ class PBFTNode extends BlockchainNode {
             const cert = result.value;
             if (!cert.nodeId || cert.nodeCS === undefined) continue;
 
-            // Verify signature nếu có publicKey của peer
             const issuerPublicKey = this.peerPublicKeys.get(cert.nodeId);
             const { valid, reason } = this.cooperationService.verifyCSCertificate(cert, issuerPublicKey);
 
             if (!valid) {
-                logInfo(`⚠️  [PBFTNode] ${this.nodeId}: CS cert from ${cert.nodeId} rejected – ${reason}`);
+                logInfo(`[PBFTNode] ${this.nodeId}: CS cert from ${cert.nodeId} rejected – ${reason}`);
                 continue;
             }
 
@@ -363,114 +753,175 @@ class PBFTNode extends BlockchainNode {
         }
 
         if (imported > 0) {
-            logInfo(`🤝 [PBFTNode] ${this.nodeId}: Imported ${imported} CS certificate(s) from peers`);
-        } else {
-            logInfo(`ℹ️  [PBFTNode] ${this.nodeId}: No CS certificates imported (peers offline, no cooperationService, or on-chain data takes priority)`);
+            logInfo(`[PBFTNode] ${this.nodeId}: Imported ${imported} CS certificate(s) from peers`);
         }
     }
 
     /**
-     * Ghi đè handleNewBlock để dùng PBFT validation thay vì PoW.
-     * Block hợp lệ khi có đủ commitProofs (2f+1 signatures).
+     * Ghi đè handleNewBlock: khối nhận qua gossip `NEW_BLOCK` KHÔNG được nối trực tiếp (v3.1, fix O-07).
      *
-     * @param {Object} blockData - Block nhận từ network
+     * Trước đây khối được nối nếu `validateSingleBlock(…,'pbft')` qua — hàm này chỉ ĐẾM commitProofs (không
+     * verify chữ ký, không tính lại hash, không kiểm lastAppHash) rồi addBlock mà không finalizeBlock →
+     * ai gọi được `POST /gossip/blocks` là chèn được khối giả và đi vòng đường commit duy nhất (C2).
+     * Giờ `NEW_BLOCK` chỉ là tín hiệu "có khối mới": nếu cao hơn đỉnh chuỗi local thì kéo chuỗi từ peer qua
+     * `_catchUpFromPeers` (validatePeerChain verify ECDSA commitProofs + syncFromPeer → _finalizeCommittedBlock).
      */
     async handleNewBlock(blockData) {
+        const index = Number(blockData?.index);
+        if (!Number.isInteger(index) || index < this.blockchain.blocks.length) return;
+        logInfo(`[PBFTNode] ${this.nodeId}: NEW_BLOCK #${index} via gossip ignored as a block; triggering verified catch-up sync`);
         try {
-            logInfo(`🆕 [PBFTNode] ${this.nodeId}: Received new block ${blockData.index} via non-PBFT channel (gossip bridge)`);
-
-            // Validate block dùng PBFT mode
-            const isValid = this.blockchain.validateSingleBlock(
-                blockData,
-                'pbft',
-                this.pbftService.totalNodes
-            );
-
-            if (isValid) {
-                this.blockchain.addBlock(blockData);
-                await this.blockchain.saveToStorage();
-                logInfo(`✅ [PBFTNode] Block ${blockData.index} added (PBFT-validated)`);
-            } else {
-                logError(`❌ [PBFTNode] Block ${blockData.index} failed PBFT validation, rejecting`);
-            }
+            await this._catchUpFromPeers();
         } catch (error) {
-            logError(`❌ [PBFTNode] Error processing block:`, error);
+            logError(`[PBFTNode] ${this.nodeId}: catch-up after NEW_BLOCK failed:`, error.message);
         }
     }
 
     /**
      * Primary propose block mới vào PBFT consensus round.
-     * Lấy transactions từ mempool, tạo block, gọi pbftService.propose().
-     *
-     * @returns {Object} PRE-PREPARE message
      */
     async proposeBlock() {
         if (!this.pbftService.isPrimary()) {
             throw new Error(`${this.nodeId} is not the current PBFT Primary`);
         }
 
-        const txs = this.mempool.getTransactions
-            ? this.mempool.getTransactions(10)
-            : [];
+        // ── Byzantine mode: propose invalid block ────────────────────────────
+        if (this._byzantineMode && Math.random() < 0.1) {
+            logInfo(`[Byzantine] ${this.nodeId} proposing INVALID block (fault injection)`);
+            const txs = this._selectTransactionsForBlock(1);
+            const block = this.blockchain.createPBFTBlock(txs);
+            block.transactions = []; // Corrupt: drop transactions
+            const prevBlock = this.blockchain.getPreviousBlock();
+            const lastAppHash = prevBlock?.appHash ?? null;
+            const message = await this.pbftService.propose(block, this._nodePrivateKey, lastAppHash);
+            logInfo(`[Byzantine] ${this.nodeId} proposed CORRUPT block ${block.index}`);
+            return message;
+        }
 
-        const block = this.blockchain.getNextBlock(txs);
-
-        // Set PBFT metadata (proposer etc.)
+        // 2026-10-17 fix: (1) lấy giao dịch theo FIFO và bỏ giao dịch đã commit;
+        // (2) createPBFTBlock không đào PoW — block.hash = digest PBFT, gán trong propose().
+        const txs = this._selectTransactionsForBlock(10);
+        const block = this.blockchain.createPBFTBlock(txs);
         block.proposer = this.nodeId;
-
-        // v2.4 TD-3: truyền appHash của block liền trước vào PRE-PREPARE
-        // để backup nodes verify execution state continuity.
-        // null khi chain chỉ có genesis (chưa có appHash), backup nodes sẽ skip check.
+		block.createdAt = Date.now();
+		
         const prevBlock = this.blockchain.getPreviousBlock();
         const lastAppHash = prevBlock?.appHash ?? null;
 
         const message = await this.pbftService.propose(block, this._nodePrivateKey, lastAppHash);
-        logInfo(`📤 [PBFTNode] ${this.nodeId} proposed block ${block.index}`);
+        logInfo(`[PBFTNode] ${this.nodeId} proposed block ${block.index}`);
         return message;
     }
 
     /**
+     * Chọn tối đa `limit` giao dịch cho khối mới: FIFO theo timestamp (SortedMempool),
+     * bỏ các giao dịch đã nằm trên chuỗi (2026-10-17).
+     * @param {number} limit
+     * @returns {Object[]}
+     */
+    _selectTransactionsForBlock(limit) {
+        const candidates = this.mempool?.getTransactions
+            ? this.mempool.getTransactions(this.mempool.transactions?.size || limit)
+            : [];
+        return candidates
+            .filter(tx => !this.blockchain.hasTransaction(tx.hash))
+            .slice(0, limit);
+    }
+
+    /**
+     * Chỗ gọi f_commit DUY NHẤT (C2 của paper: "the single authorised commit call site resides in the
+     * composition root"). Dùng chung cho khối commit qua PBFT (_handlePBFTCommit) và khối nhận qua sync
+     * (Blockchain.onSyncedBlock) — 2026-10-17. Thêm đường commit mới thì gọi hàm này, không gọi
+     * executionEngine.finalizeBlock trực tiếp.
+     * @param {Object} block - khối đã được mạng commit (≥2f+1 COMMIT)
+     */
+    async _finalizeCommittedBlock(block) {
+        return this.executionEngine.finalizeBlock(block, block.contractResults || []);
+    }
+
+    /**
+     * 2026-10-17 (A1): đồng bộ bắt kịp khi phát hiện tụt chuỗi (PRE-PREPARE/commit ở độ cao cao hơn).
+     * Nhẹ hơn syncOnStartup (không trao đổi khóa lại). Giới hạn 1 lần / 5 giây.
+     * Chuỗi peer phải qua validatePeerChain (commit certificate) và chỉ được NỐI THÊM (syncFromPeer).
+     */
+    async _catchUpFromPeers() {
+        const now = Date.now();
+        // 5000 ms (v3.0 A1/C-16, tự đặt — user duyệt giữ 2026-10-18; docker2o chỉ sync lúc khởi động):
+        //   khoảng cách tối thiểu giữa 2 lần catch-up. Mục đích: node tụt chuỗi tự bắt kịp mà không tải
+        //   lại chuỗi theo mỗi thông điệp ở độ cao cao hơn.
+        if (this._catchUpRunning || now - (this._lastCatchUpAt || 0) < 5000) return;
+        this._catchUpRunning = true;
+        this._lastCatchUpAt = now;
+        try {
+            const peers = (this.gossipService.getPeers ? this.gossipService.getPeers() : (this.gossipService.nodes || []))
+                .filter(p => !this._isSelfPeer(p)); // v3.1 (O-12)
+            for (const peer of peers) {
+                try {
+                    const res = await fetch(`${peer.url || peer}/blockchain`);
+                    if (!res.ok) continue;
+                    const peerBlocks = (await res.json())?.blockchain?.blocks;
+                    if (!Array.isArray(peerBlocks) || peerBlocks.length <= this.blockchain.blocks.length) continue;
+                    if (!this.blockchain.validatePeerChain(peerBlocks)) continue;
+                    if (await this.blockchain.syncFromPeer(peerBlocks)) {
+                        logInfo(`[PBFTNode] ${this.nodeId}: caught up to ${this.blockchain.blocks.length} blocks from ${peer.url || peer}`);
+                        return;
+                    }
+                } catch (err) {
+                    logError(`[PBFTNode] ${this.nodeId}: catch-up from ${peer.url || peer} failed:`, err.message);
+                }
+            }
+        } finally {
+            this._catchUpRunning = false;
+        }
+    }
+
+    /**
      * Callback khi PBFTService commit một block.
-     * Thêm block vào blockchain và lưu storage.
-     *
-     * @param {Object} block - Block đã commit
      */
     async _handlePBFTCommit(block) {
         try {
-            logInfo(`🎉 [PBFTNode] ${this.nodeId}: Committing PBFT block ${block.index}`);
+            const commitTime = Date.now();
+            // 2026-10-17 fix: KHÔNG ghi committedAt vào từng giao dịch trong khối nữa — việc đó
+            // đổi JSON của giao dịch sau khi khối đã được ký, làm computeBlockHash và Merkle proof
+            // tính lại bị lệch. Thời điểm commit được lưu ở cấp khối (không nằm trong hash).
+            block.committedAt = commitTime;
 
-            // Set committedAt cho tất cả TX trong block → benchmark đo latency
-            const commitTime = block.timestamp ?? Date.now();
-            if (Array.isArray(block.transactions)) {
-                for (const tx of block.transactions) {
-                    if (tx.committedAt === null || tx.committedAt === undefined) {
-                        tx.committedAt = commitTime;
-                    }
+            // ── Record latency for TN3 ────────────────────────────────────────
+            const latencyMs = commitTime - (block.createdAt || commitTime);
+            logInfo(`[LATENCY] block=${block.index} node=${this.nodeId} latency=${latencyMs}ms`);
+
+            // 2026-10-17 (A1): khối commit phải nối đúng đỉnh chuỗi local (đường sync có thể đã nối khối
+            //   này trước) — không thì không thực thi, không nối, tránh chuỗi hỏng / thực thi 2 lần.
+            const tip = this.blockchain.getPreviousBlock();
+            if (block.index !== tip.index + 1 || block.previousHash !== tip.hash) {
+                if (block.index <= tip.index && this.blockchain.blocks[block.index]?.hash === block.hash) {
+                    logInfo(`[PBFTNode] Block ${block.index} already on chain (synced) — skip`);
+                } else {
+                    logError(`[PBFTNode] Committed block ${block.index} does not extend local tip ${tip.index} — not appending; catching up from peers`);
+                    this._catchUpFromPeers();
                 }
+                return;
             }
 
-            // [v2.4] contractResults đã được execute + verify bởi tất cả validators
-            // trong pha PRE-PREPARE (onPrePrepare).
-            // ExecutionEngine.finalizeBlock() là điểm duy nhất apply state (v2.4 — SoC).
+            // 2026-10-17: finalize TRƯỚC khi lưu, để block.appHash có mặt trong bản lưu xuống đĩa
+            await this._finalizeCommittedBlock(block);
             this.blockchain.addBlock(block);
             await this.blockchain.saveToStorage();
 
-            await this.executionEngine.finalizeBlock(block, block.contractResults || []);
-
-            // Xóa các TX trong block khỏi mempool
-            if (block.transactions && this.mempool.removeTransactions) {
-                this.mempool.removeTransactions(block.transactions.map(tx => tx.hash));
+            // 2026-10-17 fix: trước đây gọi this.mempool.removeTransactions — hàm KHÔNG tồn tại trên
+            // SortedMempool, nên giao dịch đã commit không bao giờ rời mempool và bị đề xuất lại.
+            if (Array.isArray(block.transactions) && block.transactions.length > 0) {
+                await this.mempool.removeMinedTransactions(block.transactions.map(tx => tx.hash));
             }
 
-            logInfo(`✅ [PBFTNode] Block ${block.index} committed to chain`);
+            logInfo(`[PBFTNode] Block ${block.index} committed to chain`);
         } catch (error) {
-            logError(`❌ [PBFTNode] Error committing block:`, error);
+            logError(`[PBFTNode] Error committing block:`, error);
         }
     }
 
     /**
      * Broadcast PBFT message đến tất cả peers qua gossip.
-     * @param {Object} message - PBFT message (PRE-PREPARE/PREPARE/COMMIT/VIEW-CHANGE)
      */
     async _broadcastPBFTMessage(message) {
         try {
@@ -482,44 +933,47 @@ class PBFTNode extends BlockchainNode {
             };
             await this.gossipService.broadcast(gossipMsg);
         } catch (error) {
-            logError(`❌ [PBFTNode] Failed to broadcast PBFT message:`, error);
+            logError(`[PBFTNode] Failed to broadcast PBFT message:`, error);
         }
     }
 
     /**
-     * Đăng ký public key của peer node (cần để verify PBFT messages).
-     * @param {string} nodeId
-     * @param {string} publicKey - PEM public key
+     * Đăng ký public key của peer node.
      */
     registerPeerPublicKey(nodeId, publicKey) {
         this.peerPublicKeys.set(nodeId, publicKey);
         logInfo(`[PBFTNode] Registered public key for peer ${nodeId}`);
     }
 
-    // ════════════════════════════════════════════════════════════════════
-    // T5 – Auto-proposal Loop
-    // ════════════════════════════════════════════════════════════════════
-
     /**
-     * Bắt đầu auto-proposal loop: propose block khi là Primary, không đang trong round,
-     * và mempool có ít nhất txThreshold TX.
-     *
-     * @param {number} [intervalMs=3000] - Kiểm tra mỗi intervalMs ms
-     * @param {number} [txThreshold=1]   - Số TX tối thiểu để propose
+     * Bắt đầu auto-proposal loop.
      */
     startAutoProposal(intervalMs = 3000, txThreshold = 1) {
-        this.stopAutoProposal();
-        logInfo(`[PBFTNode] T5: Auto-proposal started (interval=${intervalMs}ms, threshold=${txThreshold} TX)`);
-        this._autoProposalTimer = setInterval(async () => {
-            if (!this.pbftService.isPrimary()) return;
-            if (this.pbftService.isActive) return; // đang trong round khác
-            const txs = this.mempool?.getTransactions?.(txThreshold) ?? [];
-            if (txs.length >= txThreshold) {
-                try { await this.proposeBlock(); }
-                catch (err) { logError(`[PBFTNode] T5: Auto-proposal failed:`, err.message); }
-            }
-        }, intervalMs);
-    }
+		this.stopAutoProposal();
+		logInfo(`[PBFTNode] T5: Auto-proposal started (interval=${intervalMs}ms, threshold=${txThreshold} TX)`);
+		this._autoProposalTimer = setInterval(async () => {
+			const isPrimary = this.pbftService.isPrimary();
+			const isActive = this.pbftService.isActive;
+			
+			// Lấy transactions từ mempool (dùng Map)
+			const txs = this.mempool?.transactions 
+				? Array.from(this.mempool.transactions.values()) 
+				: [];
+			
+			logInfo(`[PBFTNode] T5: Check - isPrimary=${isPrimary}, isActive=${isActive}, txs=${txs.length}`);
+			
+			if (!isPrimary) return;
+			if (isActive) return;
+			// 2026-10-17 (A2): khối PREPARED chờ đề xuất lại không cần đủ TX
+			if (txs.length >= txThreshold || this.pbftService.hasPendingReproposal()) {
+				logInfo(`[PBFTNode] T5: Proposing block with ${txs.length} TX...`);
+				try { await this.proposeBlock(); }
+				catch (err) { logError(`[PBFTNode] T5: Auto-proposal failed:`, err.message); }
+			} else {
+				logInfo(`[PBFTNode] T5: Not enough TX (${txs.length} < ${txThreshold})`);
+			}
+		}, intervalMs);
+	}
 
     /** Dừng auto-proposal loop */
     stopAutoProposal() {
@@ -536,6 +990,91 @@ class PBFTNode extends BlockchainNode {
     getPBFTStatus() {
         return this.pbftService.getStatus();
     }
+}
+
+// ─── Main Entry Point ─────────────────────────────────────────────────────────
+
+async function main() {
+    try {
+        const nodeId = argv.id;
+        const port = argv['http-port'];
+        const initialPeers = peerUrls;
+
+        const pbftConfig = {
+            totalNodes: argv['total-nodes'],
+            viewTimeout: argv['view-timeout'],
+            byzantine: argv.byzantine,
+        };
+
+        const node = new PBFTNode(nodeId, port, initialPeers, pbftConfig);
+
+        // Start server
+        await node.start();
+
+        // ─── Đợi cluster stabilize và exchange keys ──────────────────────────
+        logInfo(`[PBFTNode] ${nodeId}: Waiting 5s for cluster to stabilize...`);
+        await new Promise(resolve => setTimeout(resolve, 5000));
+
+        const peers = node.gossipService.getPeers ? 
+            node.gossipService.getPeers() : 
+            (node.gossipService.nodes || []);
+
+        if (peers.length > 0) {
+            // Retry exchange keys với backoff
+            const success = await node.ensurePeerPublicKeys(peers, 10, 2000);
+            if (!success) {
+                logError(`[PBFTNode] ${nodeId}: Continuing without peer public keys - signature verification will fail!`);
+            }
+        } else {
+            logInfo(`[PBFTNode] ${nodeId}: No peers found for key exchange.`);
+        }
+        // Always release the deferred PBFT_MESSAGE queue after key exchange attempt,
+        // regardless of success. Keeping _peerKeysReady=false forever causes the
+        // watchdog to fire view-changes that can never complete (no messages processed).
+        if (node.gossipService && typeof node.gossipService.markPeerKeysReady === 'function') {
+            node.gossipService.markPeerKeysReady(true);
+            logInfo(`[PBFTNode] ${nodeId}: markPeerKeysReady(true) called — deferred queue released`);
+        }
+
+        // Start auto-proposal
+        node.startAutoProposal(3000, 1);
+
+        // ── RQ6 fix: start watchdog (mọi node) + heartbeat sender (mọi node) ──
+        // Watchdog chạy độc lập với block state, phát hiện Primary im lặng
+        // trong idle gap giữa 2 round (khoảng "mù" mà view-change timer cũ
+        // không bắt được).
+        // 2026-10-17 (E3 fix): heartbeat sender chạy trên MỌI node — sendHeartbeat() tự
+        // kiểm tra isPrimary() mỗi tick, nên Primary mới sau view-change cũng phát heartbeat.
+        // Trước đây chỉ Primary lúc boot chạy loop này.
+        node.pbftService.startWatchdog();
+        node.pbftService.startHeartbeatSender(node._nodePrivateKey);
+
+        // ── Graceful shutdown ─────────────────────────────────────────────────
+        const shutdown = () => {
+            logInfo(`[PBFTNode] ${nodeId} shutting down...`);
+            node.stopAutoProposal();
+            node.pbftService.stopHeartbeatSender();
+            node.pbftService.stopWatchdog();
+            process.exit(0);
+        };
+
+        process.on('SIGTERM', shutdown);
+        process.on('SIGINT', shutdown);
+
+        logInfo(`[PBFTNode] ${nodeId} ready on port ${port}`);
+
+        // Keep process alive
+        await new Promise(() => {});
+    } catch (error) {
+        logError(`[PBFTNode] Fatal error:`, error);
+        process.exit(1);
+    }
+}
+
+// ─── Run if called directly ──────────────────────────────────────────────────
+
+if (require.main === module) {
+    main();
 }
 
 module.exports = PBFTNode;

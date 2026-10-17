@@ -1,7 +1,7 @@
 # 📊 VANET Blockchain Foundation – Project Design Report
 
-> **Ngày cập nhật:** 2026-04-07
-> **Phiên bản:** 2.3.1 (PoC-BFT + Smart Contract Application-level)
+> **Ngày cập nhật:** 2026-10-18
+> **Phiên bản:** 3.0 (hardening đồng thuận, sync an toàn, thực thi tất định)
 
 ---
 
@@ -9,6 +9,8 @@
 
 | Phiên bản | Ngày | Thay đổi chính |
 |---|---|---|
+| v3.1 (đang làm) | 2026-10-18 | Sửa các mục O-01…O-15 (`technicalPointImportant.md`), trừ O-11 và O-14. Quyết định thiết kế: quorum q = ⌈(n+f+1)/2⌉ (= 2f+1 khi n = 3f+1); khối qua gossip `NEW_BLOCK` không được nối trực tiếp, chỉ kích hoạt sync có kiểm chứng; bắt kịp view khi thấy ≥ f+1 validator ở view cao hơn (Castro & Liskov §4.5.2); khóa node lưu bền ở `data/<id>/node-key.json`; mốc watchdog đặt khi bật watchdog; giao dịch pin được gossip và nhận `amount = 0`. PoC-BFT tạm bỏ (cờ `WEIGHTED_QUORUM_ENABLED` vẫn `false`). Yêu cầu thực nghiệm: `requirement/v3.1/` |
+| **v3.0** | **2026-10-18** | **Hardening (chi tiết: `requirement/v3.0/README.md`). L2: xác thực chặt (whitelist `KNOWN_VALIDATORS` + chữ ký bắt buộc), primary round-robin theo danh sách validator đã sắp, quorum mặc định 2f+1 phiếu khớp digest (quorum trọng số tùy chọn), phát hiện equivocation, evidence on-chain (jail đã gỡ 2026-10-18 để bám paper), khoá khối qua view-change (prepared cert), heartbeat + watchdog, `lastAppHash` + `evidence` vào hash khối, `block.hash` = digest PBFT. L1: sync chỉ nối thêm qua `finalizeBlock`, chống phát lại theo hash, Merkle proof lá lẻ. L3: overlay trong khối, bắt buộc `tx.timestamp`. API: `/pbft/status` đổi định dạng, `POST/GET /transactions`, `/database/appHash/:index`. Test: 82 unit test (`node:test`, `test/unit/`). Thực nghiệm cụm 4 node chạy bằng Docker chuyển vào `test/docker-cluster/`.** |
 | **v2.3.1** | **2026-04-06** | **Application-level Smart Contract: BatteryNFTContract (6 handlers pure fn), ContractRegistry, SmartContractEngine, batterySchema.js (Zod); contractResults VÀO block hash (independent verification); BatteryStateStore +applyStateChange(); Battery REST API 8 endpoints; +21 tests = 193 total** |
 | **v2.3.0** | **2026-03-30** | **PoC-BFT: Fix A (weightSnapshot in hash), Fix B (CS cap 0.3), Fix C (cycleCount monotonic invariant), Fix D (BatteryStateStore O(1)); BatteryNFT, CooperationService, StationNode, Battery REST API (7 endpoints); +41 tests = 172 total (16 suites)** |
 | v2.3.0-pre | 2026-02-27 | Hash recomputation fix: `src/utils/blockHash.js` [NEW shared utility]; `validatePeerBlocksPBFT()` recompute + compare block.hash trước verify commitProofs; 2 tests mới T5/T6 (131 tests tổng, 12 suites) |
@@ -200,7 +202,9 @@ weightSnapshot embedded in block.hash (Fix A) → tamper-proof
 | ~~L4~~ | ~~Sau View Change không auto re-propose~~ | ~~Liveness~~ | ✅ **Fixed v2.1.1** |
 | ~~L5~~ | ~~`proposeBlock()` chỉ manual~~ | ~~TPS~~ | ✅ **Fixed v2.1.1** |
 | **L6** | `SortedMempool`: FIFO, không có fee priority | Không có incentive | OK cho prototype |
-| **L7** | `peerPublicKeys` open self-registration | Security – Lỗ hổng 13B | ⚠️ **Accepted risk (prototype scope)** – KNOWN_VALIDATORS whitelist là bước tiếp theo trước production |
+| **L7** | `peerPublicKeys` open self-registration (trust-on-first-use qua `GET /pbft/publicKey`) | Security – Lỗ hổng 13B | 🟡 **Giảm nhẹ v3.0:** `KNOWN_VALIDATORS` là whitelist bắt buộc, thông điệp phải có chữ ký. Public key vẫn trao đổi lúc chạy (TOFU), chưa ghim sẵn |
+| **L8** | Khóa node sinh lại mỗi lần khởi động; `commitProofs` cũ được verify bằng khóa hiện tại | Sync có thể từ chối chuỗi nếu < 2f+1 người ký còn giữ khóa cũ | ✅ **v3.1 (O-02):** khóa lưu ở `data/<id>/node-key.json` và dùng lại; còn lại: khóa riêng lưu dạng PEM rõ |
+| **L9** | Chưa có checkpoint/watermark của PBFT gốc; chỉ dọn log theo cửa sổ 10 sequence | Bộ nhớ, khôi phục | ⚠️ Mở |
 
 ---
 
