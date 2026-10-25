@@ -10,6 +10,7 @@ const { logInfo, logError } = require('../utils/logger');
  * POST /pbft/prepare     ← PREPARE từ backup node
  * POST /pbft/commit      ← COMMIT message
  * POST /pbft/view-change ← Trigger / nhận view change
+ * GET  /pbft/new-view    ← NEW-VIEW của view hiện tại (v3.1, O-18)
  * GET  /pbft/status      ← Trạng thái hiện tại của PBFT
  *
  * @param {import('../consensus/pbftService')} pbftService
@@ -156,6 +157,19 @@ module.exports = function pbftRoutes(pbftService, node = null) {
             res.json({ success: true, viewChangeMessage: vcMessage });
         } catch (error) {
             logError('[PBFT Route] /view-change error:', error);
+            res.status(500).json({ success: false, error: error.message });
+        }
+    });
+
+    // ──────────────────────────────────────────────────────────────────
+    // GET /pbft/new-view  (v3.1, O-18)
+    // NEW-VIEW của view hiện tại (null ở view 0) — node bắt kịp view lấy về rồi tự kiểm tra (onNewView)
+    // ──────────────────────────────────────────────────────────────────
+    router.get('/new-view', (req, res) => {
+        try {
+            res.json({ success: true, view: pbftService.view, newView: pbftService.getNewViewMessage() });
+        } catch (error) {
+            logError('[PBFT Route] /new-view error:', error);
             res.status(500).json({ success: false, error: error.message });
         }
     });

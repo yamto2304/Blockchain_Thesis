@@ -19,6 +19,7 @@ class SortedMempool {
     this.storage = null                  // BlockchainStorage instance để lưu/đọc dữ liệu từ file
     this.nodeId = null                   // ID của node sở hữu mempool này
     this.isCommittedTx = null            // (hash) => boolean — 2026-10-17: từ chối giao dịch đã có trên chuỗi
+    this.txChecker = null                // async (tx) => { ok, reason } — v3.1 (O-28): giao dịch thực thi được không
 
     this.maxSize = 10000                 // Số lượng transaction tối đa trong mempool
     this.cleanupInterval = 60000         // Khoảng thời gian tự động dọn dẹp (60 giây)
@@ -50,6 +51,43 @@ class SortedMempool {
    */
   setCommittedTxChecker(fn) {
     this.isCommittedTx = typeof fn === 'function' ? fn : null
+  }
+
+  /**
+   * v3.1 (O-28): gắn hàm kiểm giao dịch thực thi được với trạng thái đã commit — `async (tx) => { ok, reason }`.
+   * Composition root (PBFTNode) gắn ExecutionEngine.checkTransaction; mempool (L1) không import L3.
+   * Dùng khi giao dịch vào mempool (addTransaction) và khi kiểm lại sau mỗi khối (recheck).
+   * Tương đương: CheckTx / recheck của mempool CometBFT.
+   * @param {Function|null} fn
+   */
+  setTxChecker(fn) {
+    this.txChecker = typeof fn === 'function' ? fn : null
+  }
+
+  /**
+   * v3.1 (O-28): kiểm lại MỌI giao dịch trong mempool với trạng thái mới (gọi sau mỗi khối commit), loại giao dịch
+   * không còn thực thi được. Mỗi giao dịch được kiểm độc lập (không theo thứ tự mempool) → các node có cùng trạng thái
+   * loại cùng một tập giao dịch.
+   * @returns {Promise<number>} số giao dịch bị loại
+   */
+  async recheck() {
+    if (!this.txChecker || this.transactions.size === 0) return 0
+    const evicted = []
+    for (const [hash, tx] of this.transactions) {
+      try {
+        const r = await this.txChecker(tx)
+        if (r && r.ok === false) evicted.push({ hash, reason: r.reason })
+      } catch (error) {
+        logError(`❌ Node ${this.nodeId}: recheck of transaction ${String(hash).slice(0, 16)}… failed:`, error)
+      }
+    }
+    if (evicted.length === 0) return 0
+    for (const e of evicted) {
+      logInfo(`🧹 Node ${this.nodeId}: evicting transaction ${String(e.hash).slice(0, 16)}… — no longer executable (${e.reason})`)
+    }
+    await this.removeMinedTransactions(evicted.map(e => e.hash))
+    this.stats.totalEvicted = (this.stats.totalEvicted || 0) + evicted.length
+    return evicted.length
   }
 
   /**
@@ -143,6 +181,19 @@ class SortedMempool {
           message: 'Transaction already in mempool',
           mempoolSize: this.transactions.size,
           timestamp: this.transactions.get(normalizedTx.hash).timestamp
+        }
+      }
+
+      // v3.1 (O-28): giao dịch hợp đồng không thực thi được với trạng thái đã commit → từ chối ngay (CheckTx).
+      //   Nếu để vào mempool, giao dịch đó nằm mãi ở đầu hàng FIFO (chỉ rời mempool khi commit).
+      if (this.txChecker) {
+        const check = await this.txChecker(normalizedTx)
+        if (check && check.ok === false) {
+          return { success: false, error: `Transaction not executable: ${check.reason}` }
+        }
+        // trong lúc chờ kiểm tra, cùng giao dịch có thể đã được thêm bởi lời gọi khác
+        if (this.transactions.has(normalizedTx.hash)) {
+          return { success: true, duplicate: true, message: 'Transaction already in mempool', mempoolSize: this.transactions.size, timestamp: this.transactions.get(normalizedTx.hash).timestamp }
         }
       }
 

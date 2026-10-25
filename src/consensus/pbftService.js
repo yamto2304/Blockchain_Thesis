@@ -107,16 +107,50 @@ class PBFTService {
         //   Based on Castro & Liskov 1999 §4.4 (VIEW-CHANGE mang tập P: PRE-PREPARE + 2f PREPARE cho khối
         //   đã PREPARED; Primary mới đề xuất lại khối PREPARED có view cao nhất) + quy tắc lock của
         //   Tendermint (Buchman et al. 2018: node đã khoá 1 giá trị chỉ bỏ phiếu giá trị khác khi thấy
-        //   bằng chứng PREPARED ở round cao hơn). Rút gọn cho trường hợp mỗi lúc chỉ 1 khối đang dở:
-        //   không có thông điệp NEW-VIEW riêng — PRE-PREPARE đề xuất lại mang `justification` (prepared cert).
+        //   bằng chứng PREPARED ở round cao hơn). Mỗi lúc chỉ 1 khối đang dở. PRE-PREPARE đề xuất lại mang
+        //   `justification` (prepared cert).
         //   _lock:         { height, view, sequence, blockHash, block, cert } — đặt khi node đạt PREPARED;
         //                  giữ qua view-change; bỏ khi chuỗi local đã có khối ở độ cao đó.
         //   _prepareSigs:  vsKey → Map<senderId, { blockHash, signature }> — để dựng prepared cert
-        //   _vcPrepared:   newView → prepared cert (view cao nhất) nhận từ VIEW-CHANGE của node khác
         //   onNeedSync:    callback (pbftNode) — gọi khi thấy mình tụt chuỗi (A1)
         this._lock = null;
         this._prepareSigs = new Map();
-        this._vcPrepared = new Map();
+
+        // v3.1 (O-18): NEW-VIEW. Based on Castro & Liskov 1999 §4.4 + §4.5.1 (docs/refer-docs/bfs.pdf).
+        //   Primary của view v+1 gom 2f VIEW-CHANGE hợp lệ của node khác + VIEW-CHANGE của chính nó thành V,
+        //   tính O và gửi ⟨NEW-VIEW, v+1, V, O⟩. Backup chỉ vào view v+1 khi NEW-VIEW hợp lệ (tự tính lại O),
+        //   và không nhận PRE-PREPARE của view v' > 0 khi chưa có NEW-VIEW của v'.
+        //   _viewChangeMsgs: newView → Map<senderId, VIEW-CHANGE đã kiểm tra đầy đủ> (nguyên liệu của V)
+        //   _newView:        { view, message, minS, o } — NEW-VIEW của view hiện tại (o = khối phải đề xuất lại)
+        //   _newViewTimer:   §4.5.2 — đủ 2f+1 VIEW-CHANGE mà chưa có NEW-VIEW sau viewTimeout → VIEW-CHANGE v+2
+        //   onNeedNewView:   callback (pbftNode) — lấy NEW-VIEW từ peer khi thấy f+1 validator ở view cao hơn
+        this._viewChangeMsgs = new Map();
+        this._newView = null;
+        this._newViewTimer = null;
+        this._newViewRequest = null;
+        // v3.1 (T-48), §4.5.2: T hiện tại của timer chờ NEW-VIEW — nhân đôi mỗi lần hết hạn ("this time it will
+        //   wait 2T"), về viewTimeout khi commit được khối (thực thi được yêu cầu ở view mới).
+        this._newViewTimeoutMs = this.viewTimeout;
+        // v3.1 (T-48), §4.5.2: view cao nhất node đã gửi VIEW-CHANGE — quy tắc f+1 không gửi lại / không lùi view
+        this._highestViewChangeSent = 0;
+        // v3.1 (T-60, O-26/O-27): MỘT cơ chế leo thang theo §4.5.2.
+        //   _progressTimer:        timer của backup khi "đang chờ yêu cầu" (§4.4: "a backup is waiting for a request if
+        //                          it received a valid request and has not executed it") — có giao dịch chờ trong mempool
+        //                          hoặc khối O của NEW-VIEW chưa commit. Hết hạn → VIEW-CHANGE view+1. Heartbeat KHÔNG huỷ.
+        //   _awaitingFirstCommit:  vừa vào view mới, chưa commit khối nào → timer hết hạn thì nhân đôi T (§4.5.2:
+        //                          "before it executes a request in the new view … this time it will wait 2T").
+        //   _vcResendTimer:        gửi lại VIEW-CHANGE sau mỗi T tới khi có NEW-VIEW / sang view cao hơn (§6.1, T-49).
+        //   hasPendingRequests:    callback (PBFTNode) — mempool có giao dịch chờ không (L2 không import mempool).
+        this._progressTimer = null;
+        this._awaitingFirstCommit = false;
+        this._vcResendTimer = null;
+
+        // v3.1 (O-22): trạng thái an toàn được lưu bền qua restart. Based on Castro & Liskov 1999 §4.2 (bất biến
+        //   prepared chỉ đúng vì replica không lỗi không gửi 2 PREPARE mâu thuẫn cùng (v, n)) và §4.5.1 (replica
+        //   trung thực mang tập P của mình vào VIEW-CHANGE). Node quên khoá / phiếu đã ký sau restart vi phạm cả hai.
+        //   _lastSigned:    loại phiếu → { view, sequence, blockHash } của phiếu cuối đã ký (PRE-PREPARE, PREPARE, COMMIT)
+        //   onPersistState: callback ĐỒNG BỘ (pbftNode → ghi atomic xuống đĩa); gọi TRƯỚC khi gửi phiếu
+        this._lastSigned = {};
 
         // 2026-10-17 (E1 fix): xác thực chặt mọi thông điệp đồng thuận.
         //   requireSignatures = true  → thông điệp thiếu chữ ký, hoặc người gửi chưa có public key,
@@ -169,6 +203,9 @@ class PBFTService {
         this.onSendMessage = null;       // (message) => void — gọi khi cần broadcast message
         this.onViewChanged = null;       // (newView, newPrimary) => void
         this.onNeedSync = null;          // () => void — 2026-10-17 (A1): node tụt chuỗi, cần đồng bộ
+        this.onNeedNewView = null;       // (view) => Promise — v3.1 (O-18): lấy NEW-VIEW từ peer
+        this.onPersistState = null;      // (state) => void, đồng bộ, ném lỗi nếu ghi hỏng — v3.1 (O-22)
+        this.hasPendingRequests = null;  // () => boolean — v3.1 (T-60): mempool có giao dịch chờ không
 
         // === Pending block trong pha consensus ===
         this.pendingBlock = null;
@@ -598,11 +635,84 @@ class PBFTService {
      * @param {Function} [callbacks.onSendMessage]
      * @param {Function} [callbacks.onViewChanged]
      */
-    setCallbacks({ onBlockCommitted, onSendMessage, onViewChanged, onNeedSync }) {
+    setCallbacks({ onBlockCommitted, onSendMessage, onViewChanged, onNeedSync, onNeedNewView, onPersistState, hasPendingRequests }) {
+        if (hasPendingRequests) this.hasPendingRequests = hasPendingRequests;
         if (onBlockCommitted) this.onBlockCommitted = onBlockCommitted;
         if (onSendMessage) this.onSendMessage = onSendMessage;
         if (onViewChanged) this.onViewChanged = onViewChanged;
         if (onNeedSync) this.onNeedSync = onNeedSync;
+        if (onNeedNewView) this.onNeedNewView = onNeedNewView;
+        if (onPersistState) this.onPersistState = onPersistState;
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    // Trạng thái an toàn lưu bền (v3.1, O-22) — xem ghi chú _lastSigned ở constructor
+    // ════════════════════════════════════════════════════════════════════
+
+    /** Trạng thái cần giữ qua restart: view, sequence, khoá (+ prepared cert), phiếu cuối đã ký, NEW-VIEW của view hiện tại. */
+    getPersistentState() {
+        return {
+            nodeId: String(this.nodeId),
+            view: this.view,
+            sequence: this.sequence,
+            lock: this._lock,
+            lastSigned: this._lastSigned,
+            newView: this._newView?.view === this.view ? this._newView : null,
+        };
+    }
+
+    /**
+     * Nạp trạng thái đã lưu khi khởi động (gọi trước khi xử lý thông điệp nào). Dữ liệu do chính node ghi ra nên
+     * không kiểm lại chữ ký (lúc khởi động chưa có public key của peer). Khoá ở độ cao đã commit tự bỏ (_activeLock).
+     * @param {Object} state - kết quả getPersistentState() đã lưu
+     */
+    restorePersistentState(state) {
+        if (!state || typeof state !== 'object') throw new Error('PBFTService: invalid persisted consensus state');
+        if (String(state.nodeId) !== String(this.nodeId)) {
+            throw new Error(`PBFTService: persisted consensus state belongs to node ${state.nodeId}, not ${this.nodeId}`);
+        }
+        const view = Number.isInteger(state.view) && state.view >= 0 ? state.view : 0;
+        const lastSigned = state.lastSigned && typeof state.lastSigned === 'object' ? state.lastSigned : {};
+        // sequence không lùi dưới phiếu đã ký ở view này → Primary khởi động lại không đề xuất trùng (view, sequence)
+        let sequence = Number.isInteger(state.sequence) ? state.sequence : 0;
+        for (const s of Object.values(lastSigned)) {
+            if (s && s.view === view && Number.isInteger(s.sequence)) sequence = Math.max(sequence, s.sequence);
+        }
+        this.view = view;
+        this.sequence = sequence;
+        this._lock = state.lock && Number.isInteger(state.lock.height) ? state.lock : null;
+        this._lastSigned = lastSigned;
+        this._newView = state.newView && state.newView.view === view ? state.newView : null;
+        logInfo(`💾 [PBFT] ${this.nodeId}: restored consensus state — view=${view}, sequence=${sequence}, lock=${this._lock ? `#${this._lock.height} (view ${this._lock.view})` : 'none'}, newView=${this._newView ? 'yes' : 'no'}`);
+    }
+
+    /** Ghi trạng thái an toàn xuống đĩa. false = ghi hỏng → caller KHÔNG được gửi phiếu. */
+    _persist() {
+        if (typeof this.onPersistState !== 'function') return true;
+        try {
+            this.onPersistState(this.getPersistentState());
+            return true;
+        } catch (err) {
+            logError(`[PBFT] ${this.nodeId}: cannot persist consensus state — vote withheld:`, err?.message ?? err);
+            return false;
+        }
+    }
+
+    /**
+     * Có được ký phiếu `type` ở (view, sequence) cho blockHash không. Từ chối khi đã ký digest khác ở cùng vị trí
+     * (Castro & Liskov 1999 §4.2: replica không lỗi không gửi 2 phiếu mâu thuẫn cùng view và sequence) hoặc khi vị
+     * trí lùi so với phiếu đã ký (sau restart không ký lại vị trí cũ đã quên chi tiết).
+     */
+    _canSign(type, view, sequence, blockHash) {
+        const last = this._lastSigned[type];
+        if (!last) return true;
+        if (view < last.view || (view === last.view && sequence < last.sequence)) return false;
+        if (view === last.view && sequence === last.sequence && blockHash !== last.blockHash) return false;
+        return true;
+    }
+
+    _recordSigned(type, view, sequence, blockHash) {
+        this._lastSigned = { ...this._lastSigned, [type]: { view, sequence, blockHash } };
     }
 
     // ════════════════════════════════════════════════════════════════════
@@ -694,26 +804,96 @@ class PBFTService {
         return { ok: true };
     }
 
-    /** Ghi prepared cert nhận từ VIEW-CHANGE (giữ cert có view cao nhất cho mỗi newView). */
-    _recordViewChangePrepared(newView, prepared) {
-        if (!this._verifyPreparedCert(prepared).ok) return;
-        const cur = this._vcPrepared.get(newView);
-        if (!cur || prepared.view > cur.view) this._vcPrepared.set(newView, prepared);
+    /**
+     * v3.1 (O-18): kiểm tra checkpoint trong VIEW-CHANGE (*n* và *C* của Castro & Liskov 1999 §4.4).
+     * Mỗi khối đã commit mang commitProofs (q COMMIT có chữ ký) nên khối cuối đã commit của node đóng vai
+     * stable checkpoint kèm bằng chứng: hash khớp nội dung (ràng buộc độ cao) và ≥ q COMMIT hợp lệ trên
+     * (view, sequence, hash) của khối. null = trạng thái ban đầu (độ cao 0), không cần bằng chứng.
+     * @returns {{ ok: boolean, reason?: string }}
+     */
+    _verifyCheckpoint(cp) {
+        if (cp == null) return { ok: true };
+        if (typeof cp !== 'object' || !Number.isInteger(cp.index) || cp.index < 1) return { ok: false, reason: 'malformed checkpoint' };
+        if (!Number.isInteger(cp.view) || !Number.isInteger(cp.sequence)) return { ok: false, reason: 'checkpoint missing view/sequence' };
+        if (computeBlockHash(cp) !== cp.hash) return { ok: false, reason: 'checkpoint block does not match its hash' };
+        const payload = JSON.stringify({ type: 'COMMIT', view: cp.view, sequence: cp.sequence, blockHash: cp.hash });
+        const signers = new Set();
+        for (const p of (Array.isArray(cp.commitProofs) ? cp.commitProofs : [])) {
+            const id = String(p?.nodeId);
+            if (signers.has(id) || !this._isValidator(id)) continue;
+            const pk = this._pubKeyOf(id);
+            if (!pk || !p.signature) {
+                if (!this.requireSignatures) signers.add(id); // cùng quy ước với _authenticate (chỉ unit test)
+                continue;
+            }
+            if (this.verifyPayload(payload, p.signature, pk)) signers.add(id);
+        }
+        if (signers.size < this.quorum) return { ok: false, reason: `checkpoint has ${signers.size} valid commit proofs, need ${this.quorum}` };
+        return { ok: true };
     }
 
     /**
-     * Khối PREPARED cần đề xuất lại ở độ cao `height` (Castro §4.4: chọn khối PREPARED có view cao nhất
-     * trong các VIEW-CHANGE nhận được, cộng khoá của chính node).
+     * v3.1 (O-18): kiểm tra đầy đủ một VIEW-CHANGE — chữ ký người gửi, checkpoint (*n*, *C*) và prepared
+     * cert (*P*). Dùng cả khi nhận VIEW-CHANGE trực tiếp và khi kiểm tra tập V trong NEW-VIEW
+     * (Castro & Liskov 1999 §4.4: "the view-change messages it contains are valid for view v+1").
+     * @param {Object} vc
+     * @param {number} newView
+     * @param {string} [senderPubKey] - mặc định tra bảng khóa validator (VIEW-CHANGE nằm trong NEW-VIEW là thông điệp chuyển tiếp)
+     * @returns {{ ok: boolean, reason?: string }}
+     */
+    _verifyViewChange(vc, newView, senderPubKey = null) {
+        if (!vc || vc.type !== 'VIEW-CHANGE' || vc.newView !== newView) return { ok: false, reason: 'not a VIEW-CHANGE for this view' };
+        const auth = this._authenticate(this._viewChangePayload(vc), vc.senderId, vc.signature, senderPubKey ?? this._pubKeyOf(vc.senderId));
+        if (!auth.ok) return auth;
+        const cp = this._verifyCheckpoint(vc.checkpoint ?? null);
+        if (!cp.ok) return cp;
+        if (vc.prepared) {
+            const pc = this._verifyPreparedCert(vc.prepared);
+            if (!pc.ok) return { ok: false, reason: `invalid prepared cert: ${pc.reason}` };
+        }
+        return { ok: true };
+    }
+
+    /**
+     * v3.1 (O-18): tính O từ tập V (Castro & Liskov 1999 §4.4, bước 1–2). Primary và backup gọi cùng hàm này
+     * trên cùng V nên backup tự kiểm chứng được O của Primary.
+     *   min-s = độ cao checkpoint cao nhất trong V.
+     *   Chuỗi khối chỉ cho 1 khối đang dở (khối n phải nối khối n−1), nên chỉ xét n = min-s + 1:
+     *     có prepared cert ở độ cao đó (nối đúng khối checkpoint) → O = khối của cert có view cao nhất;
+     *     không có → O rỗng, Primary được đề xuất khối mới (tương ứng null request của bài báo).
+     *   Cert ở độ cao ≤ min-s bị bỏ (đã nằm dưới checkpoint).
+     * @param {Object[]} vcs - các VIEW-CHANGE đã kiểm tra
+     * @returns {{ minS: number, checkpointHash: string|null, o: Object|null }}
+     */
+    _computeNewViewO(vcs) {
+        let cp = null;
+        for (const vc of vcs) {
+            const c = vc.checkpoint;
+            if (c && (!cp || c.index > cp.index || (c.index === cp.index && c.hash < cp.hash))) cp = c;
+        }
+        const minS = cp ? cp.index : 0;
+        const checkpointHash = cp ? cp.hash : null;
+        let best = null;
+        for (const vc of vcs) {
+            const p = vc.prepared;
+            if (!p || p.block?.index !== minS + 1) continue;
+            if (checkpointHash !== null && p.block.previousHash !== checkpointHash) continue;
+            if (!best || p.view > best.view || (p.view === best.view && p.blockHash < best.blockHash)) best = p;
+        }
+        const o = best ? { height: minS + 1, view: best.view, blockHash: best.blockHash, block: best.block, cert: best } : null;
+        return { minS, checkpointHash, o };
+    }
+
+    /**
+     * Khối PREPARED cần đề xuất lại ở độ cao `height` = phần tử của O trong NEW-VIEW của view hiện tại
+     * (v3.1, O-18; Castro & Liskov 1999 §4.4). Trước đây chọn từ khoá của chính node + cert nhận lẻ từ
+     * VIEW-CHANGE; giờ O là nguồn duy nhất để backup kiểm chứng được.
      * @returns {{ view: number, block: Object, cert: Object|null }|null}
      */
     _pickReproposal(height) {
-        const cands = [];
-        const lock = this._activeLock();
-        if (lock && lock.height === height) cands.push({ view: lock.view, block: lock.block, cert: lock.cert });
-        const vc = this._vcPrepared.get(this.view);
-        if (vc && vc.block.index === height) cands.push({ view: vc.view, block: vc.block, cert: vc });
-        if (cands.length === 0) return null;
-        return cands.reduce((a, b) => (b.view > a.view ? b : a));
+        const nv = this._newView;
+        if (!nv || nv.view !== this.view || !nv.o || nv.o.height !== height) return null;
+        return { view: nv.o.view, block: nv.o.block, cert: nv.o.cert };
     }
 
     /** Primary có khối PREPARED cần đề xuất lại cho độ cao kế tiếp không (pbftNode propose kể cả khi mempool rỗng). */
@@ -745,6 +925,14 @@ class PBFTService {
         if (this.isActive) {
             throw new Error('PBFT: Already in an active consensus round. Wait for current round to finish.');
         }
+        // v3.1 (O-18): Primary còn thấp hơn checkpoint min-s của NEW-VIEW thì đồng bộ trước rồi mới đề xuất
+        //   (Castro & Liskov 1999 §4.4: replica thiếu stable checkpoint lấy từ replica khác).
+        const nv = this._newView;
+        const tipIndex = this.blockchain?.blocks?.at(-1)?.index;
+        if (nv && nv.view === this.view && Number.isInteger(tipIndex) && tipIndex < nv.minS) {
+            if (this.onNeedSync) this.onNeedSync();
+            throw new Error(`PBFT: local tip ${tipIndex} is below NEW-VIEW checkpoint ${nv.minS} — syncing before proposing`);
+        }
         this.sequence += 1;
         const vsKey = this._vsKey(this.view, this.sequence);
 
@@ -769,6 +957,10 @@ class PBFTService {
         } else {
             // v2.3: Primary embed weight snapshot vào block TRƯỚC KHI tính hash
             // (2026-10-17: tính theo block.index để backup tái tính được đúng cùng độ cao — xem _verifyWeightSnapshot)
+            // v3.1 (D2, 2026-10-25): PoC-BFT tách khỏi luồng đồng thuận — không node nào truyền cooperationService vào
+            //   PBFTService nữa, nên nhánh này KHÔNG chạy và khối không có weightSnapshot / weightSnapshotHeight (hai
+            //   trường đã bỏ khỏi computeBlockHash). Giữ mã để triển khai lại; khi đó phải đưa hai trường trở lại hash.
+            //   Bỏ nhánh `else` cũ (gán null cho hai trường) để khối không mang trường thừa.
             if (this.cooperationService && this.blockchain) {
                 const snapshotHeight = Math.max(
                     0,
@@ -776,9 +968,6 @@ class PBFTService {
                 );
                 block.weightSnapshot       = this.cooperationService.computeWeightsAtHeight(snapshotHeight);
                 block.weightSnapshotHeight = snapshotHeight;
-            } else {
-                block.weightSnapshot       = block.weightSnapshot       ?? null;
-                block.weightSnapshotHeight = block.weightSnapshotHeight ?? null;
             }
 
             // v2.4: Primary gọi ExecutionEngine.processProposal() TRƯỚC KHI tính hash
@@ -826,6 +1015,13 @@ class PBFTService {
             justification: reproposal?.cert ? { ...reproposal.cert, block: reproposal.block } : null,
             timestamp: Date.now()
         };
+
+        // v3.1 (O-22): không ký 2 PRE-PREPARE khác nhau cho cùng (view, sequence); ghi xuống đĩa TRƯỚC khi gửi
+        if (!this._canSign('PRE-PREPARE', this.view, this.sequence, blockHash)) {
+            throw new Error(`PBFT: already signed a different PRE-PREPARE at view=${this.view} seq=${this.sequence}`);
+        }
+        this._recordSigned('PRE-PREPARE', this.view, this.sequence, blockHash);
+        if (!this._persist()) throw new Error('PBFT: cannot persist consensus state — not proposing');
 
         // Ký toàn bộ payload (trừ chính signature)
         const payload = JSON.stringify({ type: message.type, view: message.view, sequence: message.sequence, blockHash });
@@ -900,6 +1096,21 @@ class PBFTService {
         this.startViewChange(undefined, this._pendingViewChangeTarget, reasonLabel);
     }
 
+    /**
+     * v3.1 (T-60): bắt đầu một lần đổi view do timer (watchdog lần đầu, timer tiến triển, timer trong round) — đặt cờ
+     * in-flight dùng chung để các cơ chế không gửi lệch view đích.
+     * @param {string} reason
+     * @param {number} target
+     */
+    _suspectPrimary(reason, target) {
+        const now = Date.now();
+        this._viewChangeInFlight = true;
+        this._viewChangeInFlightReason = reason;
+        this._lastViewChangeAttemptAt = now;
+        this._pendingViewChangeTarget = target;
+        this.startViewChange(undefined, target, reason);
+    }
+
     async onPrePrepare(message, senderPubKey, myPrivKey) {
         // v3.x ADDITION: t_receipt — mốc "block receipt", đo NGAY khi hàm nhận message,
         // trước mọi guard (view/duplicate/signature/appHash). Dùng để tính
@@ -932,6 +1143,12 @@ class PBFTService {
         const auth = this._authenticate({ type: 'PRE-PREPARE', view, sequence, blockHash }, senderId, signature, senderPubKey);
         if (!auth.ok) {
             return { accepted: false, reason: `PRE-PREPARE rejected: ${auth.reason}` };
+        }
+
+        // v3.1 (O-18): "Non-faulty replicas will not accept a pre-prepare for view v' > v without having received
+        //   a new-view message for v'" (Castro & Liskov 1999 §4.5.1). View 0 là view khởi đầu, không cần NEW-VIEW.
+        if (view > 0 && this._newView?.view !== view) {
+            return { accepted: false, reason: `NO_NEW_VIEW: no valid NEW-VIEW for view ${view}` };
         }
 
         // 2026-10-17: phát hiện equivocation — Primary (đã xác thực) gửi 2 digest khác nhau cho cùng (view, seq)
@@ -976,6 +1193,15 @@ class PBFTService {
         if (!tipCheck.ok) {
             logError(`[PBFT] PRE-PREPARE does not extend local tip at ${this.nodeId}: ${tipCheck.reason}`);
             return { accepted: false, reason: `NOT_EXTENDING_TIP: ${tipCheck.reason}` };
+        }
+
+        // v3.1 (O-18): ở độ cao của O, Primary chỉ được đề xuất đúng khối trong O (Castro & Liskov 1999 §4.4:
+        //   backup đã tự tính lại O khi nhận NEW-VIEW). Khác O → Primary vi phạm, bỏ phiếu đổi view.
+        const nvO = this._newView?.view === view ? this._newView.o : null;
+        if (nvO && block.index === nvO.height && blockHash !== nvO.blockHash) {
+            logError(`[PBFT] ${this.nodeId}: PRE-PREPARE at height ${block.index} differs from NEW-VIEW O (${nvO.blockHash.slice(0, 16)}…) — rejecting`);
+            this._triggerViewChangeFromRejection('NEW_VIEW_O_VIOLATION');
+            return { accepted: false, reason: 'NEW_VIEW_O_VIOLATION' };
         }
 
         // 2026-10-17 (A2): đang khoá khối khác ở cùng độ cao → chỉ chấp nhận khi PRE-PREPARE kèm prepared
@@ -1066,9 +1292,21 @@ class PBFTService {
             return { accepted: false, reason: `WEIGHT_SNAPSHOT_MISMATCH: ${wsCheck.reason}` };
         }
 
+        // v3.1 (O-22): không ký PREPARE mâu thuẫn với phiếu đã ký (kể cả trước khi restart); ghi xuống đĩa TRƯỚC khi gửi
+        if (!this._canSign('PREPARE', view, sequence, blockHash)) {
+            logError(`[PBFT] ${this.nodeId}: already signed a different PREPARE at view=${view} seq=${sequence} — rejecting`);
+            return { accepted: false, reason: 'CONFLICTS_WITH_SIGNED_VOTE' };
+        }
+        this._recordSigned('PREPARE', view, sequence, blockHash);
+        if (!this._persist()) return { accepted: false, reason: 'PERSIST_FAILED' };
+
         // Chấp nhận: lưu pending block và khởi tạo vote sets.
         // block.hash luôn được gán bằng digest đã kiểm chứng (không tin trường hash Primary gửi).
         block.hash = blockHash;
+        // v3.1 (O-23): view/sequence của khối lấy theo PRE-PREPARE đã ký (không nằm trong blockHash nên Primary
+        //   ghi sai được). commitProofs ký trên (view, sequence, blockHash) — lệch thì checkpoint và sync không verify được.
+        block.view = view;
+        block.sequence = sequence;
         this.pendingBlock = block;
         this.sequence = sequence;
         this.isActive = true;
@@ -1177,6 +1415,11 @@ class PBFTService {
         const q = this._quorumCheck(voters);
         logInfo(`📊 [PBFT] PREPARE quorum check: ${q.label} (voters=${voters.length}, view=${view}, seq=${sequence})`);
         if (!q.reached) return null;
+        // v3.1 (O-22): không ký COMMIT mâu thuẫn với phiếu đã ký
+        if (!this._canSign('COMMIT', view, sequence, digest)) {
+            logError(`[PBFT] ${this.nodeId}: already signed a different COMMIT at view=${view} seq=${sequence} — withholding`);
+            return null;
+        }
 
         this.preparedStates.add(preparedKey);
         logInfo(`✅ [PBFT] PREPARED state reached! view=${view}, seq=${sequence}`);
@@ -1189,6 +1432,9 @@ class PBFTService {
                 cert: this._buildPreparedCert(view, sequence, digest),
             };
         }
+        // v3.1 (O-22): khoá + phiếu COMMIT phải nằm trên đĩa TRƯỚC khi COMMIT rời node
+        this._recordSigned('COMMIT', view, sequence, digest);
+        if (!this._persist()) return null;
         this._stopViewChangeTimer();
         // Reset liveness: PREPARED nghĩa là Primary đang làm việc
         this._lastPrimaryLiveness = Date.now();
@@ -1289,6 +1535,11 @@ class PBFTService {
 
         logInfo(`🎉 [PBFT] COMMITTED! Block ${this.pendingBlock.index} committed. view=${view}, seq=${sequence}`);
         this._stopViewChangeTimer();
+        // v3.1 (T-48), §4.5.2: đã thực thi được yêu cầu → timer chờ NEW-VIEW về T gốc
+        this._newViewTimeoutMs = this.viewTimeout;
+        // v3.1 (T-60): đã commit trong view này → dừng timer tiến triển (nhịp watchdog kế tiếp bật lại nếu còn việc chờ)
+        this._awaitingFirstCommit = false;
+        this._stopProgressTimer();
         // Reset liveness + clear idempotency flag sau khi COMMIT thành công
         this._lastPrimaryLiveness = Date.now();
         this._viewChangeInFlight = false;
@@ -1311,11 +1562,8 @@ class PBFTService {
             this._evidencePool.delete(this._evidenceId(ev));
         }
 
-        // 2026-10-17 (A2): độ cao này đã commit → bỏ khoá + prepared cert cũ ở độ cao ≤ khối này
+        // 2026-10-17 (A2): độ cao này đã commit → bỏ khoá ở độ cao ≤ khối này
         if (this._lock && this._lock.height <= committedBlock.index) this._lock = null;
-        for (const [v, p] of this._vcPrepared) {
-            if (p.block.index <= committedBlock.index) this._vcPrepared.delete(v);
-        }
 
         // Reset state cho round tiếp theo + dọn log cũ
         this._resetRoundState();
@@ -1410,8 +1658,8 @@ class PBFTService {
         //    là Primary của view ghi trong message → Primary cũ (đã bị vote-out, hoặc Byzantine) gửi
         //    heartbeat view cũ có chữ ký hợp lệ vẫn làm mới liveness → nếu Primary mới chết, watchdog
         //    không bao giờ fire.
-        // v3.1 (O-08): HEARTBEAT của view CAO hơn là bằng chứng (có chữ ký) cho việc bắt kịp view; nếu đủ
-        //   f+1 validator thì node chuyển view ngay và heartbeat này được xử lý tiếp ở view mới.
+        // v3.1 (O-08): HEARTBEAT của view CAO hơn là bằng chứng (có chữ ký) cho việc bắt kịp view; đủ
+        //   f+1 validator thì node lấy NEW-VIEW từ peer (O-18) và vào view khi NEW-VIEW hợp lệ.
         if (view > this.view) {
             this._noteHigherView(view, senderId, { type: 'HEARTBEAT', view, sequence, senderId, timestamp }, signature, senderPubKey);
         }
@@ -1478,46 +1726,13 @@ class PBFTService {
             const silentFor = now - this._lastPrimaryLiveness;
             if (silentFor >= this.watchdogTimeoutMs && !this._viewChangeInFlight) {
                 logError(`🐕 [PBFT] WATCHDOG FIRED epochMs=${now} at ${this.nodeId}: silent for ${silentFor}ms (threshold ${this.watchdogTimeoutMs}ms). Primary suspect. Triggering view-change.`);
-                this._viewChangeInFlight = true;
-                this._viewChangeInFlightReason = 'WATCHDOG_SILENCE';
-                this._lastViewChangeAttemptAt = now;
-                this._pendingViewChangeTarget = this.view + 1;
-                this.startViewChange(undefined, this._pendingViewChangeTarget, 'WATCHDOG_SILENCE');
-            } else if (silentFor >= this.watchdogTimeoutMs && this._viewChangeInFlight) {
-                // Backoff: nếu view-change đang pending mà Primary vẫn im,
-                // tăng target view thay vì gửi lại cùng view (cho phép re-trigger
-                // mỗi 2s nếu quorum chưa đạt). Chỉ re-fire khi đã qua backoff.
-                const sinceAttempt = now - this._lastViewChangeAttemptAt;
-                if (sinceAttempt >= this.watchdogTimeoutMs) {
-                    // View-escalation cap 2026-08-29: without cap, watchdog RE-FIRE loop escalates
-                    //    view 1, 2, 3, ..., 10, ... forever when quorum cannot be formed (e.g. due
-                    //    to peer pubkey fetch failure that drops VIEW-CHANGE messages at verify).
-                    //    Cap at view+8 from the originally intended rotation target. After cap, log
-                    //    ERROR with full state and pause the escalation timer to avoid log spam —
-                    //    operator is the only way out (cluster restart, drop in PEER_LIVENESS_RATIO).
-                    // 2026-10-17 fix: mốc cap = this.view (view của đợt nghi ngờ hiện tại — this.view chỉ
-                    //    đổi khi view-change commit), thay vì _initialView cố định lúc boot. Trước đây sau
-                    //    ~8 lần đổi view trong vòng đời process, nhánh RE-FIRE bị chặn vĩnh viễn.
-                    const VIEW_ESCALATION_CAP = 8;
-                    const projectedView = (this._pendingViewChangeTarget || this.view) + 1;
-                    if (projectedView > this.view + VIEW_ESCALATION_CAP) {
-                        logError(`🐕 [PBFT] WATCHDOG RE-ESCALATION-CAP reached at ${this.nodeId}: view=${this.view}, pendingTarget=${this._pendingViewChangeTarget}, lastViewChangeAttemptAt=${this._lastViewChangeAttemptAt}ms. Pause escalation, require cluster intervention.`);
-                        return;
-                    }
-                    this._lastViewChangeAttemptAt = now;
-                    // 2026-08-29 fix: escalate the PROPOSED target only — never mutate
-                    //    this.view here. this.view may only change inside onViewChange()
-                    //    once a real 2f+1 quorum commits. Mutating it here desynced this
-                    //    node's "current view" from every other node's, which made this
-                    //    node reject legitimate messages (view !== this.view) and made
-                    //    other nodes' VIEW-CHANGE votes target a lower number that could
-                    //    never reach quorum with this node's votes — the exact reason the
-                    //    watchdog kept re-firing to view=1,2,3... without ever committing.
-                    this._pendingViewChangeTarget = projectedView;
-                    logError(`🐕 [PBFT] WATCHDOG RE-FIRE epochMs=${now} at ${this.nodeId}: previous view-change did not commit in ${sinceAttempt}ms, escalating to target view=${this._pendingViewChangeTarget}`);
-                    this.startViewChange(undefined, this._pendingViewChangeTarget, 'WATCHDOG_SILENCE');
-                }
+                this._suspectPrimary('WATCHDOG_SILENCE', this.view + 1);
             }
+            // v3.1 (T-60, O-26): bỏ nhánh RE-FIRE (cứ mỗi watchdogTimeoutMs tăng view đích thêm 1, trần view + 8 rồi
+            //   dừng hẳn "require cluster intervention"). Watchdog chỉ khởi động LẦN NGHI NGỜ ĐẦU; leo thang do timer chờ
+            //   NEW-VIEW (nhân đôi T, không trần) và timer tiến triển đảm nhận; VIEW-CHANGE bị mất được gửi lại
+            //   (_scheduleViewChangeResend). Based on Castro & Liskov 1999 §4.5.2, §6.1.
+            this._tickProgressTimer();
         }, this.watchdogCheckIntervalMs);
     }
 
@@ -1562,26 +1777,11 @@ class PBFTService {
         const newView = targetView ?? (this.view + 1);
         logInfo(`⚠️  [PBFT] Starting VIEW-CHANGE: view ${this.view} → ${newView} (${reason || 'timeout or explicit trigger'})`);
 
-        const message = {
-            type: 'VIEW-CHANGE',
-            newView,
-            senderId: this.nodeId,
-            // 2026-08-30: reason do CHÍNH node gửi tự khai. 2026-10-17: reason nằm trong payload ký
-            //   (không sửa được trên đường truyền); chỉ dùng để log — hình phạt dựa trên evidence on-chain.
-            reason: reason || null,
-            // 2026-10-17 (A2): khối đang khoá + prepared cert (Castro §4.4: tập P trong VIEW-CHANGE)
-            prepared: null,
-            timestamp: Date.now()
-        };
-        const lock = this._activeLock();
-        if (lock?.cert) message.prepared = { ...lock.cert, block: lock.block };
-
-        // 2026-10-17 (E1 fix): luôn ký bằng khóa của node (caller truyền vào, hoặc khóa đã gắn qua
-        // setSigningKey). Trước đây timer/watchdog/REJECT gọi với myPrivKey=undefined nên mọi
-        // VIEW-CHANGE đều gửi đi không chữ ký.
-        const payload = JSON.stringify(this._viewChangePayload(message));
-        const signingKey = this._signingKey(myPrivKey);
-        message.signature = signingKey ? this.signPayload(payload, signingKey) : null;
+        const message = this._buildViewChange(newView, reason, myPrivKey);
+        if (newView > this._highestViewChangeSent) this._highestViewChangeSent = newView; // v3.1 (T-48)
+        // v3.1 (T-60): đang đổi view thì không chạy timer tiến triển; gửi lại VIEW-CHANGE cho tới khi có NEW-VIEW (§6.1)
+        this._stopProgressTimer();
+        if (newView === this._highestViewChangeSent) this._scheduleViewChangeResend(newView, reason);
 
         if (this.onSendMessage) this.onSendMessage(message);
 
@@ -1604,56 +1804,95 @@ class PBFTService {
     }
 
     /**
-     * Nhận VIEW-CHANGE vote từ một node.
-     * Khi đủ 2f+1 votes → chuyển sang view mới, bầu Primary mới.
+     * Tạo VIEW-CHANGE đã ký: ⟨VIEW-CHANGE, v+1, n, C, P, i⟩ (Castro & Liskov 1999 §4.4).
+     *   checkpoint = khối cuối đã commit kèm commitProofs (n, C — v3.1, O-18); null khi chuỗi mới có genesis.
+     *   prepared   = khối đang khoá + prepared cert (P — 2026-10-17, A2).
+     * @returns {Object}
+     */
+    _buildViewChange(newView, reason, myPrivKey) {
+        const message = {
+            type: 'VIEW-CHANGE',
+            newView,
+            senderId: this.nodeId,
+            // 2026-08-30: reason do CHÍNH node gửi tự khai. 2026-10-17: reason nằm trong payload ký
+            //   (không sửa được trên đường truyền); chỉ dùng để log — hình phạt dựa trên evidence on-chain.
+            reason: reason || null,
+            checkpoint: null,
+            prepared: null,
+            timestamp: Date.now()
+        };
+        const tip = this.blockchain?.blocks?.at(-1);
+        if (tip && Number.isInteger(tip.index) && tip.index > 0) message.checkpoint = JSON.parse(JSON.stringify(tip));
+        const lock = this._activeLock();
+        if (lock?.cert) message.prepared = { ...lock.cert, block: lock.block };
+
+        // 2026-10-17 (E1 fix): luôn ký bằng khóa của node (caller truyền vào, hoặc khóa đã gắn qua
+        // setSigningKey). Trước đây timer/watchdog/REJECT gọi với myPrivKey=undefined nên mọi
+        // VIEW-CHANGE đều gửi đi không chữ ký.
+        const payload = JSON.stringify(this._viewChangePayload(message));
+        const signingKey = this._signingKey(myPrivKey);
+        message.signature = signingKey ? this.signPayload(payload, signingKey) : null;
+        return message;
+    }
+
+    /**
+     * Nhận VIEW-CHANGE từ một node. Kiểm tra đầy đủ (chữ ký, checkpoint, prepared cert) rồi cộng phiếu.
+     * v3.1 (O-18): đủ phiếu KHÔNG còn tự đổi view — Primary của view mới gửi NEW-VIEW, backup chờ NEW-VIEW.
      *
      * @param {Object} message      - VIEW-CHANGE message
      * @param {string} [senderPubKey]
      * @returns {{ accepted: boolean, viewChanged?: boolean, newView?: number }}
      */
     onViewChange(message, senderPubKey) {
-        const { type, newView, senderId, signature } = message;
+        const { type, newView } = message;
 
         if (type !== 'VIEW-CHANGE') return { accepted: false, reason: 'Wrong message type' };
-        // 2026-10-17 (A2): phiếu đến muộn cho đúng view hiện tại (đã commit) vẫn được đọc để lấy prepared
-        //   cert — Primary mới cần nó để đề xuất lại khối đang dở. Chỉ view CŨ HƠN mới bị bỏ ngay.
-        if (newView < this.view) return { accepted: false, reason: `New view ${newView} <= current view ${this.view}` };
+        // v3.1 (O-18): prepared cert của phiếu đến muộn không còn cần — O lấy từ tập V trong NEW-VIEW.
+        if (!Number.isInteger(newView) || newView <= this.view) return { accepted: false, reason: `New view ${newView} <= current view ${this.view}` };
 
-        // Verify signature (2026-10-17, E1 fix): bỏ trust-fallback 2026-08-29.
-        //    Fallback cũ tồn tại vì VIEW-CHANGE luôn gửi đi không chữ ký (timer/watchdog không có
-        //    khóa). Giờ startViewChange() luôn ký bằng khóa đã gắn qua setSigningKey(), nên thiếu
-        //    chữ ký = thông điệp không hợp lệ. reason (và digest khối đang khoá) nằm trong payload ký.
-        const auth = this._authenticate(this._viewChangePayload(message), senderId, signature, senderPubKey);
-        if (!auth.ok) return { accepted: false, reason: `VIEW-CHANGE rejected: ${auth.reason}` };
+        // Verify signature (2026-10-17, E1 fix): bỏ trust-fallback 2026-08-29 — thiếu chữ ký = không hợp lệ.
+        //    v3.1 (O-18): kiểm tra cả checkpoint và prepared cert; phiếu có thành phần sai bị loại hẳn
+        //    (trước đây cert sai chỉ bị bỏ qua, phiếu vẫn được đếm) vì phiếu sẽ nằm trong tập V của NEW-VIEW.
+        const check = this._verifyViewChange(message, newView, senderPubKey);
+        if (!check.ok) return { accepted: false, reason: `VIEW-CHANGE rejected: ${check.reason}` };
 
-        if (message.prepared) this._recordViewChangePrepared(newView, message.prepared);
-        if (newView === this.view) {
-            return { accepted: true, viewChanged: false, reason: `late vote for current view ${newView}` };
-        }
-        return this._tallyViewChange(message);
+        const result = this._tallyViewChange(message);
+        // v3.1 (T-48): §4.5.2 — đủ f+1 VIEW-CHANGE của node khác ở view cao hơn → tham gia đổi view
+        if (!result.viewChanged) this._maybeJoinViewChange();
+        return result;
     }
 
     /**
      * Phần được ký của VIEW-CHANGE. 2026-10-17 (A2): có khối đang khoá thì ký thêm digest của nó
-     * (preparedHash) để node trung gian không tráo prepared cert; không có thì giữ payload cũ.
+     * (preparedHash) để node trung gian không tráo prepared cert. v3.1 (O-18): có checkpoint thì ký thêm
+     * độ cao + hash của nó. Không có thì giữ payload cũ.
      */
     _viewChangePayload(message) {
         const payload = { type: 'VIEW-CHANGE', newView: message.newView, senderId: message.senderId, reason: message.reason ?? null };
+        if (message.checkpoint) {
+            payload.checkpointIndex = message.checkpoint.index ?? null;
+            payload.checkpointHash = message.checkpoint.hash ?? null;
+        }
         if (message.prepared) payload.preparedHash = message.prepared.blockHash ?? null;
         return payload;
     }
 
     /**
-     * Cộng một phiếu VIEW-CHANGE (đã xác thực, hoặc là phiếu local của chính node).
-     * Khi đủ 2f+1 phiếu cho cùng newView → chuyển view.
+     * Cộng một phiếu VIEW-CHANGE (đã kiểm tra, hoặc là phiếu local của chính node).
+     * v3.1 (O-18), Castro & Liskov 1999 §4.4 + §4.5.2:
+     *   - Primary của newView: có 2f (q − 1) VIEW-CHANGE hợp lệ của node khác → gửi NEW-VIEW và vào view.
+     *   - Node khác: đủ q phiếu → bật timer chờ NEW-VIEW; chỉ vào view khi nhận NEW-VIEW hợp lệ (onNewView).
      * @param {Object} message - VIEW-CHANGE message
      */
     _tallyViewChange(message) {
-        const { newView, senderId } = message;
+        const { newView } = message;
+        const senderId = String(message.senderId);
         if (newView <= this.view) return { accepted: false, reason: `New view ${newView} <= current view ${this.view}` };
 
         if (!this.viewChangeVotes.has(newView)) this.viewChangeVotes.set(newView, new Set());
         this.viewChangeVotes.get(newView).add(senderId);
+        if (!this._viewChangeMsgs.has(newView)) this._viewChangeMsgs.set(newView, new Map());
+        this._viewChangeMsgs.get(newView).set(senderId, message);
 
         // 2026-10-17: bỏ đếm phiếu theo reason + ghi strike khi 2f+1 cùng khai APPHASH_DIVERGENCE.
         //   Thay bằng evidence on-chain có chữ ký của kẻ vi phạm (xem constructor). reason giờ chỉ để log.
@@ -1663,16 +1902,339 @@ class PBFTService {
 
         logInfo(`📊 [PBFT] VIEW-CHANGE for view ${newView}: ${voteCount}/${required} votes`);
 
-        if (voteCount >= required) {
-            const newPrimaryIdx = this._enterView(newView, 'VIEW-CHANGE COMMITTED');
-            return { accepted: true, viewChanged: true, newView, newPrimaryIdx };
+        if (this._getNodeIndex(this.nodeId) === this._computePrimary(newView)) {
+            const others = [...this._viewChangeMsgs.get(newView).keys()].filter(id => id !== String(this.nodeId)).length;
+            if (others >= required - 1) return this._sendNewView(newView);
+            return { accepted: true, viewChanged: false };
         }
-
+        if (voteCount >= required) {
+            this._startNewViewTimer(newView);
+            return { accepted: true, viewChanged: false, awaitingNewView: true };
+        }
         return { accepted: true, viewChanged: false };
     }
 
+    // ════════════════════════════════════════════════════════════════════
+    // NEW-VIEW (v3.1, O-18) — Castro & Liskov 1999 §4.4, §4.5.1, §4.5.2 (docs/refer-docs/bfs.pdf)
+    // ════════════════════════════════════════════════════════════════════
+
     /**
-     * Chuyển sang view mới — dùng chung cho VIEW-CHANGE đủ quorum và bắt kịp view (v3.1, O-08).
+     * Primary của newView: V = VIEW-CHANGE đã nhận + VIEW-CHANGE của chính nó ("or would have sent"),
+     * tính O, gửi ⟨NEW-VIEW, v+1, V, O⟩ rồi vào view. Khối trong O được đề xuất lại qua propose()
+     * (onViewChanged → pbftNode.proposeBlock) — PRE-PREPARE đó phải trùng O, backup kiểm tra ở onPrePrepare.
+     */
+    _sendNewView(newView) {
+        const msgs = this._viewChangeMsgs.get(newView);
+        const myId = String(this.nodeId);
+        if (!msgs.has(myId)) msgs.set(myId, this._buildViewChange(newView, 'NEW_VIEW_PRIMARY'));
+        const vcs = [...msgs.values()];
+        const { minS, o } = this._computeNewViewO(vcs);
+
+        const message = this._packNewView(newView, vcs, o);
+        const signingKey = this._signingKey();
+        message.signature = signingKey ? this.signPayload(JSON.stringify(this._newViewPayload(message)), signingKey) : null;
+        this._newView = { view: newView, message, minS, o };
+
+        logInfo(`📣 [PBFT] NEW-VIEW for view ${newView}: |V|=${vcs.length}, min-s=${minS}, O=${o ? `re-propose block #${o.height} (prepared in view ${o.view})` : 'empty'}`);
+        if (this.onSendMessage) this.onSendMessage(message);
+
+        const newPrimaryIdx = this._enterView(newView, 'VIEW-CHANGE COMMITTED');
+        const tipIndex = this.blockchain?.blocks?.at(-1)?.index;
+        if (Number.isInteger(tipIndex) && tipIndex < minS && this.onNeedSync) this.onNeedSync();
+        return { accepted: true, viewChanged: true, newView, newPrimaryIdx, newViewMessage: message };
+    }
+
+    /**
+     * Backup nhận NEW-VIEW: chấp nhận khi được ký đúng bởi Primary của newView, mọi VIEW-CHANGE trong V hợp
+     * lệ cho newView (≥ q người gửi khác nhau), và O khớp O tự tính lại từ V (Castro & Liskov 1999 §4.4).
+     * Chấp nhận → vào view, PRE-PREPARE đã buffer của view đó được xử lý lại.
+     * @param {Object} message - NEW-VIEW message
+     * @param {string} [senderPubKey]
+     * @returns {{ accepted: boolean, viewChanged?: boolean, newView?: number, reason?: string }}
+     */
+    onNewView(message, senderPubKey) {
+        if (!message || message.type !== 'NEW-VIEW') return { accepted: false, reason: 'Wrong message type' };
+        const { newView, senderId } = message;
+        if (!Number.isInteger(newView) || newView <= this.view) return { accepted: false, reason: `New view ${newView} <= current view ${this.view}` };
+        if (this._getNodeIndex(senderId) !== this._computePrimary(newView)) {
+            return { accepted: false, reason: `NEW-VIEW from ${senderId}, not primary of view ${newView}` };
+        }
+        if (!Array.isArray(message.viewChanges)) return { accepted: false, reason: 'NEW-VIEW without V' };
+        const auth = this._authenticate(this._newViewPayload(message), senderId, message.signature, senderPubKey ?? this._pubKeyOf(senderId));
+        if (!auth.ok) return { accepted: false, reason: `NEW-VIEW rejected: ${auth.reason}` };
+
+        const vcs = this._unpackNewView(message);
+        if (!vcs) return { accepted: false, reason: 'malformed NEW-VIEW' };
+        const senders = new Set();
+        for (const vc of vcs) {
+            const id = String(vc?.senderId);
+            if (senders.has(id)) return { accepted: false, reason: `duplicate VIEW-CHANGE from ${id} in V` };
+            const c = this._verifyViewChange(vc, newView);
+            if (!c.ok) return { accepted: false, reason: `invalid VIEW-CHANGE from ${id} in V: ${c.reason}` };
+            senders.add(id);
+        }
+        if (senders.size < this.quorum) return { accepted: false, reason: `V has ${senders.size} VIEW-CHANGE, need ${this.quorum}` };
+        // v3.1 (T-60, E2): V gồm VIEW-CHANGE của chính Primary ("plus the view-change message for v+1 the primary sent
+        //   (or would have sent)", Castro & Liskov 1999 §4.4)
+        if (!senders.has(String(senderId))) return { accepted: false, reason: `V does not contain the VIEW-CHANGE of primary ${senderId}` };
+
+        const { minS, o } = this._computeNewViewO(vcs);
+        const claimed = message.o ?? null;
+        const sameO = (o === null && claimed === null)
+            || (o !== null && claimed !== null && claimed.height === o.height && claimed.view === o.view && claimed.blockHash === o.blockHash);
+        if (!sameO) {
+            logError(`[PBFT] ${this.nodeId}: NEW-VIEW for view ${newView} from ${senderId} has O different from recomputation — rejecting`);
+            return { accepted: false, reason: 'NEW_VIEW_O_MISMATCH' };
+        }
+
+        this._newView = { view: newView, message, minS, o };
+        const tipIndex = this.blockchain?.blocks?.at(-1)?.index;
+        if (Number.isInteger(tipIndex) && tipIndex < minS && this.onNeedSync) this.onNeedSync();
+        const newPrimaryIdx = this._enterView(newView, 'VIEW-CHANGE COMMITTED');
+        return { accepted: true, viewChanged: true, newView, newPrimaryIdx };
+    }
+
+    /** NEW-VIEW của view hiện tại (để peer lấy về khi bắt kịp view — GET /pbft/new-view). */
+    getNewViewMessage() {
+        return this._newView?.view === this.view ? this._newView.message : null;
+    }
+
+    /** Phần được ký của NEW-VIEW: V gắn qua chữ ký của từng VIEW-CHANGE (mỗi VIEW-CHANGE tự ký nội dung của nó). */
+    _newViewPayload(message) {
+        return {
+            type: 'NEW-VIEW',
+            newView: message.newView,
+            senderId: message.senderId,
+            viewChanges: (message.viewChanges || []).map(vc => ({ senderId: vc?.senderId ?? null, signature: vc?.signature ?? null })),
+            o: message.o ? { height: message.o.height, view: message.o.view, blockHash: message.o.blockHash } : null,
+        };
+    }
+
+    /**
+     * Đóng gói NEW-VIEW: khối checkpoint và khối prepared của các VIEW-CHANGE trùng nhau nên chỉ gửi một
+     * bản mỗi khối (checkpoints / blocks theo hash), VIEW-CHANGE tham chiếu theo hash. Hash được tính lại
+     * khi kiểm tra nên tham chiếu không tráo được.
+     */
+    _packNewView(newView, vcs, o) {
+        const checkpoints = {};
+        const blocks = {};
+        const viewChanges = vcs
+            .map(vc => {
+                const c = { ...vc };
+                if (vc.checkpoint) {
+                    checkpoints[vc.checkpoint.hash] = vc.checkpoint;
+                    c.checkpoint = { ref: vc.checkpoint.hash };
+                }
+                if (vc.prepared) {
+                    const { block, ...cert } = vc.prepared;
+                    blocks[cert.blockHash] = block;
+                    c.prepared = { ...cert, blockRef: cert.blockHash };
+                }
+                return c;
+            })
+            .sort((a, b) => String(a.senderId).localeCompare(String(b.senderId)));
+        return {
+            type: 'NEW-VIEW',
+            newView,
+            senderId: this.nodeId,
+            viewChanges,
+            checkpoints,
+            blocks,
+            o: o ? { height: o.height, view: o.view, blockHash: o.blockHash } : null,
+            timestamp: Date.now(),
+        };
+    }
+
+    /** Mở gói NEW-VIEW thành danh sách VIEW-CHANGE đầy đủ (bản sao). null nếu sai định dạng. */
+    _unpackNewView(message) {
+        try {
+            const checkpoints = message.checkpoints || {};
+            const blocks = message.blocks || {};
+            const clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
+            return message.viewChanges.map(c => {
+                const vc = clone(c);
+                if (c.checkpoint) vc.checkpoint = clone(checkpoints[c.checkpoint.ref]) ?? {};
+                if (c.prepared) {
+                    const { blockRef, ...cert } = vc.prepared;
+                    vc.prepared = { ...cert, block: clone(blocks[blockRef]) ?? null };
+                }
+                return vc;
+            });
+        } catch (_) {
+            return null;
+        }
+    }
+
+    /**
+     * §4.5.2: node đã có 2f+1 VIEW-CHANGE cho newView mà sau T chưa nhận NEW-VIEW hợp lệ → VIEW-CHANGE cho
+     * newView + 1, và lần chờ kế tiếp là 2T ("it starts the view change for view v+2 but this time it will wait
+     * 2T before starting a view change for view v+3"). T về viewTimeout khi commit được khối (_evaluateCommit).
+     * v3.1 (T-48): trước đây T cố định. Chỉ áp cho timer chờ NEW-VIEW; timer trong round và watchdog giữ nguyên.
+     */
+    _startNewViewTimer(newView) {
+        if (this._newViewTimer && this._newViewTimer.view >= newView) return;
+        this._stopNewViewTimer();
+        const waitMs = this._newViewTimeoutMs;
+        const handle = setTimeout(() => {
+            this._newViewTimer = null;
+            if (this.view >= newView) return;
+            const target = newView + 1;
+            // 2147483647 ms = giới hạn trên của setTimeout trong Node.js (lớn hơn thì Node chạy ngay sau 1 ms) —
+            //   giới hạn của nền tảng, không phải tham số giao thức.
+            this._newViewTimeoutMs = Math.min(waitMs * 2, 2147483647);
+            logError(`⏰ [PBFT] NEW-VIEW for view ${newView} not received within ${waitMs}ms at ${this.nodeId} — VIEW-CHANGE to view ${target} (next wait ${this._newViewTimeoutMs}ms)`);
+            this._viewChangeInFlight = true;
+            this._viewChangeInFlightReason = 'NEW_VIEW_TIMEOUT';
+            this._lastViewChangeAttemptAt = Date.now();
+            this._pendingViewChangeTarget = target;
+            this.startViewChange(undefined, target, 'NEW_VIEW_TIMEOUT');
+        }, waitMs);
+        this._newViewTimer = { view: newView, handle };
+    }
+
+    /**
+     * §4.5.2 (quy tắc thứ hai): "if a replica receives a set of f+1 valid view-change messages from other replicas
+     * for views greater than its current view, it sends a view-change message for the smallest view in the set,
+     * even if its timer has not expired". Trong f+1 node có ít nhất 1 node trung thực nên f node Byzantine không
+     * kích hoạt được. Không gửi lại / không lùi khi đã gửi VIEW-CHANGE cho view ≥ view nhỏ nhất đó.
+     * v3.1 (T-48).
+     * @returns {boolean} true nếu vừa gửi VIEW-CHANGE
+     */
+    _maybeJoinViewChange() {
+        const myId = String(this.nodeId);
+        const senders = new Set();
+        let minView = Infinity;
+        for (const [v, msgs] of this._viewChangeMsgs) {
+            if (v <= this.view) continue;
+            for (const id of msgs.keys()) {
+                if (id === myId) continue;
+                senders.add(id);
+                if (v < minView) minView = v;
+            }
+        }
+        if (senders.size < this.f + 1 || minView <= this._highestViewChangeSent) return false;
+        logInfo(`⚠️  [PBFT] ${this.nodeId}: ${senders.size} validators (≥ f+1) sent VIEW-CHANGE for views > ${this.view} — joining view change to ${minView}`);
+        this._viewChangeInFlight = true;
+        this._viewChangeInFlightReason = 'F_PLUS_ONE_JOIN';
+        this._lastViewChangeAttemptAt = Date.now();
+        this._pendingViewChangeTarget = minView;
+        this.startViewChange(undefined, minView, 'F_PLUS_ONE_JOIN');
+        return true;
+    }
+
+    _stopNewViewTimer() {
+        if (this._newViewTimer) {
+            clearTimeout(this._newViewTimer.handle);
+            this._newViewTimer = null;
+        }
+    }
+
+    // ── Timer tiến triển (v3.1, T-60 — O-26, O-27) ─────────────────────────────────────────────────────────────
+
+    /**
+     * Backup "đang chờ yêu cầu" (§4.4): mempool có giao dịch chờ (callback hasPendingRequests của PBFTNode), hoặc
+     * khối O của NEW-VIEW view hiện tại chưa commit.
+     */
+    _hasPendingWork() {
+        if (typeof this.hasPendingRequests === 'function' && this.hasPendingRequests()) return true;
+        const nv = this._newView;
+        if (nv && nv.view === this.view && nv.o) {
+            const tipIndex = this.blockchain?.blocks?.at(-1)?.index ?? -1;
+            if (tipIndex < nv.o.height) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Gọi mỗi nhịp watchdog (watchdogCheckIntervalMs) và khi vào view mới: bật timer tiến triển khi backup đang chờ
+     * yêu cầu, tắt khi không còn chờ / đang đổi view / node là Primary. "Restarts it if at that point it is waiting to
+     * execute some other request" (§4.4): commit dừng timer, nhịp kế tiếp bật lại nếu vẫn còn việc chờ.
+     */
+    _tickProgressTimer() {
+        if (this._viewChangeInFlight || this.isPrimary() || !this._hasPendingWork()) {
+            this._stopProgressTimer();
+            return;
+        }
+        if (!this._progressTimer) this._startProgressTimer();
+    }
+
+    /**
+     * Hết T mà không commit được khối nào trong view hiện tại → VIEW-CHANGE view+1 (`REQUEST_TIMEOUT`). Nếu đây là view
+     * vừa đổi tới và chưa commit khối nào → lần chờ sau là 2T (§4.5.2). HEARTBEAT không huỷ timer này: Primary còn sống
+     * nhưng không đề xuất (kiểm duyệt giao dịch) vẫn bị thay (O-27).
+     */
+    _startProgressTimer() {
+        this._stopProgressTimer();
+        const waitMs = this._newViewTimeoutMs;
+        const view = this.view;
+        const handle = setTimeout(() => {
+            this._progressTimer = null;
+            if (this.view !== view || this._viewChangeInFlight || this.isPrimary() || !this._hasPendingWork()) return;
+            if (this._awaitingFirstCommit) {
+                // 2147483647 ms = giới hạn trên của setTimeout trong Node.js — giới hạn nền tảng, không phải tham số
+                this._newViewTimeoutMs = Math.min(waitMs * 2, 2147483647);
+            }
+            logError(`⏰ [PBFT] ${this.nodeId}: waiting request not executed in view ${view} within ${waitMs}ms — VIEW-CHANGE to view ${view + 1} (next wait ${this._newViewTimeoutMs}ms)`);
+            this._suspectPrimary('REQUEST_TIMEOUT', view + 1);
+        }, waitMs);
+        handle.unref?.();
+        this._progressTimer = { view, handle };
+    }
+
+    _stopProgressTimer() {
+        if (this._progressTimer) {
+            clearTimeout(this._progressTimer.handle);
+            this._progressTimer = null;
+        }
+    }
+
+    // ── Gửi lại VIEW-CHANGE (v3.1, T-60 / T-49) ────────────────────────────────────────────────────────────────
+
+    /**
+     * §6.1: "replicas retransmit view-change messages until they receive a matching new-view message or they move on to
+     * a later view". Chu kỳ = T hiện tại (quyết định của user 2026-10-24). Tạo lại VIEW-CHANGE (timestamp mới) thay vì
+     * gửi lại đúng thông điệp cũ — gossip loại trùng theo nội dung (gossipService.generateMessageId). Dừng khi đã vào
+     * view ≥ đích, khi đã gửi VIEW-CHANGE cho view cao hơn, hoặc khi nghi ngờ bị huỷ (heartbeat hợp lệ).
+     */
+    _scheduleViewChangeResend(target, reason) {
+        this._stopViewChangeResend();
+        if (this.view >= target) return;
+        const waitMs = this._newViewTimeoutMs;
+        const handle = setTimeout(() => {
+            this._vcResendTimer = null;
+            if (this.view >= target || !this._viewChangeInFlight || this._highestViewChangeSent !== target) return;
+            logInfo(`🔁 [PBFT] ${this.nodeId}: no NEW-VIEW for view ${target} yet — re-sending VIEW-CHANGE`);
+            const message = this._buildViewChange(target, reason);
+            if (this.onSendMessage) this.onSendMessage(message);
+            this._tallyViewChange(message);
+            this._scheduleViewChangeResend(target, reason);
+        }, waitMs);
+        handle.unref?.();
+        this._vcResendTimer = { target, handle };
+    }
+
+    _stopViewChangeResend() {
+        if (this._vcResendTimer) {
+            clearTimeout(this._vcResendTimer.handle);
+            this._vcResendTimer = null;
+        }
+    }
+
+    /** Nhờ pbftNode lấy NEW-VIEW của view cao hơn từ peer (mỗi lúc 1 yêu cầu). */
+    _requestNewView(view) {
+        if (typeof this.onNeedNewView !== 'function' || this._newViewRequest !== null) return;
+        this._newViewRequest = view;
+        logInfo(`[PBFT] ${this.nodeId}: ≥ f+1 validators are in view ≥ ${view} — fetching NEW-VIEW from peers`);
+        let pending;
+        try { pending = Promise.resolve(this.onNeedNewView(view)); } catch (err) { pending = Promise.reject(err); }
+        pending
+            .catch(err => logError(`[PBFT] ${this.nodeId}: fetching NEW-VIEW failed:`, err?.message ?? err))
+            .finally(() => { this._newViewRequest = null; });
+    }
+
+    /**
+     * Chuyển sang view mới. v3.1 (O-18): chỉ gọi khi đã có NEW-VIEW hợp lệ của newView (Primary gửi xong
+     * NEW-VIEW, hoặc backup chấp nhận NEW-VIEW — kể cả NEW-VIEW lấy từ peer khi bắt kịp view).
      * @param {number} newView
      * @param {string} label - nhãn log ('VIEW-CHANGE COMMITTED' giữ nguyên định dạng log mà script thực nghiệm đọc)
      * @returns {number} index của primary mới
@@ -1682,17 +2244,30 @@ class PBFTService {
 
         this.view = newView;
         this._stopViewChangeTimer();
+        this._stopNewViewTimer();
+        for (const v of [...this.viewChangeVotes.keys()]) if (v <= newView) this.viewChangeVotes.delete(v);
+        for (const v of [...this._viewChangeMsgs.keys()]) if (v <= newView) this._viewChangeMsgs.delete(v);
         this._resetRoundState();
         // Reset liveness + clear in-flight flag (Primary đã rotate)
         this._lastPrimaryLiveness = Date.now();
         this._viewChangeInFlight = false;
         this._pendingViewChangeTarget = null;
+        // v3.1 (T-60, O-27): timer không dừng hẳn khi vào view mới — chạy tiếp (với T hiện tại) tới lần commit đầu tiên
+        //   trong view này nếu backup đang chờ yêu cầu (§4.5.2: "before it executes a request in the new view").
+        this._stopViewChangeResend();
+        this._stopProgressTimer();
+        this._awaitingFirstCommit = true;
 
         const newPrimaryIdx = this._computePrimary(newView);
         logInfo(`🔄 [PBFT] ${label}: view ${oldView} → ${newView}. New primary index: ${newPrimaryIdx}`);
 
         // v2.1: Flush các messages đã buffer cho view mới (replay future-view messages)
+        // v3.1 (O-22): lưu view + NEW-VIEW để restart không quay về view 0 (lỗi ghi chỉ ảnh hưởng liveness — node
+        //   khởi động lại sẽ lấy NEW-VIEW từ peer như O-08)
+        this._persist();
+
         this._flushBufferedMessages(newView);
+        this._tickProgressTimer(); // v3.1 (T-60): đang chờ yêu cầu → bật timer ngay, không đợi nhịp watchdog
 
         if (this.onViewChanged) this.onViewChanged(newView, newPrimaryIdx);
         return newPrimaryIdx;
@@ -1701,23 +2276,24 @@ class PBFTService {
     /**
      * Bắt kịp view của cụm (v3.1, fix O-08).
      *
-     * Node khởi động lại có view = 0 (view chỉ nằm trong RAM) trong khi cụm đang ở view k > 0: PRE-PREPARE /
+     * Node khởi động lại (mất trạng thái lưu, hoặc trước v3.1 O-22 khi view chỉ nằm trong RAM) hay lỡ đổi view có view
+     * thấp hơn cụm đang ở view k > 0: PRE-PREPARE /
      * PREPARE / COMMIT của view k bị đưa vào buffer view tương lai, HEARTBEAT view k bị từ chối, nên node
      * đứng ngoài cho tới lần đổi view kế tiếp của cả cụm.
      *
      * Quy tắc: ghi view cao nhất mà mỗi validator đã gửi thông điệp ĐÃ XÁC THỰC CHỮ KÝ. Khi ≥ f+1 validator
-     * khác nhau đã ở view ≥ v (v > view hiện tại) thì chuyển sang v — trong f+1 node có ít nhất một node
-     * trung thực, mà node trung thực chỉ vào view v khi cụm đã thật sự tới v, nên f node Byzantine không đẩy
-     * được node lên view tùy ý. Lấy v = giá trị lớn thứ f+1 trong các view đã thấy.
-     * Based on Castro & Liskov 1999 §4.5.2 (replica nhận f+1 VIEW-CHANGE hợp lệ cho view lớn hơn view của
-     * mình thì tham gia view đó) — áp dụng cho mọi thông điệp có chữ ký của view cao hơn.
+     * khác nhau đã ở view ≥ v (v > view hiện tại) — trong f+1 node có ít nhất một node trung thực, nên cụm
+     * đã thật sự tới v. Lấy v = giá trị lớn thứ f+1 trong các view đã thấy.
+     * v3.1 (O-18): KHÔNG tự chuyển view nữa — §4.5.1 cấm nhận PRE-PREPARE của view mới khi chưa có NEW-VIEW.
+     * Thay vào đó nhờ pbftNode lấy NEW-VIEW từ peer (onNeedNewView); NEW-VIEW tự kiểm chứng (chữ ký Primary +
+     * V), chấp nhận qua onNewView thì mới vào view.
      *
      * @param {number} view - view ghi trong thông điệp
      * @param {string} senderId
      * @param {Object} payloadObj - đúng payload đã ký của thông điệp
      * @param {string} signature
      * @param {string} senderPubKey
-     * @returns {boolean} true nếu đã chuyển view
+     * @returns {boolean} true nếu đã yêu cầu NEW-VIEW
      */
     _noteHigherView(view, senderId, payloadObj, signature, senderPubKey) {
         if (!Number.isInteger(view) || view <= this.view || String(senderId) === String(this.nodeId)) return false;
@@ -1730,7 +2306,7 @@ class PBFTService {
         const views = [...this._higherViewSeen.values()].filter(v => v > this.view).sort((a, b) => b - a);
         if (views.length < this.f + 1) return false;
         const target = views[this.f];
-        this._enterView(target, `VIEW SYNC (≥ f+1 = ${this.f + 1} validators already in view ≥ ${target})`);
+        this._requestNewView(target);
         return true;
     }
 
@@ -1750,7 +2326,7 @@ class PBFTService {
             //    progress thật (PREPARE/COMMIT quorum, hoặc VIEW-CHANGE commit) nên
             //    không bao giờ dùng nhầm giá trị đã stale từ lần suspect trước.
             const target = this._pendingViewChangeTarget || (this.view + 1);
-            this.startViewChange(undefined, target, 'ROUND_TIMEOUT');
+            this._suspectPrimary('ROUND_TIMEOUT', target); // v3.1 (T-60): đặt cờ in-flight như các cơ chế khác
         }, this.viewTimeout);
     }
 

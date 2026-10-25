@@ -112,14 +112,9 @@ class Blockchain {
         this.blocks.push(block)
         // v2.4 (T-13): Battery state applied by ExecutionEngine.finalizeBlock() — not here
 
-        // Lưu block mới vào storage nếu có (chỉ khi không phải là genesis block đã có)
-        if (this.storage && this.blocks.length > 1) {
-            this.saveToStorage().then(() => {
-                logInfo(`✅ Node ${this.nodeId}: Block ${block.index} saved to storage`)
-            }).catch(error => {
-                logError(`❌ Error saving block ${block.index} for node ${this.nodeId}:`, error)
-            })
-        }
+        // v3.1 (O-20): bỏ lần lưu tự động không await ở đây. Mọi chỗ gọi addBlock với khối không phải genesis đều
+        //   tự `await saveToStorage()` ngay sau đó (pbftNode._handlePBFTCommit, blockchainNode, miningNode,
+        //   routes/mine.js), nên lần lưu này chỉ ghi trùng và chạy song song với lần lưu của caller.
     }
 
     getNextBlock(transactions) {
@@ -139,7 +134,7 @@ class Blockchain {
     /**
      * Tạo khối mới cho luồng PBFT — KHÔNG đào PoW (2026-10-17 fix).
      * block.hash để trống; PBFTService.propose() gán block.hash = computeBlockHash(block)
-     * sau khi đã gắn view/sequence/weightSnapshot/contractResults.
+     * sau khi đã gắn view/sequence/contractResults (v3.1 D2: không còn weightSnapshot).
      * @param {Object[]} transactions
      * @returns {Block}
      */

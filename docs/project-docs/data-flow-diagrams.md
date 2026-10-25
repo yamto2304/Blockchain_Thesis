@@ -251,14 +251,20 @@ sequenceDiagram
     participant All as All Nodes
     participant P_new as New Primary (view=1)
 
-    Note over B1: viewChange timer expires (2s benchmark, 10s+ VANET)
-    B1->>All: VIEW-CHANGE {view: 1}
-    Note over All: collect 2f+1 VIEW-CHANGE messages
-    All->>P_new: new view established (view=1, primary = nodeIndex 1)
-    Note over P_new: isPrimary() = true
-    P_new->>P_new: onViewChange() → proposeBlock() if mempool has TX
-    Note over P_new: auto re-proposal after view change (T4, v2.1.1)
+    Note over B1: viewChange timer / watchdog fires
+    B1->>All: VIEW-CHANGE {newView: 1, checkpoint (n, C), prepared (P)}
+    Note over P_new: q−1 valid VIEW-CHANGE from others (+ own) = V
+    P_new->>P_new: compute O from V (min-s, highest-view prepared cert at min-s+1)
+    P_new->>All: NEW-VIEW {newView: 1, V, O} (v3.1, O-18)
+    Note over P_new: enters view 1
+    Note over All: verify V (q signed VIEW-CHANGE), recompute O, compare → enter view 1
+    P_new->>All: PRE-PREPARE (block in O, or new block if O empty)
+    Note over All: at height of O, any other block → NEW_VIEW_O_VIOLATION
 ```
+
+> v3.1 (O-18): trước đây mỗi node tự đếm 2f+1 VIEW-CHANGE rồi tự vào view, không có NEW-VIEW. Giờ theo Castro & Liskov 1999 §4.4 / §4.5.1: backup chỉ vào view khi NEW-VIEW hợp lệ. Node thấy ≥ f+1 validator ở view cao hơn nhưng lỡ NEW-VIEW thì lấy qua `GET /pbft/new-view` của peer. Chi tiết: `architecture.md` §8.4.
+>
+> v3.1 (O-22): mỗi phiếu PRE-PREPARE / PREPARE / COMMIT đi theo thứ tự `_canSign` → ghi `consensus-state.json` (atomic, đồng bộ) → gửi. Ghi lỗi thì phiếu không rời node. Chi tiết: `architecture.md` §8.9.
 
 ### **2.3 commitProofs – Cấu trúc và Verify**
 
@@ -465,7 +471,7 @@ ANTI-LOOP MECHANISM:
 | `CHAIN_SYNC` | Đồng bộ blockchain | Node ↔ Node |
 | `BLOCK_REQUEST` | Yêu cầu block cụ thể | Node ↔ Node |
 | `HEARTBEAT` | Kiểm tra sức khỏe | All Nodes → All Peers |
-| **`PBFT_MESSAGE`** | **PRE-PREPARE/PREPARE/COMMIT/VIEW-CHANGE** | **PBFTNode ↔ PBFTNode** |
+| **`PBFT_MESSAGE`** | **PRE-PREPARE/PREPARE/COMMIT/VIEW-CHANGE/NEW-VIEW/HEARTBEAT/EVIDENCE** | **PBFTNode ↔ PBFTNode** |
 
 ---
 
@@ -641,7 +647,7 @@ Block {
   ],
 
   // Hash = SHA-256({index, previousHash, merkleRoot, timestamp, transactions,
-  //                 weightSnapshot, weightSnapshotHeight, contractResults})
+  //                 contractResults, lastAppHash, evidence}) — 8 trường (v3.1 D2: bỏ weightSnapshot*)
   hash: "sha256_hex_64",
 
   // PBFT metadata – KHÔNG vào hash:

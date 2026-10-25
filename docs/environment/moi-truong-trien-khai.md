@@ -50,7 +50,7 @@ Các biến này được script khởi động của container chuyển thành 
 | Lưu trữ | SSD NVMe Samsung 256 GB; HDD Toshiba 1 TB |
 | Hệ điều hành | Windows 11 Pro 64-bit (build 22000) |
 | Ảo hoá container | Docker Desktop 27.5.1, Docker Compose v2.32.4, backend WSL 2 |
-| Node.js trên máy host | v20.18.0 (chạy bộ kiểm thử đơn vị) |
+| Node.js trên máy host | v22.23.4 từ 2026-10-24 (chạy bộ kiểm thử đơn vị; cài qua winget `OpenJS.NodeJS.22`). Trước đó v20.18.0 — các lần chạy E1/E2/E4 ngày 2026-10-18 dùng bản này |
 | Node.js trong container | node:22-alpine |
 
 **Công nghệ triển khai.** Hệ thống được cài đặt bằng Node.js và chạy trong container Docker dựng từ image node:22-alpine. Tầng API và kênh truyền giữa các node dùng giao thức HTTP: Express.js làm máy chủ HTTP; node-fetch làm client HTTP cho việc lan truyền thông điệp gossip; hàm `fetch` có sẵn của Node.js được dùng cho trao đổi khóa công khai và đồng bộ chuỗi trong node PBFT. Chữ ký ECDSA trên đường cong secp256k1 và hàm băm SHA-256 dùng mô-đun crypto có sẵn của Node.js; cây Merkle dùng thư viện js-sha256; các phép toán trên điểm của đường cong cho tiện ích Stealth Address dùng thư viện tiny-secp256k1; lược đồ kiểu của dữ liệu pin được kiểm tra bằng thư viện Zod. Hệ thống không phụ thuộc vào nền tảng, framework hay thư viện mạng ngang hàng blockchain nào. Bộ kiểm thử dùng trình chạy kiểm thử có sẵn của Node.js (node:test). Để mô phỏng một mạng nhiều node, môi trường thực nghiệm sử dụng Docker triển khai 4 node độc lập, chịu được tối đa f = 1 node Byzantine theo đúng cấu hình PBFT đã trình bày ở Chương 3. Ảnh container cài thêm gói `iproute2` để dùng công cụ `tc netem`. Phụ thuộc runtime được cài bằng `npm ci --only=production`, do đó các phiên bản thư viện được cố định theo `package-lock.json`.

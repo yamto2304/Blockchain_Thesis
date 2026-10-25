@@ -162,10 +162,12 @@ function auditSrcDir(srcDir, opts = {}) {
     // ---- C1a ----
     t0 = clock();
     let c1_violations = 0;
-    // Số cạnh liên tầng kỳ vọng trên src/ hiện tại: 39 (đều đi xuống, đều xuất phát từ L5 node/ hoặc routes/).
+    // Số cạnh liên tầng kỳ vọng trên src/ hiện tại: 38 (đều đi xuống, đều xuất phát từ L5 node/ hoặc routes/).
+    //   v3.1 (D2, 2026-10-25): bỏ lại cạnh node/pbftNode → service/cooperationService (PoC-BFT tách khỏi đồng thuận,
+    //   PBFTNode không import CooperationService) → về 38, khớp bài báo. Lịch sử bên dưới:
     //   38 trước v3.0; cạnh thêm từ v3.0 là node/pbftNode → service/cooperationService (composition root
     //   tạo CooperationService rồi tiêm vào PBFTService — requirement/v3.0/README.md R-01).
-    //   Danh sách đủ 39 cạnh: requirement/v3.1/Bo-sung-thuc-nghiem.md (ghi chú dưới Bảng 2).
+    //   Danh sách 39 cạnh (v3.0 … v3.1 trước D2): requirement/v3.1/Bo-sung-thuc-nghiem.md (ghi chú dưới Bảng 2) — bỏ cạnh số 25 thì ra 38.
     let interLayerEdges = 0;
     const c1_violation_details = [];
     for (const e of edges) {

@@ -274,7 +274,7 @@ Tạo giao dịch **không ký** từ `{fromAddress, toAddress, amount, data?}`,
 **Errors:**
 | Code | Mô tả |
 |---|---|
-| `400` | Thiếu `fromAddress`, `toAddress` hoặc `amount`; `amount <= 0`; mempool từ chối (ví dụ `Transaction already committed`) |
+| `400` | Thiếu `fromAddress`, `toAddress` hoặc `amount`; `amount <= 0`; mempool từ chối (ví dụ `Transaction already committed`; v3.1 O-28: `Transaction not executable: <lý do>` — TX hợp đồng không thực thi được với trạng thái đã commit, vd. `BATTERY_NOT_FOUND`) |
 
 ---
 
@@ -767,8 +767,10 @@ Nhận COMMIT message.
 Response: `{ "success": true, "result": { ... } }`
 
 > v3.0: `senderId` phải thuộc `KNOWN_VALIDATORS`, chữ ký **bắt buộc** (ký trên `{type, newView, senderId, reason}`, và digest khối đang khoá nếu có). Thiếu chữ ký hoặc public key thì `result.accepted = false`.
+>
+> v3.1 (O-18): thêm trường `checkpoint` (khối cuối đã commit, có `commitProofs`; `null` khi chuỗi chỉ có genesis) và `prepared` (khối đang khoá + prepared cert, hoặc `null`). Payload ký: `{type, newView, senderId, reason, checkpointIndex?, checkpointHash?, preparedHash?}` (trường `?` chỉ có khi thành phần tương ứng khác `null`). Checkpoint hoặc cert sai → `accepted = false`. `newView ≤ view` hiện tại → `accepted = false`. Đủ phiếu **không** còn đổi view ngay: primary của `newView` gửi NEW-VIEW (`result.viewChanged = true`, `result.newViewMessage`), node khác trả `result.awaitingNewView = true` và chờ NEW-VIEW.
 
-**Chế độ 2 – Trigger view change từ node hiện tại (body rỗng):** node tự ký và gửi **1 phiếu** VIEW-CHANGE; cần ≥ 2f+1 phiếu mới đổi view.
+**Chế độ 2 – Trigger view change từ node hiện tại (body rỗng):** node tự ký và gửi **1 phiếu** VIEW-CHANGE; cần ≥ 2f+1 phiếu và NEW-VIEW hợp lệ mới đổi view.
 ```json
 {}
 ```
@@ -784,6 +786,42 @@ Response:
   }
 }
 ```
+
+---
+
+### `GET /pbft/new-view` (v3.1, O-18)
+
+NEW-VIEW mà node đã gửi hoặc đã chấp nhận cho view hiện tại. `newView = null` ở view 0 (view khởi đầu không cần NEW-VIEW). Node bắt kịp view (`PBFTNode._fetchNewViewFromPeers`) gọi endpoint này ở các peer rồi tự kiểm tra bằng `onNewView`.
+
+**Response:**
+```json
+{
+  "success": true,
+  "view": 1,
+  "newView": {
+    "type": "NEW-VIEW",
+    "newView": 1,
+    "senderId": "2",
+    "viewChanges": [
+      { "type": "VIEW-CHANGE", "newView": 1, "senderId": "3", "reason": "WATCHDOG_SILENCE",
+        "checkpoint": { "ref": "<hash khối cuối đã commit>" },
+        "prepared": { "view": 0, "sequence": 7, "blockHash": "…", "prePrepare": { "senderId": "1", "signature": "…" },
+                      "prepares": [ { "senderId": "3", "signature": "…" }, { "senderId": "4", "signature": "…" } ],
+                      "blockRef": "…" },
+        "timestamp": 1792596072630, "signature": "…" }
+    ],
+    "checkpoints": { "<hash>": { "index": 6, "hash": "<hash>", "view": 0, "sequence": 6, "commitProofs": [ … ], "…": "…" } },
+    "blocks": { "<blockHash>": { "index": 7, "…": "…" } },
+    "o": { "height": 7, "view": 0, "blockHash": "…" },
+    "timestamp": 1792596072700,
+    "signature": "…"
+  }
+}
+```
+
+- `viewChanges` = tập V; khối checkpoint và khối prepared tách ra `checkpoints` / `blocks` (mỗi khối một bản), VIEW-CHANGE tham chiếu theo hash.
+- `o` = khối primary mới phải đề xuất lại ở độ cao min-s + 1, hoặc `null`.
+- Chữ ký primary phủ `{type, newView, senderId, viewChanges: [{senderId, signature}], o}`.
 
 ---
 
@@ -1218,7 +1256,7 @@ Danh sách `MESSAGE_TYPES` hợp lệ trong Gossip protocol (`broadcastService.j
 | `PEER_ANNOUNCEMENT` | Thông báo peer mới join |
 | `PEER_LEAVE` | Thông báo peer rời mạng |
 | `HEARTBEAT` | Kiểm tra sức khỏe peer |
-| **`PBFT_MESSAGE`** | PBFT consensus (PRE-PREPARE/PREPARE/COMMIT/VIEW-CHANGE) |
+| **`PBFT_MESSAGE`** | PBFT consensus (PRE-PREPARE/PREPARE/COMMIT/VIEW-CHANGE/NEW-VIEW/HEARTBEAT/EVIDENCE) |
 | `CONSENSUS_VOTE` | Vote trong consensus |
 | `CONSENSUS_PROPOSAL` | Proposal trong consensus |
 | `CUSTOM` | Message tùy chỉnh |
@@ -1496,6 +1534,8 @@ Trả về public key của node (dùng để peer exchange trước sync).
 
 ### `GET /pbft/cs-certificate` ★ v2.3
 
+> **v3.1 (D2, 2026-10-25):** PoC-BFT tách khỏi luồng đồng thuận. `PBFTNode` không tạo `CooperationService` nên endpoint trả `503` (`CooperationService not available …`); chỉ `StationNode` (có service cho route `/battery`) còn trả chứng chỉ. Mã giữ nguyên để triển khai lại.
+
 Xuất CS certificate đã ký của StationNode – dùng khi handoff sang zone mới (Fix B).
 
 **Response:**
@@ -1520,6 +1560,8 @@ Xuất CS certificate đã ký của StationNode – dùng khi handoff sang zone
 ---
 
 ### `GET /pbft/consensus-mode` ★ v2.3
+
+> **v3.1 (D2, 2026-10-25):** luôn trả `mode: "equal_weight_pbft"`, `weightedQuorum: null` (không node nào inject `CooperationService` vào `PBFTService`; `WEIGHTED_QUORUM_ENABLED = false`).
 
 Cho biết node đang chạy PoC-BFT weighted mode hay equal-weight PBFT.
 

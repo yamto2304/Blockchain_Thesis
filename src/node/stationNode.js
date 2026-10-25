@@ -43,15 +43,17 @@ class StationNode extends PBFTNode {
             this.slots.set(`slot-${i}`, null);
         }
 
-        // Inject CooperationService (dùng blockchain của PBFTNode)
+        // CooperationService của trạm (dùng blockchain của PBFTNode) — phục vụ route /battery (điểm CS của pin).
         this.cooperationService = new CooperationService({
             nodeId:        nodeId,
             cryptoService: this.cryptoServiceInstance,
             blockchain:    this.blockchain,
         });
 
-        // Inject vào pbftService để kích hoạt weighted PBFT
-        this.pbftService.cooperationService = this.cooperationService;
+        // v3.1 (D2, 2026-10-25): KHÔNG inject CooperationService vào PBFTService nữa — PoC-BFT tách khỏi luồng đồng
+        //   thuận. Trước đây dòng này bật tính / ghi / kiểm weightSnapshot cho mọi khối do trạm đề xuất; từ D2 hai
+        //   trường đó không còn trong computeBlockHash, nên nếu còn inject thì khối mang trường KHÔNG được băm.
+        //   Bật lại PoC-BFT: xem ghi chú đầu src/node/pbftNode.js.
         this.pbftService.blockchain         = this.blockchain;
 
         // Set dedup: tránh broadcast SLASH TX nhiều lần cho cùng batteryId

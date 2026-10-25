@@ -8,7 +8,7 @@
 #   PF-3  lần chạy có tiêm lỗi (-ExpectInjectArmed): log node tiêm phải có "[FAULT INJECTOR ARMED]"
 #   PF-4  baseline sạch (-CheckCleanBaseline): cả 4 nút cùng đỉnh chuỗi và không có "AppHash divergence" trong log
 #
-# Cần máy Linux có netem (xem requirement/v3.1/netem-runs.md). CHƯA chạy thử trên máy thật: máy phát triển
+# Cần máy Linux có netem (xem requirement/phase2/netem-runs.md). CHƯA chạy thử trên máy thật: máy phát triển
 # (Windows + WSL 2) không có netem.
 #
 # Ví dụ:

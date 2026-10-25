@@ -136,9 +136,9 @@ Mọi thí nghiệm đo thời gian chạy trong tiến trình trên Node.js v22
 >   - CPU Intel Core i5-12600K, 10 lõi (6P + 4E) / 16 luồng, 3,7 GHz;
 >   - RAM 32 GB DDR4 2666;
 >   - Windows 11 Pro 64-bit (build 22000);
->   - **Node.js v20.18.0 trên host**.
+>   - **Node.js v20.18.0 trên host** (các lần chạy E1, E2, E4 ngày 2026-10-18). *Từ 2026-10-24 host nâng lên **Node.js v22.23.4**, cùng nhánh 22 với container — các lần chạy lại sau ngày này ghi Node 22.*
 > - **Cụm container:** Docker Desktop 27.5.1, Compose v2.32.4, backend WSL 2 (16 luồng, khoảng 16 GB RAM cho máy ảo), image `node:22-alpine`.
-> - Bản gốc ghi "Node.js v22, CPU 8 nhân", không khớp: các phép đo trong tiến trình chạy trên host (Node v20.18.0), chỉ container dùng Node 22. Máy này không có netem, nên E5/E6/B2 chạy ở máy khác ([`netem-runs.md`](netem-runs.md)); cấu hình máy đó ghi riêng vào hồ sơ chạy.
+> - Bản gốc ghi "Node.js v22, CPU 8 nhân", không khớp: các phép đo trong tiến trình chạy trên host (Node v20.18.0), chỉ container dùng Node 22. Máy này không có netem, nên E5/E6/B2 chạy ở máy khác ([`netem-runs.md`](../phase2/netem-runs.md)); cấu hình máy đó ghi riêng vào hồ sơ chạy.
 Mọi lần chạy phát kết quả JSON theo từng tiêu chí vào thư mục kết quả có dấu thời gian; mỗi số liệu trong báo cáo phải truy vết được về mã lần chạy, phiên bản mã nguồn và cấu hình tương ứng.
 
 ## 1.4 Bảng tổng hợp RQ – thí nghiệm – kết quả kỳ vọng
@@ -187,6 +187,8 @@ Bảng 2: Kỳ vọng cho kiểm toán tuân thủ trên hệ thống tham chi�
 
 Ngưỡng nghiệm thu: toàn bộ giá trị số trong Bảng 2 phải đạt đúng; nếu một dòng lệch kỳ vọng, thực nghiệm dừng để phân tích nguyên nhân trước khi chuyển sang E2.
 
+> **Cập nhật 2026-10-25 (D2) — về 38 cạnh.** PoC-BFT tách khỏi luồng đồng thuận: `PBFTNode` không import `CooperationService` nữa, nên cạnh số **25** (`node/pbftNode → service/cooperationService`) trong danh sách dưới không còn. Analyzer trên mã hiện tại: **46 module, 38 cạnh**, khớp số bản gốc. Các lần chạy E1, E2, E4 ngày 2026-10-18 vẫn là 39 cạnh (mã lúc đó).
+>
 > **Ghi chú (2026-10-18) — 39 cạnh liên lớp.**
 > - Bản gốc ghi 38 cạnh, là số trước v3.0. Từ v3.0 có **39** cạnh. Cạnh thêm là số **25** trong danh sách dưới: `node/pbftNode → service/cooperationService` (composition root tạo `CooperationService` rồi tiêm vào PBFTService; mục R-01 của `requirement/v3.0/README.md`).
 > - Danh sách lấy từ `auditSrcDir(test/rq2/src)` của `test/rq2/analyzer.js`. Analyzer gán `node/` và `routes/` vào L5; module `utils/` và `config/` là hạ tầng dùng chung, không tính.
@@ -524,7 +526,7 @@ Bảng 14: Tham số cấu hình chuẩn cho cụm bốn nút.
 
 | **Nhóm** | **Tham số** | **Giá trị** |
 |---|---|---|
-| Runtime | Ngôn ngữ/phiên bản | Node.js v20.18.0 trên host (đo trong tiến trình); `node:22-alpine` trong container (bản gốc ghi: Node.js v22, container ≥ 16) |
+| Runtime | Ngôn ngữ/phiên bản | Node.js v20.18.0 trên host (đo trong tiến trình, lần chạy 2026-10-18); từ 2026-10-24 host dùng v22.23.4; `node:22-alpine` trong container (bản gốc ghi: Node.js v22, container ≥ 16) |
 | Phần cứng đo | CPU / RAM | Intel Core i5-12600K, 10 lõi / 16 luồng / 32 GB DDR4, không tiến trình cạnh tranh (bản gốc ghi: 8 nhân / 32 GB); nguồn: `docs/environment/moi-truong-trien-khai.md` |
 | Topology | Số nút; mạng | 4 container; bridge 172.20.0.0/16 (node .11–.14) |
 | Cổng | HTTP / P2P / metrics | 5000 (map 5001–5004) / 4000 / 6000 |

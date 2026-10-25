@@ -7,6 +7,11 @@ package-lock.json
 # v3.1 (O-02): khóa riêng ECDSA của node (dạng PEM rõ) — không bao giờ commit
 **/node-key.json
 **/node-key.json.invalid-*
+# v3.1 (O-22): trạng thái an toàn PBFT (view, khoá, phiếu đã ký) — dữ liệu runtime của từng node
+**/consensus-state.json
+# v3.1 (T-57): cơ sở dữ liệu SQLite của từng node (chain.db, -wal, -shm, bản cách ly .corrupt-*) và file JSON cũ đã nhập
+**/chain.db*
+**/*.json.migrated
 .DS_Store
 *.log
 *.tmp

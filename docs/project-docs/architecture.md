@@ -15,7 +15,7 @@
 | **Ngôn ngữ** | Node.js (CommonJS) |
 | **Framework** | Express.js 5.x |
 | **Mật mã** | ECDSA secp256k1, SHA-256, ECDH (@noble/secp256k1) |
-| **Storage** | JSON file-based (prototype) |
+| **Storage** | SQLite (`better-sqlite3`, file `data/<id>/chain.db`, WAL + synchronous FULL) cho dữ liệu sổ cái từ v3.1 (T-57); khóa node và trạng thái đồng thuận là file JSON ghi atomic. Xem §8.9 |
 | **Consensus** | **PoC-BFT** (Weighted PBFT, v2.3) |
 | **Battery NFT** | **BatteryStateStore + BatteryNFT + SmartContract** (v2.3.1) |
 | **Smart Contract** | **Application-level contract** trong PBFT pipeline (v2.3.1) → đang tách sang L3 Execution Layer (v2.4) |
@@ -177,7 +177,7 @@ Foundation/
 │   │   ├── merkle.js             ← getMerkleProof() + verifyMerkleProof()
 │   │   ├── sortedMempool.js      ← Time-ordered mempool (FIFO by timestamp, max 10k TX, 1h expiry)
 │   │   ├── transaction.js        ← TX factory: isAnonymous, ephemeralPubKey, submittedAt/committedAt
-│   │   └── blockchainStorage.js  ← JSON file persistence
+│   │   └── blockchainStorage.js  ← lưu trữ của node: SQLite chain.db (khối, state, mempool…) + consensus-state.json (v3.1)
 │   ├── execution/                  ← L3 – Execution & State Machine Layer (v2.4)
 │   │   ├── executionEngine.js    ← ExecutionEngine: processProposal(), finalizeBlock(), rebuildState()
 │   │   │                            Interface giữa L2 Consensus và L3 Execution (tương đương Cosmos ABCI)
@@ -218,23 +218,33 @@ Foundation/
 │   │   └── stealthService.js     ← ECDH OTA: generateOTA, scanTransactions, derivePrivKey
 │   └── utils/
 │       ├── logger.js             ← logInfo / logError / logWarning (timestamp prefix)
-│       └── blockHash.js          ← computeBlockHash() – PBFT block hash (10 trường, v3.0: +lastAppHash, +evidence)
+│       ├── blockHash.js          ← computeBlockHash() – PBFT block hash (8 trường; v3.0: +lastAppHash, +evidence; v3.1 D2: −weightSnapshot, −weightSnapshotHeight)
+│       └── helper.js             ← [v3.1] ghi file atomic (đồng bộ / hàng đợi theo file), đọc JSON có cách ly file hỏng
 ├── test/                           ← Toàn bộ test và thực nghiệm
 │   ├── unit/                       ← [v3.0] Unit test (node:test) — chạy bằng `npm test`, không cần Docker
+│   │   ├── blockHash.fields.test.js           ← 2 tests computeBlockHash đúng 8 trường, khối không còn weightSnapshot (D2)
 │   │   ├── blockchain.sync.test.js            ← 6 tests sync append-only
+│   │   ├── blockchainStorage.sqlite.test.js   ← 8 tests SQLite: lưu khối O(1), kv, nhập JSON cũ, DB hỏng, WAL/FULL (T-57)
+│   │   ├── blockchainStorage.consensusState.test.js ← 4 tests ghi atomic / đọc trạng thái đồng thuận (O-22)
 │   │   ├── cooperationService.electPrimary.test.js ← 5 tests
 │   │   ├── cooperationService.weightSnapshot.test.js ← 2 tests snapshot tăng dần (chuyển từ followup, giữ C5)
+│   │   ├── helper.atomicWrite.test.js         ← 4 tests ghi atomic, hàng đợi ghi, cách ly JSON hỏng (O-19…O-21)
 │   │   ├── logger.level.test.js               ← 1 test mức log (setLogLevel)
 │   │   ├── pbftService.apphash.test.js        ← 6 tests kiểm tra appHash
 │   │   ├── pbftService.evidence.test.js       ← 11 tests lastAppHash trong hash, evidence, không-jail (round-robin thuần)
 │   │   ├── pbftService.followup.test.js       ← 13 tests heartbeat, quorum 2f+1, snapshot, sync proof
 │   │   ├── pbftService.lock.test.js           ← 9 tests khoá khối qua view-change
+│   │   ├── pbftService.newView.test.js        ← 17 tests NEW-VIEW (V, O, checkpoint, §4.5.1, timer §4.5.2) — v3.1 O-18
 │   │   ├── pbftService.nodeIndex.test.js      ← 7 tests ánh xạ nodeId → index
+│   │   ├── pbftService.persistState.test.js   ← 8 tests trạng thái an toàn qua restart (tái hiện + sửa O-22)
 │   │   ├── pbftService.quorumSize.test.js     ← 1 test kích thước quorum ⌈(n+f+1)/2⌉
 │   │   ├── pbftService.security.test.js       ← 20 tests xác thực chặt, equivocation, mempool, Merkle, L3
-│   │   ├── pbftService.viewSync.test.js       ← 5 tests bắt kịp view (f+1 validator ở view cao hơn)
+│   │   ├── pbftService.viewChangeLiveness.test.js ← 12 tests §4.5.2 / §6.1: timer 2T, f+1, timer tiến triển (O-27), gửi lại VIEW-CHANGE, E2 (T-48, T-60)
+│   │   ├── pbftService.viewSync.test.js       ← 5 tests bắt kịp view (f+1 validator ở view cao hơn → lấy NEW-VIEW)
 │   │   ├── smartContractEngine.batteryTx.test.js ← 2 tests L3 (chuyển từ security, giữ C5)
+│   │   ├── smartContractEngine.selectExecutable.test.js ← 5 tests chọn TX thực thi được, checkTransaction (O-28)
 │   │   ├── sortedMempool.contractTx.test.js   ← 2 tests giao dịch hợp đồng amount = 0
+│   │   ├── sortedMempool.txChecker.test.js    ← 3 tests CheckTx khi vào mempool, recheck sau khối (O-28)
 │   │   └── walletRoute.sharedService.test.js  ← 1 test router /wallet dùng chung WalletService
 │   ├── docker-cluster/             ← [v3.0] Thực nghiệm cụm 4 node chạy bằng Docker Compose + tc netem
 │   │   ├── Dockerfile              ← build context = gốc repo, copy src/ + test/docker-cluster/scripts/
@@ -376,15 +386,15 @@ Chi tiết từng endpoint: xem [api_reference.md](./api_reference.md)
 | Path | Dùng cho | Hàm | Input |
 |---|---|---|---|
 | **PoW path** (deprecated) | Chỉ genesis block | `blockchain.generateHash()` → `sha256(block.key)` | `JSON.stringify(txs) + index + prevHash + nonce + timestamp + merkleRoot [+ pbft suffix]` |
-| **PBFT/PoC-BFT path** (active) | Tất cả PBFT blocks; kết quả **gán vào `block.hash`** (v3.0) | `computeBlockHash()` (`src/utils/blockHash.js`) | `JSON.stringify({index, previousHash, merkleRoot, timestamp, transactions, weightSnapshot, weightSnapshotHeight, contractResults, lastAppHash, evidence})` |
+| **PBFT path** (active) | Tất cả PBFT blocks; kết quả **gán vào `block.hash`** (v3.0) | `computeBlockHash()` (`src/utils/blockHash.js`) | `JSON.stringify({index, previousHash, merkleRoot, timestamp, transactions, contractResults, lastAppHash, evidence})` — **8 trường** (v3.1 D2: bỏ `weightSnapshot`, `weightSnapshotHeight`) |
 
-> **v3.0:** Primary tạo khối bằng `blockchain.createPBFTBlock()` (không đào PoW), sau đó `propose()` gán `block.hash = computeBlockHash(block)`. Backup cũng gán lại đúng digest đã kiểm chứng. Hash có thêm `lastAppHash` và `evidence` (10 trường), nên chuỗi lưu bằng định dạng cũ không qua được kiểm tra khi sync.
+> **v3.0:** Primary tạo khối bằng `blockchain.createPBFTBlock()` (không đào PoW), sau đó `propose()` gán `block.hash = computeBlockHash(block)`. Backup cũng gán lại đúng digest đã kiểm chứng. Hash có thêm `lastAppHash` và `evidence` (10 trường), nên chuỗi lưu bằng định dạng cũ không qua được kiểm tra khi sync. **v3.1 (D2, 2026-10-25):** bỏ `weightSnapshot`, `weightSnapshotHeight` → **8 trường**; chuỗi tạo trước D2 cũng không qua kiểm tra hash.
 
 `computeBlockHash()` là **single source of truth** cho PBFT block hash (v2.3) — dùng chung bởi:
 - `pbftService._hashBlock()` (ký/verify consensus messages)
 - `blockchain.validatePeerBlocksPBFT()` (recompute + verify khi sync)
 
-**★ Fix A (v2.3):** `weightSnapshot` + `weightSnapshotHeight` tham gia vào hash. Nếu Primary fake snapshot, block.hash không khớp → validators reject tại `onPrePrepare()`. Null-safe: backward compatible với blocks cũ.
+**★ Fix A (v2.3, gỡ ở v3.1 D2):** `weightSnapshot` + `weightSnapshotHeight` từng tham gia vào hash. Từ D2 PoC-BFT tách khỏi luồng đồng thuận nên hai trường không còn trong khối lẫn hash; bật lại PoC-BFT phải đưa chúng trở lại. Nếu Primary fake snapshot, block.hash không khớp → validators reject tại `onPrePrepare()`. Null-safe: backward compatible với blocks cũ.
 
 **`commitProofs` không tham gia vào hash.** Hash được tính tại PRE-PREPARE (trước khi có votes). commitProofs được gắn vào block *sau* khi đủ 2f+1 COMMIT votes — là metadata phục vụ sync validation.
 
@@ -510,7 +520,7 @@ Alice spend:
 
 ### 8.1 Xác thực và Message Deduplication
 
-Mọi thông điệp đồng thuận (PRE-PREPARE, PREPARE, COMMIT, VIEW-CHANGE, HEARTBEAT) đi qua `_authenticate()`:
+Mọi thông điệp đồng thuận (PRE-PREPARE, PREPARE, COMMIT, VIEW-CHANGE, NEW-VIEW, HEARTBEAT) đi qua `_authenticate()`:
 
 | Kiểm tra | Hành vi |
 |---|---|
@@ -542,7 +552,8 @@ Log và phiếu được dọn theo cửa sổ 10 sequence gần nhất (`_prune
 |---|---|
 | PREPARED | ≥ q PREPARE **khớp digest** của khối đã chấp nhận (tính cả PREPARE ngầm của primary) |
 | COMMITTED | ≥ q COMMIT khớp digest; `commitProofs` chỉ gồm các phiếu khớp |
-| VIEW-CHANGE | ≥ q phiếu cho cùng `newView` |
+| VIEW-CHANGE → NEW-VIEW | Primary của `newView`: q − 1 VIEW-CHANGE hợp lệ của node khác + VIEW-CHANGE của chính nó (tập V). Backup: NEW-VIEW có V ≥ q người gửi khác nhau (v3.1, O-18) |
+| Checkpoint trong VIEW-CHANGE | Khối cuối đã commit + ≥ q `commitProofs` hợp lệ |
 | Prepared cert | PRE-PREPARE + (q − 1) PREPARE có chữ ký |
 | Sync (`commitProofs`) | ≥ q proof từ validator khác nhau |
 
@@ -555,34 +566,57 @@ Quorum có trọng số (PoC-BFT, §8.6) chỉ dùng khi bật `POC_BFT.WEIGHTED
 | Nguồn | Reason | Điều kiện |
 |---|---|---|
 | Timer trong round | `ROUND_TIMEOUT` | Hết `viewTimeout` (5000 ms) sau `propose()` / `onPrePrepare()` |
-| Watchdog | `WATCHDOG_SILENCE` | Primary im lặng ≥ `WATCHDOG_TIMEOUT_MS` (15000 ms); leo thang tối đa `view + 8` |
-| Từ chối PRE-PREPARE | `APPHASH_DIVERGENCE`, `PRIMARY_EQUIVOCATION` | Backup tự bỏ 1 phiếu ngay |
+| Watchdog | `WATCHDOG_SILENCE` | Primary im lặng (không heartbeat / PRE-PREPARE) ≥ `WATCHDOG_TIMEOUT_MS` (15000 ms). v3.1 (T-60): chỉ khởi động lần nghi ngờ đầu; **bỏ RE-FIRE và trần `view + 8`** (O-26) |
+| Timer tiến triển (v3.1, T-60) | `REQUEST_TIMEOUT` | Backup "đang chờ yêu cầu" (mempool có giao dịch, hoặc khối O chưa commit) mà sau T không commit được khối nào trong view → VIEW-CHANGE view+1. Heartbeat **không** huỷ. Bật / tắt mỗi nhịp watchdog (`WATCHDOG_CHECK_INTERVAL_MS`) và khi vào view mới; dừng khi commit. Không chạy ở Primary và khi đang đổi view (O-27) |
+| Từ chối PRE-PREPARE | `APPHASH_DIVERGENCE`, `PRIMARY_EQUIVOCATION`, `LOCKED_CONFLICT`, `NEW_VIEW_O_VIOLATION` | Backup tự bỏ 1 phiếu ngay |
+| Chờ NEW-VIEW quá hạn (v3.1) | `NEW_VIEW_TIMEOUT` | Đủ q VIEW-CHANGE mà sau T (nhân đôi mỗi lần) chưa có NEW-VIEW → VIEW-CHANGE v+2 |
+| Tham gia đổi view (v3.1) | `F_PLUS_ONE_JOIN` | ≥ f+1 node khác đã gửi VIEW-CHANGE hợp lệ cho view cao hơn (§4.5.2) |
 
 VIEW-CHANGE luôn được ký bằng khóa gắn qua `setSigningKey()`; phiếu của chính node được cộng trực tiếp.
 
-**Bắt kịp view (v3.1, O-08):**
+**NEW-VIEW (v3.1, O-18)** — Castro & Liskov 1999 §4.4, §4.5.1, §4.5.2 (`docs/refer-docs/bfs.pdf`):
+
+| Bước | Hành vi | Code |
+|---|---|---|
+| VIEW-CHANGE | ⟨VIEW-CHANGE, v+1, n, C, P, i⟩: `checkpoint` = khối cuối đã commit kèm `commitProofs` (n, C; `null` khi chỉ có genesis), `prepared` = khối đang khoá + prepared cert (P). Phần ký gồm `checkpointIndex`, `checkpointHash`, `preparedHash`. Node nhận kiểm tra cả chữ ký, checkpoint và cert; sai một phần là loại cả phiếu | `_buildViewChange`, `_viewChangePayload`, `_verifyViewChange`, `_verifyCheckpoint` |
+| Primary của v+1 | Có q − 1 VIEW-CHANGE hợp lệ của node khác → thêm VIEW-CHANGE của chính nó ("or would have sent"), tính O, gửi ⟨NEW-VIEW, v+1, V, O⟩, vào view, rồi đề xuất lại khối trong O | `_tallyViewChange`, `_sendNewView`, `_pickReproposal` |
+| Tính O | min-s = độ cao checkpoint cao nhất trong V. Chỉ xét độ cao min-s + 1 (khối phải nối khối trước nên mỗi lúc chỉ 1 khối đang dở): có cert nối đúng khối checkpoint → O = khối của cert có view cao nhất; không có → O rỗng, primary đề xuất khối mới (thay cho *null request*). Cert ở độ cao ≤ min-s bị bỏ | `_computeNewViewO` |
+| Backup | Đủ q VIEW-CHANGE **không** tự vào view, chỉ bật timer. Nhận NEW-VIEW: người gửi = primary(v+1), chữ ký đúng, mọi VIEW-CHANGE trong V hợp lệ, ≥ q người gửi khác nhau, **O khớp O tự tính lại** → vào view. Sai → `NEW_VIEW_O_MISMATCH` / lý do cụ thể | `onNewView` |
+| §4.5.1 | View > 0 mà chưa có NEW-VIEW thì không nhận PRE-PREPARE (`NO_NEW_VIEW`); PRE-PREPARE đến sớm được buffer, xử lý lại sau khi vào view. Ở độ cao của O, khối khác O bị từ chối (`NEW_VIEW_O_VIOLATION`) và backup bỏ phiếu đổi view — kể cả backup không khoá gì | `onPrePrepare` |
+| §4.5.2 (1) | Đủ q VIEW-CHANGE mà sau T chưa có NEW-VIEW → VIEW-CHANGE cho v+2 (`NEW_VIEW_TIMEOUT`); lần chờ kế tiếp là 2T, rồi 4T… (không trần; chỉ còn giới hạn nền tảng 2147483647 ms của `setTimeout`). Sau khi vào view mới, timer tiến triển chạy tiếp tới lần commit đầu tiên trong view đó; hết hạn trước khi commit → VIEW-CHANGE v+1 và cũng nhân đôi T. T về `viewTimeout` (5000 ms) khi commit được khối. Đây là cơ chế leo thang **duy nhất** (v3.1 T-48, T-60) | `_startNewViewTimer`, `_startProgressTimer`, `_awaitingFirstCommit`, `_newViewTimeoutMs`, `_evaluateCommit` |
+| §6.1 | Đã gửi VIEW-CHANGE mà chưa có NEW-VIEW → sau mỗi T tạo lại VIEW-CHANGE cho cùng view đích và gửi lại (thông điệp mới vì gossip loại trùng theo nội dung). Dừng khi vào view ≥ đích, khi đã gửi cho view cao hơn, hoặc khi nghi ngờ bị huỷ (v3.1, T-60 / T-49) | `_scheduleViewChangeResend` |
+| E2 | NEW-VIEW phải có VIEW-CHANGE của chính Primary trong V (§4.4: "plus the view-change message … the primary sent") (v3.1, T-60) | `onNewView` |
+| §4.5.2 (2) | Nhận VIEW-CHANGE hợp lệ của ≥ f+1 node khác cho view > view hiện tại → gửi VIEW-CHANGE cho view nhỏ nhất trong tập (`F_PLUS_ONE_JOIN`), kể cả khi timer chưa hết hạn. Không gửi lại / không lùi khi đã gửi VIEW-CHANGE cho view ≥ view đó. f node Byzantine không kích hoạt được (v3.1, T-48) | `_maybeJoinViewChange`, `_highestViewChangeSent` |
+| Primary tụt chuỗi | Đỉnh chuỗi < min-s → `onNeedSync`, không đề xuất cho tới khi bắt kịp | `propose` |
+| Đóng gói | NEW-VIEW gửi mỗi khối một bản (`checkpoints`, `blocks` theo hash); VIEW-CHANGE trong V tham chiếu theo hash. Hash tính lại khi kiểm tra | `_packNewView`, `_unpackNewView` |
+
+Nhãn log khi vào view vẫn là `VIEW-CHANGE COMMITTED: view a → b` (script `rq6-run.ps1`, `analyze-c4-experiment.ps1` đọc dòng này), in ra lúc primary gửi NEW-VIEW và lúc backup chấp nhận NEW-VIEW. Backup vào view muộn hơn trước một bước truyền tin (chờ NEW-VIEW).
+
+**Bắt kịp view (v3.1, O-08; đổi theo O-18):**
 - Node ghi view cao nhất mà mỗi validator đã gửi thông điệp **đã xác thực chữ ký** (PRE-PREPARE, PREPARE, COMMIT, HEARTBEAT) ở view lớn hơn view của mình (`_noteHigherView`).
-- Khi ≥ f+1 validator khác nhau đã ở view ≥ v, node chuyển sang v (lấy giá trị lớn thứ f+1) qua `_enterView`, cùng đường chuyển view của VIEW-CHANGE. Log: `VIEW SYNC (≥ f+1 …)`.
-- Trong f+1 node có ít nhất một node trung thực, nên f node Byzantine không kéo được node lên view tùy ý. Theo Castro & Liskov 1999 §4.5.2.
-- Dùng cho node khởi động lại (view chỉ nằm trong RAM nên luôn bắt đầu từ 0). Khi cụm nhàn rỗi, chỉ có heartbeat của primary (1 validator), nên node chỉ bắt kịp ở vòng đồng thuận kế tiếp.
+- Khi ≥ f+1 validator khác nhau đã ở view ≥ v (lấy giá trị lớn thứ f+1), node **không tự chuyển view** (§4.5.1) mà gọi `onNeedNewView(v)` → `PBFTNode._fetchNewViewFromPeers` lấy NEW-VIEW qua `GET /pbft/new-view` của từng peer và đưa vào `onNewView`. NEW-VIEW tự kiểm chứng nên lấy từ peer nào cũng được; mỗi lúc chỉ có 1 yêu cầu (`_requestNewView`).
+- Trong f+1 node có ít nhất một node trung thực, nên f node Byzantine không kích hoạt được việc này. Theo Castro & Liskov 1999 §4.5.2.
+- Dùng cho node lỡ gói NEW-VIEW và node khởi động lại mà mất file trạng thái (từ O-22 view được lưu ở `consensus-state.json`, xem §8.9). Khi cụm nhàn rỗi, chỉ có heartbeat của primary (1 validator), nên node chỉ bắt kịp ở vòng đồng thuận kế tiếp.
 
 **Mốc của watchdog (v3.1, O-15):** `startWatchdog()` đặt lại `_lastPrimaryLiveness`. Trước đây mốc là lúc tạo service, trong khi `main()` chờ 5 s (`setTimeout(…, 5000)` trong `main()`) cộng thời gian trao đổi khóa rồi mới bật watchdog. Nên khi `WATCHDOG_TIMEOUT_MS` ngắn hơn khoảng đó, cả cụm đổi view ngay khi khởi động. Đã thấy khi chạy thử 4 node với 4000 ms; ảnh hưởng E6-S5 (quét {4000, 8000, 16000} ms theo `requirement/v3.1/Bo-sung-thuc-nghiem.md` §7.2).
 
 ```
-Primary fail → VIEW-CHANGE (newView = view+1, mang khối đang khoá + prepared cert nếu có)
-→ đủ 2f+1 VIEW-CHANGE → view tăng → Primary mới = validators[newView mod n]
-→ _resetRoundState() → replay message đã buffer
-→ Primary mới: có khối PREPARED ở độ cao kế tiếp (§8.5) → đề xuất LẠI đúng khối đó
-              không có → đề xuất từ mempool nếu có TX
+Primary fail → VIEW-CHANGE (newView = view+1, mang checkpoint + khối đang khoá + prepared cert nếu có)
+→ Primary mới = validators[newView mod n] có q−1 VIEW-CHANGE của node khác
+→ Primary mới gửi NEW-VIEW {V, O} rồi vào view; backup đủ q VIEW-CHANGE thì chờ NEW-VIEW (timer)
+→ backup kiểm tra V, tự tính lại O → vào view → _resetRoundState() → replay message đã buffer
+→ Primary mới: O khác rỗng → đề xuất LẠI đúng khối trong O (§8.5)
+              O rỗng → đề xuất từ mempool nếu có TX
 ```
 
 ### 8.5 Khoá khối qua view-change (chống tách chuỗi)
 
 - **Nối đúng đỉnh chuỗi:** PRE-PREPARE chỉ được nhận khi `block.index = tip.index + 1` và `block.previousHash = tip.hash` (`_checkExtendsTip`, lỗi `NOT_EXTENDING_TIP`). Khối ở độ cao cao hơn → node tụt chuỗi → `onNeedSync` → `PBFTNode._catchUpFromPeers()` (≤ 1 lần / 5 s).
 - **Khoá:** node đạt PREPARED thì khoá khối đó (`_lock`) kèm prepared certificate (PRE-PREPARE + 2f PREPARE có chữ ký). VIEW-CHANGE mang khối khoá + cert; digest của khối nằm trong phần được ký.
-- **Đề xuất lại:** primary mới chọn khối PREPARED có view cao nhất (`_pickReproposal`) và đề xuất lại đúng nội dung, kèm `justification` = cert.
+- **Đề xuất lại:** primary mới đề xuất lại đúng khối trong O của NEW-VIEW (`_pickReproposal`, v3.1 O-18; trước đây chọn từ khoá của chính nó + cert nhận lẻ), kèm `justification` = cert.
 - **Mở khoá:** node đang khoá chỉ chấp nhận khối khác ở cùng độ cao khi PRE-PREPARE kèm cert hợp lệ ở view cao hơn (ngược lại `LOCKED_ON_OTHER_BLOCK`). Khoá tự bỏ khi độ cao đó đã commit.
-- Cơ sở: Castro & Liskov 1999 §4.4 và quy tắc lock của Tendermint. Không có thông điệp NEW-VIEW riêng. Chi tiết: `technicalPointImportant.md`, mục "Vấn đề A".
+- Khoá là lớp bảo vệ thứ hai bên cạnh O: khi V không chứa VIEW-CHANGE của node đang khoá (O rỗng), khoá vẫn chặn khối khác.
+- Cơ sở: Castro & Liskov 1999 §4.4 và quy tắc lock của Tendermint. Chi tiết: `technicalPointImportant.md`, mục "Vấn đề A" và O-18.
 
 ### 8.6 Block Proposal Trigger
 
@@ -603,6 +637,16 @@ POST /pbft/auto-propose/stop
 > [!NOTE]
 > Khi benchmark dùng **manual mode**: TPS đo được là controlled throughput (script-driven), không phải max throughput của system. Cần note trong benchmark methodology.
 
+**Khối chỉ chứa giao dịch thực thi được (v3.1, O-28):**
+
+| Chỗ | Việc | Code |
+|---|---|---|
+| Vào mempool | TX hợp đồng không thực thi được với state đã commit → từ chối (`Transaction not executable: …`) | `SortedMempool.setTxChecker` ← `ExecutionEngine.checkTransaction` (gắn trong constructor `PBFTNode`) |
+| Primary dựng khối | Lấy theo FIFO, chạy thử tuần tự như `processProposal`, bỏ TX lỗi / xung đột với TX đứng trước, tối đa 10 TX; không còn TX nào và không có khối cần đề xuất lại → không đề xuất | `PBFTNode._selectExecutableTransactions` ← `ExecutionEngine.selectExecutableTransactions` |
+| Sau mỗi khối commit (PBFT và sync), mọi node | Bỏ TX đã lên chuỗi, kiểm lại từng TX còn lại **độc lập** với state mới, loại TX hết hợp lệ → các node loại cùng một tập | `PBFTNode._updateMempoolAfterCommit` → `SortedMempool.recheck` |
+
+Mempool (L1) không import L3: hàm kiểm do composition root gắn vào. Lời gọi `checkTransaction` / `selectExecutableTransactions` đi từ L5 (`pbftNode`), không thuộc interface L2→L3 của C3 → vẫn 46 module (39 cạnh lúc đó; 38 từ D2), C1–C3 PASS. Trước đây một TX hợp đồng hết hợp lệ ở đầu mempool chặn mọi lần đề xuất, kể cả ở Primary trung thực (O-28).
+
 ### 8.7 Evidence on-chain
 
 | Evidence | Điều kiện | Kiểm chứng |
@@ -618,7 +662,8 @@ Luồng: phát hiện → pool (`_addEvidence`) → gossip `EVIDENCE` → primar
 
 - Vòng gửi heartbeat chạy trên mọi node; mỗi `HEARTBEAT_INTERVAL_MS` (5000 ms), node đang là primary của view hiện tại gửi HEARTBEAT có chữ ký phủ cả `timestamp`.
 - Backup chỉ nhận heartbeat của **view hiện tại**, đúng primary, chữ ký hợp lệ, `timestamp` lệch ≤ 2 × watchdog timeout. Heartbeat hợp lệ hủy nghi ngờ `WATCHDOG_SILENCE` (không hủy nghi ngờ do appHash/equivocation).
-- Watchdog kiểm tra mỗi `WATCHDOG_CHECK_INTERVAL_MS` (1000 ms, sàn 500 ms).
+- Watchdog kiểm tra mỗi `WATCHDOG_CHECK_INTERVAL_MS` (1000 ms, sàn 500 ms). v3.1 (T-60): watchdog chỉ khởi động lần nghi ngờ đầu (không còn RE-FIRE / trần `view + 8`); mỗi nhịp cũng bật / tắt timer tiến triển (§8.4).
+- **Heartbeat chỉ chứng minh Primary còn sống, không chứng minh Primary làm việc** (v3.1, O-27): Primary gửi heartbeat nhưng không đề xuất trong khi backup có giao dịch chờ vẫn bị thay nhờ timer tiến triển (`REQUEST_TIMEOUT`), heartbeat không huỷ được timer này.
 - Cấu hình qua env `PBFT_HEARTBEAT_INTERVAL_MS`, `PBFT_WATCHDOG_TIMEOUT_MS`, `PBFT_WATCHDOG_CHECK_INTERVAL_MS`.
 
 ### 8.9 Đồng bộ chuỗi (append-only)
@@ -632,6 +677,32 @@ Khối đã commit không bao giờ bị thay. `_finalizeCommittedBlock()` là c
 **`NEW_BLOCK` qua gossip (v3.1, O-07):** `PBFTNode.handleNewBlock` không nối khối nhận được. Trước đây khối được nối nếu `validateSingleBlock(…,'pbft')` qua, mà hàm này chỉ đếm `commitProofs`; khối được thêm không qua `finalizeBlock`, nên `POST /gossip/blocks` chèn được khối giả. Giờ khối có `index` ≥ độ dài chuỗi local chỉ kích hoạt `_catchUpFromPeers()`, tức đường 1–2 ở trên.
 
 **Khóa node (v3.1, O-02):** khóa ECDSA của node được lưu ở `data/<nodeId>/node-key.json` (`_loadOrCreateNodeKey`) và dùng lại khi khởi động. Nhờ đó `commitProofs` node đã ký trước khi khởi động lại vẫn verify được lúc sync. File bị `.gitignore`. Giới hạn: khóa riêng lưu dạng PEM rõ, chưa mã hóa.
+
+**Trạng thái an toàn lưu bền (v3.1, O-22):** `data/<nodeId>/consensus-state.json` (bị `.gitignore`) giữ `view`, `sequence`, khoá A2 (khối + prepared cert), phiếu cuối đã ký theo loại (`lastSigned`: PRE-PREPARE / PREPARE / COMMIT → `{view, sequence, blockHash}`) và NEW-VIEW của view hiện tại. Cơ sở: Castro & Liskov 1999 §4.2 (replica không lỗi không gửi 2 phiếu mâu thuẫn cùng view, sequence) và §4.5.1 (replica trung thực mang tập P vào VIEW-CHANGE); bài báo không bàn khôi phục sau lỗi, node quên trạng thái bị tính là node lỗi.
+
+| Điểm | Hành vi | Code |
+|---|---|---|
+| Ghi trước khi gửi | `propose` (PRE-PREPARE), `onPrePrepare` (PREPARE), `_evaluatePrepare` (khoá + COMMIT): kiểm tra `_canSign` → ghi `lastSigned` → `_persist()` → **rồi mới** gửi. Ghi lỗi → không gửi phiếu (`PERSIST_FAILED`, propose ném lỗi). `_enterView` cũng ghi (view + NEW-VIEW); lỗi ở đây chỉ ảnh hưởng liveness | `PBFTService._persist`, `_canSign`, `_recordSigned` |
+| Chặn ký mâu thuẫn | Cùng (view, sequence) khác digest, hoặc vị trí lùi so với phiếu đã ký → từ chối (`CONFLICTS_WITH_SIGNED_VOTE`) | `_canSign` |
+| Ghi atomic | File tạm cùng thư mục → `fsync` → `rename` → `fsync` thư mục (Windows bỏ qua bước cuối). Đồng bộ để chắc chắn dữ liệu đã trên đĩa trước khi gửi | `utils/helper.js` `writeFileAtomicSync`; `BlockchainStorage.saveConsensusStateSync` |
+| Nạp khi khởi động | Trong constructor `PBFTNode`, trước khi xử lý thông điệp: `loadConsensusStateSync` → `restorePersistentState`. Không có file → node mới. **File hỏng → dừng khởi động** (không chạy tiếp với trạng thái trống). File của node khác → dừng. `sequence` không lùi dưới phiếu đã ký nên Primary khởi động lại không đề xuất trùng | `PBFTNode` constructor, `PBFTService.restorePersistentState` |
+| Phân tầng | L2 chỉ gọi callback `onPersistState` (do PBFTNode gắn), không import L1 → không thêm cạnh | `setCallbacks` |
+
+**Lưu trữ dữ liệu của node (v3.1):** dữ liệu sổ cái nằm trong SQLite (T-57, 2026-10-24, `better-sqlite3`); khóa và trạng thái đồng thuận là file JSON ghi atomic qua `src/utils/helper.js` (O-19 / O-21 / O-22). `better-sqlite3` là package ngoài, analyzer chỉ đếm import nội bộ → vẫn 46 module (39 cạnh lúc đó; 38 từ D2).
+
+| Dữ liệu | Lưu ở | Ghi | Đọc khi khởi động |
+|---|---|---|---|
+| Chuỗi khối | `chain.db`, bảng `blocks(idx, hash, data)` — mỗi khối một dòng | 1 transaction mỗi lần lưu: chỉ ghi khối mới + khối đỉnh cũ (có thể vừa được bổ sung trường ngoài hash, vd. `appHash`) + dòng có hash khác; chuỗi ngắn đi thì xoá dòng thừa. O(1) với chuỗi chỉ nối thêm | `SELECT … ORDER BY idx` |
+| state, mempool, wallets, nodes | `chain.db`, bảng `kv(key, value)` | `INSERT OR REPLACE` | Chưa có → mặc định như trước |
+| — | `chain.db` | `journal_mode = WAL`, `synchronous = FULL`: mỗi transaction fsync khi commit (bền như bản ghi atomic O-19) | Mở DB chạy `quick_check`; DB hỏng (`SQLITE_CORRUPT` / `SQLITE_NOTADB`) → đổi tên `chain.db*` thành `.corrupt-<thời điểm>`, log lỗi, tạo DB rỗng → node đồng bộ lại chuỗi từ peer (qua commit certificate) |
+| File JSON của bản trước T-57 (`blocks.json`, `mempool.json`, `state.json`, `wallets.json`, `nodes.json`) | — | — | Lần mở đầu: nhập vào `chain.db` nếu bảng còn trống, đổi tên `<file>.migrated`; JSON hỏng → `.corrupt-*`, không nhập |
+| `consensus-state.json` (O-22) | File | `writeFileAtomicSync` (đồng bộ, trước khi gửi phiếu) | Hỏng → node **dừng** (không cách ly, vì chạy tiếp với trạng thái trống là lỗi O-22). Để riêng khỏi `chain.db` vì chính sách hỏng khác nhau: sổ cái lấy lại được từ peer, khoá / phiếu đã ký thì không |
+| `node-key.json` | File | `writeFileAtomicSync`, quyền `0o600` | Như trước (O-02): không dùng được → đổi tên `.invalid-*`, sinh khóa mới |
+| Ví `<tên>.json`, `<tên>_stealth.json` (`WalletService`) | File | `writeFileAtomic` | Như trước |
+
+`Blockchain.addBlock` không còn tự lưu (O-20); mọi caller tự `await saveToStorage()`. `better-sqlite3` đồng bộ nên các lần ghi vào `chain.db` không chen nhau. Giới hạn còn lại: `blocks` và `kv('state')` ghi ở 2 lời gọi (2 transaction) — `state` chỉ là bản tóm tắt, chuỗi khối là nguồn duy nhất để dựng lại state (replay). `BlockchainStorage.close()` đóng DB (test, `clearAll`).
+
+Chi phí: mỗi node ghi đồng bộ 2 lần mỗi khối (PREPARE, COMMIT; Primary: PRE-PREPARE, COMMIT) và 1 lần mỗi lần đổi view; ghi chặn event loop trong lúc `fsync`. Xóa cả `data/<nodeId>/` vẫn làm node mất trạng thái (coi là node lỗi theo mô hình của bài báo).
 
 ### 8.10 Weighted Quorum – Weight Snapshot Pattern (tùy chọn)
 

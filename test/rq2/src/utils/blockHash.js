@@ -21,12 +21,15 @@ const crypto = require('crypto');
 /**
  * Tính SHA-256 digest của PBFT block data.
  *
- * Fields được hash (theo thứ tự cố định):
+ * Fields được hash (theo thứ tự cố định) — 8 trường:
  *   index, previousHash, merkleRoot, timestamp, transactions,
- *   weightSnapshot, weightSnapshotHeight, contractResults, lastAppHash, evidence
+ *   contractResults, lastAppHash, evidence
  *
  * v2.3: weightSnapshot + weightSnapshotHeight tham gia vào hash để đảm bảo
  *   mọi validator dùng cùng bảng weight khi tính quorum (PoC-BFT).
+ * v3.1 (D2, 2026-10-25): bỏ weightSnapshot + weightSnapshotHeight khỏi hash và khỏi khối — PoC-BFT tách khỏi
+ *   luồng đồng thuận. Bật lại PoC-BFT thì phải đưa hai trường trở lại đây (trước contractResults, giữ thứ tự cũ),
+ *   nếu không khối sẽ mang trường không được băm.
  * v2.3.1: contractResults tham gia vào hash — đảm bảo mọi validator
  *   đều independently verify contract output trước khi vote PREPARE.
  *   Nếu Primary tính sai contract output, hash sẽ không khớp với kết quả
@@ -41,8 +44,6 @@ const crypto = require('crypto');
  * @param {string}   [block.merkleRoot]
  * @param {number}   block.timestamp
  * @param {Array}    block.transactions
- * @param {Object|null} [block.weightSnapshot]
- * @param {number|null} [block.weightSnapshotHeight]
  * @param {Array|null}  [block.contractResults]       - contract outputs, tham gia hash từ v2.3.1
  * @returns {string} hex digest (64 chars)
  */
@@ -60,8 +61,6 @@ function computeBlockHash(block) {
         merkleRoot:          block.merkleRoot ?? '',
         timestamp:           block.timestamp,
         transactions:        block.transactions ?? [],
-        weightSnapshot:      block.weightSnapshot       ?? null,
-        weightSnapshotHeight: block.weightSnapshotHeight ?? null,
         contractResults,
         // 2026-10-17 (B1): lastAppHash nằm trong hash → được Primary ký (qua blockHash) và được
         //   2f+1 COMMIT xác nhận. Trước đây chỉ là trường rời của PRE-PREPARE, không được ký →

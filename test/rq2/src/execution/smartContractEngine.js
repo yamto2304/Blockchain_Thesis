@@ -113,6 +113,54 @@ class SmartContractEngine {
         }
         return results;
     }
+
+    /**
+     * v3.1 (O-28): kiểm MỘT giao dịch độc lập với trạng thái đã commit (dry-run, không ghi store).
+     * Dùng khi giao dịch vào mempool và khi kiểm lại mempool sau mỗi khối. Không phụ thuộc thứ tự giao dịch
+     * trong mempool → mọi node có cùng trạng thái cho cùng kết quả.
+     * Giao dịch không có contract → hợp lệ (pass-through như execute()).
+     * @param {Object} tx
+     * @returns {Promise<{ ok: boolean, reason?: string }>}
+     */
+    async checkTransaction(tx) {
+        if (!tx || !tx.txType || !this.registry.has(tx.txType)) return { ok: true };
+        try {
+            await this.execute(tx, null);
+            return { ok: true };
+        } catch (err) {
+            if (!(err instanceof ContractError)) throw err;
+            return { ok: false, reason: err.message };
+        }
+    }
+
+    /**
+     * v3.1 (O-28): chọn giao dịch cho khối mới — chạy thử tuần tự với overlay giống hệt executeBlock(), bỏ giao
+     * dịch lỗi (kể cả giao dịch xung đột với giao dịch đứng trước trong cùng khối). Danh sách `accepted` chạy lại
+     * bằng executeBlock() sẽ không ném lỗi. Dry-run, không ghi store.
+     * @param {Object[]} transactions - theo thứ tự ưu tiên (FIFO của mempool)
+     * @param {number} [limit] - số giao dịch tối đa được chọn; không truyền → không giới hạn
+     * @returns {Promise<{ accepted: Object[], rejected: Array<{ tx: Object, reason: string }> }>}
+     */
+    async selectExecutable(transactions, limit = Infinity) {
+        const pendingStates = new Map();
+        const accepted = [];
+        const rejected = [];
+        for (const tx of (transactions || [])) {
+            if (accepted.length >= limit) break;
+            if (!tx || !tx.txType || !this.registry.has(tx.txType)) { accepted.push(tx); continue; }
+            try {
+                const result = await this.execute(tx, pendingStates);
+                if (result.stateChange && result.stateChange.batteryId) {
+                    pendingStates.set(result.stateChange.batteryId, result.stateChange);
+                }
+                accepted.push(tx);
+            } catch (err) {
+                if (!(err instanceof ContractError)) throw err;
+                rejected.push({ tx, reason: err.message });
+            }
+        }
+        return { accepted, rejected };
+    }
 }
 
 module.exports = { SmartContractEngine, ContractError };

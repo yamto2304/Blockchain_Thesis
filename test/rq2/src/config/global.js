@@ -76,7 +76,9 @@ PBFT: {
     },
     // 2026-10-17: TẮT mặc định → quorum = 2f+1 phiếu khớp (theo paper, Sec. L2). Bật lại chỉ khi đã
     //   chốt công thức trọng số giới hạn trong tập validator và chặn trần mỗi node (xem
-    //   PBFTService._quorumCheck). Khi tắt, weightSnapshot vẫn được tính + kiểm tra nhưng không dùng cho quorum.
+    //   PBFTService._quorumCheck). v3.1 (D2, 2026-10-25): PoC-BFT tách khỏi luồng đồng thuận — không còn tính / ghi /
+    //   kiểm weightSnapshot (không node nào truyền CooperationService vào PBFTService). Cấu hình giữ lại để triển khai sau;
+    //   KNOWN_VALIDATORS bên dưới vẫn là danh sách validator của PBFT.
     WEIGHTED_QUORUM_ENABLED: false,
     WEIGHTED_QUORUM:       2/3,     // Quorum threshold thay vì 2f+1 count (chỉ khi WEIGHTED_QUORUM_ENABLED)
     WEIGHT_SNAPSHOT_DELAY: 10,      // v2.3: số block lag khi lấy snapshot (đảm bảo validators đồng thuận bảng weight)

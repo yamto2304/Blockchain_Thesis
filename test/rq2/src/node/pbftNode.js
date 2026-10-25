@@ -21,8 +21,12 @@ const path = require('path');
 const BlockchainNode = require('./blockchainNode');
 const PBFTService = require('../consensus/pbftService');
 const CryptoService = require('../service/cryptoService');
-const CooperationService = require('../service/cooperationService');
+// v3.1 (D2, 2026-10-25): PoC-BFT tách khỏi luồng đồng thuận — PBFTNode không import / không tạo CooperationService.
+//   Mã PoC-BFT giữ nguyên để triển khai lại sau (service/cooperationService.js, nhánh cooperationService trong
+//   PBFTService, _exchangeCSCertificates bên dưới). Bật lại: import + tạo + truyền vào PBFTService như trước, và đưa
+//   weightSnapshot / weightSnapshotHeight trở lại computeBlockHash (utils/blockHash.js).
 const { logInfo, logError, setLogLevel } = require('../utils/logger');
+const { writeFileAtomicSync } = require('../utils/helper'); // v3.1 (O-21): ghi node-key.json atomic
 const { PBFT: PBFT_CONFIG } = require('../config/global');
 const ContractRegistry = require('../execution/contractRegistry');
 const { SmartContractEngine } = require('../execution/smartContractEngine');
@@ -174,6 +178,8 @@ class PBFTNode extends BlockchainNode {
 			logInfo(`[PBFTNode] ExecutionEngine created successfully`);
 
 			this.blockchain.onBlocksRestored = (blocks) => this.executionEngine.rebuildState(blocks);
+			// v3.1 (O-28): giao dịch hợp đồng không thực thi được với trạng thái đã commit không vào mempool (CheckTx)
+			this.mempool.setTxChecker((tx) => this.executionEngine.checkTransaction(tx));
 
 		} catch (error) {
 			logError(`[PBFTNode] Failed to initialize Execution Layer:`, error.message);
@@ -185,18 +191,11 @@ class PBFTNode extends BlockchainNode {
 			logInfo(`[PBFTNode] Creating CryptoService...`);
 			this.cryptoServiceInstance = new CryptoService();
 
-			// 2026-08-30: CooperationService trước đây chưa từng được khởi tạo ở đây dù
-			//   pbftNode.js có nhiều chỗ đọc `this.cooperationService` (CS certificate
-			//   handoff, v.v.) — nghĩa là toàn bộ pipeline CS-based election/weighted quorum
-			//   trong pbftService.js luôn nhận cooperationService=null trên thực tế, bất kể
-			//   POC_BFT.KNOWN_VALIDATORS có được điền hay không. Khởi tạo thật ở đây để
-			//   nhánh CS-based election (_computePrimary trong pbftService.js) có hiệu lực.
-			logInfo(`[PBFTNode] Creating CooperationService...`);
-			this.cooperationService = new CooperationService({
-				nodeId,
-				cryptoService: this.cryptoServiceInstance,
-				blockchain: this.blockchain,
-			});
+			// v3.1 (D2, 2026-10-25): không tạo CooperationService và không truyền vào PBFTService — PoC-BFT tách khỏi
+			//   luồng đồng thuận (không tính / ghi / kiểm bảng trọng số ở mỗi khối, không trao đổi chứng chỉ CS lúc khởi
+			//   động: _exchangeCSCertificates chỉ chạy khi this.cooperationService có giá trị). Trước đây (từ 2026-08-30)
+			//   service được tạo ở đây và tiêm vào PBFTService.
+			this.cooperationService = null;
 
 			logInfo(`[PBFTNode] Creating PBFTService with executionInterface: ${!!this.executionEngine}`);
 			this.pbftService = new PBFTService({
@@ -206,7 +205,6 @@ class PBFTNode extends BlockchainNode {
 				viewTimeout: pbftConfig.viewTimeout ?? PBFT_CONFIG?.VIEW_TIMEOUT_MS ?? 5000,
 				executionInterface: this.executionEngine,
 				blockchain: this.blockchain,
-				cooperationService: this.cooperationService,
 			});
 			logInfo(`[PBFTNode] PBFTService created successfully`);
 
@@ -241,7 +239,18 @@ class PBFTNode extends BlockchainNode {
             },
             // 2026-10-17 (A1): nhận khối ở độ cao cao hơn đỉnh chuỗi local → đồng bộ từ peer
             onNeedSync: () => this._catchUpFromPeers(),
+            // v3.1 (O-18): ≥ f+1 validator đã ở view cao hơn → lấy NEW-VIEW của view đó từ peer
+            onNeedNewView: (view) => this._fetchNewViewFromPeers(view),
+            // v3.1 (O-22): ghi atomic trạng thái an toàn TRƯỚC khi gửi phiếu (ném lỗi → phiếu không được gửi)
+            onPersistState: (state) => this.storage.saveConsensusStateSync(state),
+            // v3.1 (T-60, O-27): backup "đang chờ yêu cầu" khi mempool còn giao dịch (đã qua CheckTx / recheck, O-28)
+            hasPendingRequests: () => (this.mempool?.transactions?.size || 0) > 0,
         });
+
+        // v3.1 (O-22): nạp view / khoá / phiếu đã ký trước khi xử lý thông điệp nào. File hỏng → dừng khởi động
+        //   (loadConsensusStateSync ném lỗi) thay vì chạy tiếp với trạng thái trống.
+        const savedConsensusState = this.storage.loadConsensusStateSync();
+        if (savedConsensusState) this.pbftService.restorePersistentState(savedConsensusState);
 
         // v3.1 (fix O-02): dùng lại khóa đã lưu thay vì sinh mới mỗi lần khởi động
         const keyPair = this._loadOrCreateNodeKey();
@@ -269,9 +278,7 @@ class PBFTNode extends BlockchainNode {
         // state chỉ đổi qua f_commit, gọi từ một chỗ duy nhất trong composition root.
         this.blockchain.onSyncedBlock = async (block) => {
             await this._finalizeCommittedBlock(block);
-            if (Array.isArray(block.transactions) && block.transactions.length > 0) {
-                await this.mempool.removeMinedTransactions(block.transactions.map(tx => tx.hash));
-            }
+            await this._updateMempoolAfterCommit(block);
         };
 
         // ── Byzantine mode ───────────────────────────────────────────────────────
@@ -431,6 +438,10 @@ class PBFTNode extends BlockchainNode {
                         break;
                     case 'VIEW-CHANGE':
                         this.pbftService.onViewChange(message, senderPubKey);
+                        break;
+                    case 'NEW-VIEW':
+                        // v3.1 (O-18): Castro & Liskov 1999 §4.4 — vào view mới khi NEW-VIEW hợp lệ
+                        this.pbftService.onNewView(message, senderPubKey);
                         break;
                     case 'HEARTBEAT':
                         // RQ6: HEARTBEAT from Primary → reset liveness.
@@ -592,8 +603,9 @@ class PBFTNode extends BlockchainNode {
 		}
 		const keyPair = this.cryptoServiceInstance.generateKeyPair();
 		try {
-			fs.mkdirSync(this.storage.dataPath, { recursive: true });
-			fs.writeFileSync(keyFile, JSON.stringify({ nodeId: this.nodeId, publicKey: keyPair.publicKey, privateKey: keyPair.privateKey }), { mode: 0o600 });
+			// v3.1 (O-21): ghi atomic — crash giữa lúc ghi không để lại file cụt (trước đây file cụt bị đổi tên
+			//   .invalid-* và node sinh khóa mới, làm commitProofs cũ không verify được)
+			writeFileAtomicSync(keyFile, JSON.stringify({ nodeId: this.nodeId, publicKey: keyPair.publicKey, privateKey: keyPair.privateKey }), { mode: 0o600 });
 			logInfo(`[PBFTNode] ${this.nodeId}: generated new node key, saved to ${keyFile}`);
 		} catch (err) {
 			logError(`[PBFTNode] ${this.nodeId}: cannot persist node key (${err.message}); key valid only for this run`);
@@ -800,7 +812,14 @@ class PBFTNode extends BlockchainNode {
 
         // 2026-10-17 fix: (1) lấy giao dịch theo FIFO và bỏ giao dịch đã commit;
         // (2) createPBFTBlock không đào PoW — block.hash = digest PBFT, gán trong propose().
-        const txs = this._selectTransactionsForBlock(10);
+        // v3.1 (O-28): chỉ đưa vào khối giao dịch thực thi được (chạy thử tuần tự như processProposal); giao dịch
+        //   lỗi bị bỏ khỏi khối để không làm cả khối bị loại. Trước đây một giao dịch hỏng ở đầu mempool chặn mọi
+        //   lần đề xuất. Số giao dịch tối đa mỗi khối giữ nguyên 10.
+        const txs = await this._selectExecutableTransactions(10);
+        if (txs.length === 0 && !this.pbftService.hasPendingReproposal()) {
+            logInfo(`[PBFTNode] ${this.nodeId}: no executable transaction in mempool — not proposing`);
+            return null;
+        }
         const block = this.blockchain.createPBFTBlock(txs);
         block.proposer = this.nodeId;
 		block.createdAt = Date.now();
@@ -829,6 +848,23 @@ class PBFTNode extends BlockchainNode {
     }
 
     /**
+     * v3.1 (O-28): tối đa `limit` giao dịch thực thi được, theo thứ tự FIFO — ExecutionEngine chạy thử tuần tự
+     * (PrepareProposal của CometBFT), bỏ giao dịch lỗi hoặc xung đột với giao dịch đứng trước trong cùng khối.
+     * Giao dịch bị bỏ vẫn ở mempool: nếu không còn thực thi được với trạng thái đã commit thì bước kiểm lại sau
+     * commit (`_updateMempoolAfterCommit`) loại nó ở mọi node.
+     * @param {number} limit
+     * @returns {Promise<Object[]>}
+     */
+    async _selectExecutableTransactions(limit) {
+        const candidates = this._selectTransactionsForBlock(this.mempool?.transactions?.size || 0);
+        const { accepted, rejected } = await this.executionEngine.selectExecutableTransactions(candidates, limit);
+        for (const r of rejected) {
+            logInfo(`[PBFTNode] ${this.nodeId}: leaving transaction ${String(r.tx?.hash).slice(0, 16)}… out of the block (${r.reason})`);
+        }
+        return accepted;
+    }
+
+    /**
      * Chỗ gọi f_commit DUY NHẤT (C2 của paper: "the single authorised commit call site resides in the
      * composition root"). Dùng chung cho khối commit qua PBFT (_handlePBFTCommit) và khối nhận qua sync
      * (Blockchain.onSyncedBlock) — 2026-10-17. Thêm đường commit mới thì gọi hàm này, không gọi
@@ -837,6 +873,19 @@ class PBFTNode extends BlockchainNode {
      */
     async _finalizeCommittedBlock(block) {
         return this.executionEngine.finalizeBlock(block, block.contractResults || []);
+    }
+
+    /**
+     * Sau khi một khối được commit (qua PBFT hoặc sync): bỏ giao dịch đã lên chuỗi khỏi mempool, rồi kiểm lại các
+     * giao dịch còn lại với trạng thái mới (v3.1, O-28) — giao dịch không còn thực thi được (vd. pin vừa được người
+     * khác thuê trong khối này) bị loại ở MỌI node, nên mempool các node không lệch nhau.
+     * @param {Object} block
+     */
+    async _updateMempoolAfterCommit(block) {
+        if (Array.isArray(block.transactions) && block.transactions.length > 0) {
+            await this.mempool.removeMinedTransactions(block.transactions.map(tx => tx.hash));
+        }
+        await this.mempool.recheck();
     }
 
     /**
@@ -876,6 +925,36 @@ class PBFTNode extends BlockchainNode {
     }
 
     /**
+     * v3.1 (O-18): lấy NEW-VIEW (view ≥ `view`) từ peer qua GET /pbft/new-view. NEW-VIEW tự kiểm chứng
+     * (chữ ký Primary + V gồm q VIEW-CHANGE có chữ ký) nên lấy từ peer nào cũng được; onNewView kiểm tra đầy đủ.
+     * PBFTService chỉ gửi một yêu cầu mỗi lúc (_requestNewView).
+     * @param {number} view
+     * @returns {Promise<boolean>} true nếu đã vào view mới
+     */
+    async _fetchNewViewFromPeers(view) {
+        const peers = (this.gossipService.getPeers ? this.gossipService.getPeers() : (this.gossipService.nodes || []))
+            .filter(p => !this._isSelfPeer(p)); // v3.1 (O-12)
+        for (const peer of peers) {
+            try {
+                const res = await fetch(`${peer.url || peer}/pbft/new-view`);
+                if (!res.ok) continue;
+                const msg = (await res.json())?.newView;
+                if (!msg || !Number.isInteger(msg.newView) || msg.newView < view) continue;
+                const senderPubKey = await this._ensureSenderKey(msg.senderId);
+                const r = this.pbftService.onNewView(msg, senderPubKey);
+                if (r.accepted) {
+                    logInfo(`[PBFTNode] ${this.nodeId}: entered view ${msg.newView} with NEW-VIEW from ${peer.url || peer}`);
+                    return true;
+                }
+                logError(`[PBFTNode] ${this.nodeId}: NEW-VIEW from ${peer.url || peer} rejected: ${r.reason}`);
+            } catch (err) {
+                logError(`[PBFTNode] ${this.nodeId}: fetching NEW-VIEW from ${peer.url || peer} failed:`, err.message);
+            }
+        }
+        return false;
+    }
+
+    /**
      * Callback khi PBFTService commit một block.
      */
     async _handlePBFTCommit(block) {
@@ -910,9 +989,7 @@ class PBFTNode extends BlockchainNode {
 
             // 2026-10-17 fix: trước đây gọi this.mempool.removeTransactions — hàm KHÔNG tồn tại trên
             // SortedMempool, nên giao dịch đã commit không bao giờ rời mempool và bị đề xuất lại.
-            if (Array.isArray(block.transactions) && block.transactions.length > 0) {
-                await this.mempool.removeMinedTransactions(block.transactions.map(tx => tx.hash));
-            }
+            await this._updateMempoolAfterCommit(block);
 
             logInfo(`[PBFTNode] Block ${block.index} committed to chain`);
         } catch (error) {

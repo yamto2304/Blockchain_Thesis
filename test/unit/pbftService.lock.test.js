@@ -31,7 +31,16 @@ function makeService(nodeId, blocks = [GENESIS]) {
     services.push(svc);
     return { svc, sent, needSync: () => needSync };
 }
-test.after(() => services.forEach(s => s._stopViewChangeTimer()));
+test.after(() => services.forEach(s => { s._stopViewChangeTimer(); s._stopNewViewTimer(); }));
+
+/** v3.1 (O-18): Primary `primaryId` của `newView` nhận các VIEW-CHANGE `vcs` và gửi NEW-VIEW (Castro & Liskov 1999 §4.4). */
+function newViewFrom(primaryId, newView, vcs) {
+    const p = makeService(primaryId);
+    for (const vc of vcs) p.svc.onViewChange(vc, keys[vc.senderId].publicKey);
+    const nv = p.sent.find(m => m.type === 'NEW-VIEW' && m.newView === newView);
+    assert.ok(nv, `primary ${primaryId} phải gửi NEW-VIEW cho view ${newView}`);
+    return { ...p, nv };
+}
 
 function signedPrePrepare(block, { view = 0, sequence = 1, senderId = '1' } = {}) {
     const blockHash = computeBlockHash(block);
@@ -114,7 +123,10 @@ test('A2: VIEW-CHANGE mang khối đang khoá (digest nằm trong phần ký)', 
 
 test('A2: node đang khoá X từ chối khối Y khác ở cùng độ cao trong view mới', async () => {
     const { svc } = await preparedOnX('3');
-    for (const id of ['1', '2', '4']) svc.onViewChange(signedViewChange(1, id), keys[id].publicKey);
+    // V không chứa VIEW-CHANGE của '3' → O rỗng, Primary được đề xuất khối mới; khoá vẫn chặn Y (lớp bảo vệ thứ hai)
+    const { nv } = newViewFrom('2', 1, [signedViewChange(1, '1'), signedViewChange(1, '4')]);
+    assert.equal(nv.o, null);
+    assert.equal(svc.onNewView(nv, keys['2'].publicKey).accepted, true);
     assert.equal(svc.view, 1);
     const r = await svc.onPrePrepare(signedPrePrepare({ ...Y }, { view: 1, sequence: 2, senderId: '2' }), keys['2'].publicKey, keys['3'].privateKey);
     assert.equal(r.reason, 'LOCKED_ON_OTHER_BLOCK');
@@ -125,19 +137,17 @@ test('A2: Primary mới đề xuất lại đúng khối X (nhận qua VIEW-CHAN
     locked.svc.startViewChange(undefined, 1, 'WATCHDOG_SILENCE');
     const vcFrom3 = locked.sent.find(m => m.type === 'VIEW-CHANGE');
 
-    // Primary của view 1 là '2' — chưa từng thấy X
-    const p = makeService('2');
-    p.svc.onViewChange(vcFrom3, keys['3'].publicKey);
-    p.svc.onViewChange(signedViewChange(1, '4'), keys['4'].publicKey);
-    p.svc.startViewChange(undefined, 1, 'WATCHDOG_SILENCE');
+    // Primary của view 1 là '2' — chưa từng thấy X; có 2f VIEW-CHANGE của node khác → gửi NEW-VIEW, O = X
+    const p = newViewFrom('2', 1, [vcFrom3, signedViewChange(1, '4')]);
     assert.equal(p.svc.view, 1);
+    assert.equal(p.nv.o.blockHash, locked.xHash);
     assert.equal(p.svc.hasPendingReproposal(), true);
 
     const msg = await p.svc.propose({ index: 1, previousHash: 'G', transactions: [{ hash: 'tx-NEW' }], timestamp: 9 }, keys['2'].privateKey, null);
     assert.equal(msg.blockHash, locked.xHash, 'đề xuất lại đúng X, không phải khối mới');
     assert.ok(msg.justification);
 
-    for (const id of ['1', '2', '4']) locked.svc.onViewChange(signedViewChange(1, id), keys[id].publicKey);
+    assert.equal(locked.svc.onNewView(p.nv, keys['2'].publicKey).accepted, true);
     const r = await locked.svc.onPrePrepare(msg, keys['2'].publicKey, keys['3'].privateKey);
     assert.equal(r.accepted, true);
 });
@@ -153,10 +163,11 @@ test('A2: node khoá khối cũ được mở khoá khi PRE-PREPARE kèm prepare
         prePrepare: { senderId: '2', signature: sign({ type: 'PRE-PREPARE', view: 1, sequence: 2, blockHash: yHash }, '2') },
         prepares: ['1', '4'].map(id => ({ senderId: id, signature: sign({ type: 'PREPARE', view: 1, sequence: 2, blockHash: yHash }, id) })),
     };
-    for (const v of [1, 2]) for (const id of ['1', '2', '4']) locked.svc.onViewChange(signedViewChange(v, id), keys[id].publicKey);
-    assert.equal(locked.svc.view, 2);
-    // Primary view 2 = '3'? (2 % 4 = idx 2 = '3') → dùng view 5 (idx 1 = '2') cho gọn: chuyển tiếp lên view 5
-    for (const v of [3, 4, 5]) for (const id of ['1', '2', '4']) locked.svc.onViewChange(signedViewChange(v, id), keys[id].publicKey);
+    // v3.1 (O-18): NEW-VIEW cho view 5 (Primary idx 1 = '2'); V có VIEW-CHANGE của '1' mang cert Y (view 1)
+    //   → O = Y; node khoá X (view 0) vào view 5 qua NEW-VIEW
+    const { nv } = newViewFrom('2', 5, [signedViewChange(5, '1', certY), signedViewChange(5, '4')]);
+    assert.equal(nv.o.blockHash, yHash);
+    assert.equal(locked.svc.onNewView(nv, keys['2'].publicKey).accepted, true);
     assert.equal(locked.svc.view, 5);
     const pp = signedPrePrepare(yBlock, { view: 5, sequence: 3, senderId: '2' });
     pp.justification = certY;

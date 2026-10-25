@@ -3,17 +3,18 @@
 **Mục tiêu:**
 1. Sửa các vấn đề còn mở O-01…O-15 trong [`docs/project-docs/technicalPointImportant.md`](../../docs/project-docs/technicalPointImportant.md).
 2. Chuẩn bị bộ thực nghiệm bổ sung theo [`Bo-sung-thuc-nghiem.md`](Bo-sung-thuc-nghiem.md).
+3. (Bổ sung 2026-10-21 … 24) Xử lý nhận xét phản biện về PBFT và lưu trữ: NEW-VIEW (O-18), lưu trạng thái đồng thuận (O-22), liveness §4.5.2 / §6.1 (O-26, O-27), giao dịch "đầu độc" (O-28), lưu trữ atomic → SQLite (O-19 … O-21, T-57). Tổng hợp cho paper: [`cap-nhat-paper-v3.1.md`](cap-nhat-paper-v3.1.md).
 
 **Phiên bản trước:** v3.0 (commit `2719f1d`)
 **Ngày:** 2026-10-18
-**Cập nhật lần cuối:** 2026-10-18
+**Cập nhật lần cuối:** 2026-10-24
 
 ---
 
 ## Bước 0 — Yêu cầu
 
 - [x] **T-01** Chuyển `Bo-sung-thuc-nghiem.docx` sang [`Bo-sung-thuc-nghiem.md`](Bo-sung-thuc-nghiem.md) (đủ 11 mục, phụ lục A, 14 bảng).
-- [x] **T-02** Ghi các phần cần netem để chạy ở máy khác: [`netem-runs.md`](netem-runs.md) (E5, E6, B2, PF-2; yêu cầu máy; checklist mỗi lần chạy; những gì cần mang về).
+- [x] **T-02** Ghi các phần cần netem để chạy ở máy khác: [`netem-runs.md`](../phase2/netem-runs.md) (E5, E6, B2, PF-2; yêu cầu máy; checklist mỗi lần chạy; những gì cần mang về).
 - [x] **T-03** Chốt 6 điểm lệch giữa tài liệu thực nghiệm và code (ghi chú ngay trong [`Bo-sung-thuc-nghiem.md`](Bo-sung-thuc-nghiem.md)):
   - [x] 39 cạnh: Bảng 2 sửa 38 → 39, kèm danh sách đủ 39 cạnh (cạnh thêm số 25: `node/pbftNode → service/cooperationService`); chú thích trong `test/rq2/analyzer.js`.
   - [x] "Ngưỡng weighted 2/3" ở Phụ lục A thuộc PoC-BFT: giữ nguyên, ghi chú PoC mới ở dạng khung, chưa triển khai.
@@ -72,7 +73,7 @@ Không sửa:
 - [x] **T-21** `test/rq2/c4_scenario_runner.js` (bản sao tạm): 19/19 kịch bản, DDR 1.000, FPR 0.000.
 - [x] **T-22** `test/rq1/mutation_runner_real.js` (bản sao tạm): 6/6 khớp kỳ vọng.
 - [x] **T-23** `test/rq3/rq3_overhead.js` (bản sao tạm): PASS (0,39 ms/block; worst-case 0,69 ms so với ngân sách 10 ms).
-- [ ] **T-24** Build và chạy cụm Docker từ `test/docker-cluster/`. Cần máy có netem, xem [`netem-runs.md`](netem-runs.md).
+- [ ] **T-24** Build và chạy cụm Docker từ `test/docker-cluster/`. Cần máy có netem, xem [`netem-runs.md`](../phase2/netem-runs.md).
 
 ## Bước 4 — Tài liệu
 
@@ -146,7 +147,7 @@ Mã thực nghiệm mới nằm ở `test/experiments/`. Kết quả mỗi lần
   - M4 dùng lời gọi `this.exec._computeStateRoot()`. Nếu dùng `applyStateChange` thì C2 (write-set) cũng kích hoạt.
   - Chiến dịch 30 mutant trên mã thật (10 cạnh đi lên, 10 caller trái phép, 10 import L2→L3; seed `1792314549030`): **30/30 = 100 %** (ngưỡng ≥ 90 %), 30/30 quy đúng tệp bị tiêm. Chạy lại cùng seed cho kết quả giống hệt.
 - [ ] **T-33** E3: để sau (theo user). Cần 3 codebase, bộ tách import cho Go (máy chưa có Go), hai người gán lớp.
-- [ ] **T-34** E5, E6, B2 trên máy có netem, xem [`netem-runs.md`](netem-runs.md). Máy Windows này không chạy được.
+- [ ] **T-34** E5, E6, B2 trên máy có netem, xem [`netem-runs.md`](../phase2/netem-runs.md). Máy Windows này không chạy được.
   - Đã chuẩn bị: `preflight.ps1` (T-28).
   - Còn thiếu: cách dừng nút đúng 3 vị trí của E6 (giữa vòng, giữa hai vòng, mempool rỗng); chưa viết vì không chạy thử được trên máy này.
 
@@ -166,3 +167,63 @@ Mã thực nghiệm mới nằm ở `test/experiments/`. Kết quả mỗi lần
 - [x] **T-35** `git add test/docker-cluster/package-lock.json` (đã bỏ ignore ở T-15).
 - [ ] **T-36** Commit thay đổi v3.1.
 - [x] **T-38** Quyết định O-17: user chọn tách test → đã tách, C5 = 0 (xem O-17).
+
+## Bước 8 — NEW-VIEW (O-18, 2026-10-21)
+
+Nguồn: Castro & Liskov 1999, OSDI '99 (`docs/refer-docs/bfs.pdf`) §4.4, §4.5.1, §4.5.2. Kế hoạch đánh giá: S (ghi atomic, O-19…O-21) → P (lưu trạng thái đồng thuận, O-22) → N (NEW-VIEW); user chọn làm N trước, S/P để sau.
+
+- [x] **T-39** NEW-VIEW: checkpoint + prepared cert trong VIEW-CHANGE, primary gửi {V, O}, backup tự tính lại O, §4.5.1, timer §4.5.2, bắt kịp view qua `GET /pbft/new-view`; sửa kèm O-23 (`block.view`/`sequence` theo PRE-PREPARE). File: `consensus/pbftService.js`, `node/pbftNode.js`, `routes/pbft.js`.
+- [x] **T-40** Test: thêm `pbftService.newView.test.js` (17); cập nhật 3 test `pbftService.lock.test.js`, 4 test `pbftService.viewSync.test.js` theo hành vi mới. `npm test`: **104 / 104 pass**.
+- [x] **T-41** Đồng bộ `test/rq2/src/` = `src/` (`diff -rq` không khác). Không thêm import → vẫn 39 cạnh.
+- [x] **T-42** Chạy 4 node thật (bản sao tạm): kill primary → NEW-VIEW → view 1, commit tiếp; node khởi động lại lấy NEW-VIEW từ peer và bắt kịp chuỗi.
+- [x] **T-43** Tài liệu: `architecture.md` §8.1/§8.3/§8.4/§8.5 + cây test, `api_reference.md` (`POST /pbft/view-change`, `GET /pbft/new-view`), `data-flow-diagrams.md` §2.2, `project_design_report.md` (changelog), `technicalPointImportant.md` (O-18, O-23, Vấn đề A).
+- [ ] **T-44** Chạy lại thực nghiệm view-change trên cụm Docker (E6, kill-primary) để đo độ trễ đổi view mới (thêm 1 bước NEW-VIEW). Cần máy có netem.
+- [x] **T-45** Ghi atomic (O-19, O-20, O-21): `utils/helper.js` (`writeFileAtomic` có hàng đợi theo file, `writeFileAtomicSync`, `readJsonOrQuarantine`); `BlockchainStorage` ghi / đọc mọi file JSON qua helper, file hỏng bị cách ly `.corrupt-*`; bỏ lần lưu không `await` trong `Blockchain.addBlock`; `node-key.json` và file ví ghi atomic. File: `utils/helper.js`, `core/blockchainStorage.js`, `core/blockchain.js`, `node/pbftNode.js`, `service/walletService.js`. Test: `helper.atomicWrite.test.js` (4), `blockchainStorage.atomicWrite.test.js` (3); `npm test` **123 / 123**. Analyzer (bản sao tạm): 46 module, 39 cạnh, C1–C3 PASS. Chạy 4 node: `blocks.json` bị cắt cụt → node cách ly file, đồng bộ lại từ peer, cùng hash đỉnh với cụm.
+- [x] **T-46** O-22 (user chọn cách A): lưu view, sequence, khoá, `lastSigned`, NEW-VIEW vào `data/<id>/consensus-state.json` (ghi atomic, trước khi gửi phiếu); `_canSign` chặn ký mâu thuẫn; nạp lại lúc khởi động, file hỏng → dừng. File: `consensus/pbftService.js`, `core/blockchainStorage.js`, `node/pbftNode.js`, `.gitignore`. Test: `pbftService.persistState.test.js` (8, gồm 2 test tái hiện lỗi), `blockchainStorage.consensusState.test.js` (4); `npm test` **116 / 116**. `test/rq2/src` đồng bộ; import mới duy nhất là `fs` (built-in) → vẫn 39 cạnh. Chạy 4 node: backup khởi động lại ở view 1 nạp view/khoá/NEW-VIEW từ đĩa và commit tiếp cùng cụm.
+
+## Bước 9 — PBFT còn thiếu so với Castro & Liskov 1999 (rà 2026-10-22)
+
+Nguồn: `docs/refer-docs/bfs.pdf`. Rà từng mục §4.1–§6.1 trên mã sau Bước 8. **2026-10-24:** đánh giá nhận xét review và kế hoạch chi tiết cho T-47, T-49, T-50, T-52 + vấn đề mới O-26, O-27 ở [`cap-nhat-paper-v3.1.md` — Phụ lục A](cap-nhat-paper-v3.1.md).
+
+| Task | Thiếu gì (mục bài báo) | Hậu quả | Cần quyết định |
+|---|---|---|---|
+| **T-47** | Water mark h < n ≤ H cho `sequence` của PRE-PREPARE (§4.2) — **O-24** | Primary Byzantine gửi `sequence` rất lớn → cả cụm bị đẩy theo, phiếu sau có thể bị chặn tới lần đổi view kế | Chọn k (H = h + k). Bài báo: k = 200 với checkpoint mỗi 100 yêu cầu (§4.3); thực nghiệm §7.1: 256 với checkpoint mỗi 128 |
+| ✅ **T-48** | Timeout 2T khi chờ NEW-VIEW + quy tắc f+1 VIEW-CHANGE (§4.5.2) | Đổi view hội tụ chậm khi mạng chập chờn hoặc chỉ vài node nghi Primary | **Xong 2026-10-22:** `_startNewViewTimer` nhân đôi T (`_newViewTimeoutMs`, về `viewTimeout` khi commit); `_maybeJoinViewChange` (≥ f+1 VIEW-CHANGE của node khác → gửi cho view nhỏ nhất, `F_PLUS_ONE_JOIN`). Nhân đôi chỉ áp cho timer chờ NEW-VIEW. Test `pbftService.viewChangeLiveness.test.js` (6); `npm test` 129 / 129; `test/rq2/src` đồng bộ. Chạy 4 node: kill Primary → node 2, 3 VIEW-CHANGE do watchdog, node 4 tham gia ngay theo f+1 (trước khi watchdog của nó hết hạn); mỗi node chỉ 1 lần bắt đầu đổi view, không đổi view thừa; 4 node cùng hash đỉnh |
+| ✅ **T-49** (phần VIEW-CHANGE, xong ở T-60) | Gửi lại VIEW-CHANGE tới khi có NEW-VIEW; gửi lại thông điệp mất bằng NACK (§6.1) — NACK chưa làm | Gossip không đảm bảo tới nơi; mất gói chỉ phục hồi qua timeout → view kế | Chu kỳ gửi lại (bài báo không ghi số) |
+| **T-50** | Ngừng nhận thông điệp của view v sau khi gửi VIEW-CHANGE (§4.4) | Đang lệch có chủ đích để heartbeat huỷ được báo động giả; an toàn do khoá A2 giữ | Có đổi cơ chế huỷ báo động giả không |
+| **T-51** | Checkpoint / GC (§4.3): thông điệp CHECKPOINT, stable checkpoint, cắt log theo checkpoint | Log dọn theo cửa sổ 10 sequence tự đặt; commit certificate của khối đang đóng vai checkpoint | Dùng chung tham số với T-47; khối lượng lớn nhất |
+| **T-52** | Evidence on-chain cho NEW-VIEW sai | NEW-VIEW sai chỉ bị từ chối, không có bằng chứng như equivocation | Evidence phải mang cả NEW-VIEW (nặng) |
+| **T-53** | Client chờ f+1 reply giống nhau (§4.1) | Ví / API đọc từ 1 node → node Byzantine trả kết quả sai được | Ngoài phạm vi L2; hướng thay thế: client tự kiểm `commitProofs` |
+
+Có trong bài báo nhưng không cần làm: tối ưu §5 (MAC, thực thi tạm, read-only) — chỉ là hiệu năng; proactive recovery — thuộc bài TOCS 2002; §4.6 (giá trị không tất định do Primary chọn) — đã kiểm, `block.timestamp` không dùng khi thực thi.
+
+Ngoài PBFT:
+
+| Task | Việc | Ghi chú |
+|---|---|---|
+| **T-54** | Kiểm tra hash / liên kết từng khối của `blocks.json` khi khởi động | Nhỏ, không cần số mới (commitProofs chưa verify được lúc khởi động vì chưa có public key của peer) |
+| ~~**T-55**~~ | ~~`blocks.json` dạng append-only (JSONL)~~ | Thay bằng T-57 (SQLite, mỗi khối một dòng) |
+| **T-56** | Đo chi phí fsync của O-22 trên 4 node local (độ trễ commit trước / sau) | Không cần netem; số liệu cho paper |
+
+Thứ tự đề xuất: T-48 → T-47 (chờ k) → T-56.
+
+## Bước 10 — Lưu trữ SQLite (góp ý phản biện, 2026-10-24)
+
+- [x] **T-57** Dữ liệu sổ cái chuyển từ file JSON sang SQLite (`better-sqlite3` 13.0.3; user chọn sau khi so với Lowdb). `data/<id>/chain.db`: bảng `blocks(idx, hash, data)` (mỗi khối một dòng, lưu O(1)), `kv(key, value)` (state, mempool, wallets, nodes); `journal_mode = WAL`, `synchronous = FULL`; `quick_check` khi mở, DB hỏng → `.corrupt-*` + DB rỗng; nhập file JSON cũ một lần (`.migrated`). `consensus-state.json`, `node-key.json`, ví giữ là file JSON atomic. API `BlockchainStorage` giữ nguyên (thêm `close()`, `databaseFile()`). File: `core/blockchainStorage.js`, `package.json`, `test/docker-cluster/package.json` + lock, `.gitignore`. Test: `blockchainStorage.sqlite.test.js` (8) thay `blockchainStorage.atomicWrite.test.js` (3); `npm test` **134 / 134** (Node 22.23.4). Analyzer (bản sao tạm): 46 module, 39 cạnh, C1–C3 PASS. Chạy 4 node (Node 22, bản sao tạm): kill Primary → NEW-VIEW → view 1, commit tiếp; node 1 khởi động lại lấy NEW-VIEW từ peer; node 3 bị cắt `chain.db` còn 300 byte (WAL còn nguyên) → SQLite khôi phục từ WAL, nạp 6 khối, commit tiếp; cuối cùng 4 node cùng 7 khối, cùng hash đỉnh. DB hỏng hẳn mới kiểm bằng unit test.
+- [ ] **T-58** Build image `node:22-alpine` có `better-sqlite3` (bật Docker Desktop): nếu không có bản dựng sẵn cho musl thì thêm `python3 make g++` vào `apk add` của Dockerfile. Làm trước khi mang code sang máy Linux.
+
+## Bước 11 — Liveness PBFT theo review (2026-10-24, kế hoạch: [`cap-nhat-paper-v3.1.md` — Phụ lục A](cap-nhat-paper-v3.1.md))
+
+Quyết định của user: T của timer "đang chờ yêu cầu" = `viewTimeout` 5000 ms; chu kỳ gửi lại VIEW-CHANGE = T hiện tại; không trần thời gian chờ; nhóm 0 theo mô hình "loại giao dịch lỗi khỏi khối".
+
+- [x] **T-59** Nhóm 0 — giao dịch "đầu độc" (O-28): CheckTx khi vào mempool, chọn TX thực thi được khi dựng khối, recheck mempool sau mỗi khối ở mọi node. File: `execution/smartContractEngine.js`, `execution/executionEngine.js`, `core/sortedMempool.js`, `node/pbftNode.js`. Test: `smartContractEngine.selectExecutable.test.js` (5), `sortedMempool.txChecker.test.js` (3); `npm test` **142 / 142**; analyzer 46 / 39, C1–C3 PASS; `test/rq2/src` đồng bộ.
+- [x] **T-60** Nhóm A + B + E2 — một cơ chế leo thang §4.5.2 (O-26, O-27), gửi lại VIEW-CHANGE (§6.1, T-49), V phải có VIEW-CHANGE của Primary. Watchdog chỉ khởi động lần nghi ngờ đầu (bỏ RE-FIRE + trần view+8); timer tiến triển ở backup khi có yêu cầu chờ (T = 5000 ms, heartbeat không huỷ, chạy tiếp sau NEW-VIEW tới lần commit đầu, nhân đôi T, không trần); gửi lại VIEW-CHANGE mỗi T; `onNewView` yêu cầu V có VIEW-CHANGE của Primary. File: `consensus/pbftService.js`, `node/pbftNode.js`. Test: `pbftService.viewChangeLiveness.test.js` 6 → 12, test RE-FIRE ở `followup` viết lại; `npm test` **148 / 148**; analyzer 46 / 39, C1–C3 PASS; `test/rq2/src` đồng bộ. Cụm 4 node: kịch bản đầy đủ không có đổi view thừa; kill Primary khi có giao dịch chờ → `REQUEST_TIMEOUT` sau 5 s, sang view 1 và commit trong 12 s.
+
+## Bước 12 — Request D từ bên luận văn (2026-10-25)
+
+Yêu cầu: [`request-D-viec-phia-ma-nguon.md`](request-D-viec-phia-ma-nguon.md). Kết quả trả về: [`response-D-ket-qua-ma-nguon.md`](response-D-ket-qua-ma-nguon.md).
+
+- [x] **T-61** D2 — PoC-BFT tách khỏi luồng đồng thuận (user: không import / không inject, giữ mã): `PBFTNode` bỏ import / không tạo `CooperationService`; `StationNode` không inject vào `PBFTService`; `computeBlockHash` còn 8 trường (bỏ `weightSnapshot*`). Test mới `blockHash.fields.test.js` (2); `npm test` **150 / 150** (24 tệp); analyzer **46 module, 38 cạnh** (khớp bài báo), C1–C3 PASS; C4 19/19, DDR 1,000, FPR 0,000; `test/rq2/src` đồng bộ; cụm 4 node chạy bình thường.
+- [ ] **T-62** D1 — appHash canonical JSON: chờ file `request-C-apphash-canonical-json.md` trong repo.
+- [ ] **T-63** D3 — kiểm chuỗi khi khởi động (= T-54), sau D1.
+- [ ] **T-64** D4.6 — đo kích thước NEW-VIEW (khối 10 giao dịch), user chọn `limit` body-parser.

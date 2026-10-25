@@ -347,7 +347,17 @@ await engine.execute(tx, pendingStates);
 await engine.executeBlock(block);
 // → Array<{ txHash, stateChange, events }>
 // throws ContractError nếu bất kỳ TX nào invalid
+
+// v3.1 (O-28): kiểm MỘT TX độc lập với state đã commit (dry-run) — CheckTx / recheck của mempool
+await engine.checkTransaction(tx);
+// → { ok: true } | { ok: false, reason }   (TX không có contract → ok)
+
+// v3.1 (O-28): chọn TX cho khối mới — chạy thử tuần tự giống executeBlock, bỏ TX lỗi / xung đột (PrepareProposal)
+await engine.selectExecutable(transactions, limit);
+// → { accepted: Tx[], rejected: [{ tx, reason }] }   — executeBlock({ transactions: accepted }) không ném lỗi
 ```
+
+> **v3.1 (O-28, 2026-10-24) — khối chỉ chứa giao dịch thực thi được.** Trước đây một TX hợp đồng hết hợp lệ (vd. thuê pin đã có người thuê) làm `executeBlock` ném lỗi cho cả khối; TX đó nằm mãi ở đầu mempool (FIFO) nên mọi lần đề xuất sau đều thất bại. Nay TX được kiểm ở 3 chỗ: khi vào mempool (`checkTransaction`), khi Primary dựng khối (`selectExecutable`), và sau mỗi khối commit ở mọi node (mempool `recheck` với `checkTransaction` — mỗi TX kiểm độc lập nên các node loại cùng một tập). Backup vẫn từ chối khối có TX lỗi (`EXECUTION_INVALID`) như trước. Chọn mô hình "loại khỏi khối" (như Bitcoin / CheckTx + PrepareProposal của CometBFT) thay vì "đưa vào khối kèm kết quả thất bại" (Ethereum) — quyết định của user: khối và chuỗi chỉ chứa giao dịch hợp lệ.
 
 ### PBFTService (v2.4 — executionInterface)
 
@@ -384,6 +394,10 @@ await engine.finalizeBlock(block, contractResults);
 
 // Gọi sau restore từ storage
 engine.rebuildState(blocks);
+
+// v3.1 (O-28) — gọi bởi PBFTNode (composition root), KHÔNG thuộc interface L2→L3 của C3
+await engine.checkTransaction(tx);                       // mempool CheckTx / recheck
+await engine.selectExecutableTransactions(txs, limit);   // Primary dựng khối
 ```
 
 ### BatteryStateStore

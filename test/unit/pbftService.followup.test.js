@@ -6,7 +6,7 @@
  *   #3  Quorum = 2f+1 phiếu khớp (theo paper) khi WEIGHTED_QUORUM_ENABLED=false;
  *       (2026-10-18: test computeWeightsAtHeight tăng dần chuyển sang cooperationService.weightSnapshot.test.js — C5)
  *   #5  validatePeerBlocksPBFT: loại proof dạng chuỗi, trùng nodeId, ngoài validator, thiếu view/sequence
- *   #6  watchdog: cap escalation theo view hiện tại; HEARTBEAT huỷ báo động giả WATCHDOG_SILENCE;
+ *   #6  watchdog: không tự leo thang view đích (v3.1 T-60; trước đây RE-FIRE + trần); HEARTBEAT huỷ báo động giả WATCHDOG_SILENCE;
  *       timing ép kiểu Number
  */
 process.env.BENCHMARK = '1'; // tắt logInfo cho output test gọn
@@ -140,9 +140,11 @@ test('#6: HEARTBEAT hợp lệ huỷ báo động giả WATCHDOG_SILENCE nhưng 
     assert.equal(svc2._pendingViewChangeTarget, 1);
 });
 
-test('#6: RE-FIRE vẫn escalate sau nhiều lần đổi view (cap tính theo view hiện tại, không theo view lúc boot)', async () => {
+test('#6 (v3.1 T-60, O-26): watchdog KHÔNG tự leo thang view đích khi đang đổi view (bỏ RE-FIRE + trần view+8)', async () => {
+    // Trước T-60: nhánh RE-FIRE tăng view đích mỗi watchdogTimeoutMs, trần view + 8 rồi dừng hẳn. Nay theo §4.5.2
+    // leo thang chỉ do timer chờ NEW-VIEW (nhân đôi T) — test trong pbftService.viewChangeLiveness.test.js.
     const svc = makeService('3', { watchdogTimeoutMs: 10, watchdogCheckIntervalMs: 5 });
-    svc.view = 20;                       // đã qua > 8 lần đổi view kể từ lúc boot
+    svc.view = 20;
     svc._viewChangeInFlight = true;
     svc._viewChangeInFlightReason = 'WATCHDOG_SILENCE';
     svc._pendingViewChangeTarget = 21;
@@ -151,6 +153,5 @@ test('#6: RE-FIRE vẫn escalate sau nhiều lần đổi view (cap tính theo v
     svc.startWatchdog();
     await sleep(40);
     svc.stopWatchdog();
-    assert.ok(svc._pendingViewChangeTarget > 21, `target=${svc._pendingViewChangeTarget}`);
-    assert.ok(svc._pendingViewChangeTarget <= 20 + 8);
+    assert.equal(svc._pendingViewChangeTarget, 21);
 });

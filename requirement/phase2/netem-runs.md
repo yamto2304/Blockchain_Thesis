@@ -2,7 +2,7 @@
 
 Máy hiện tại (Windows + Docker Desktop/WSL2) có kernel không kèm `sch_netem`. Vì vậy `tc qdisc ... netem` báo lỗi, hoặc chạy được mà không có tác dụng. Mọi phần dưới đây phải chạy trên **máy Linux** (máy thật hoặc VM) có netem.
 
-Nguồn yêu cầu: [`Bo-sung-thuc-nghiem.md`](Bo-sung-thuc-nghiem.md), mục 1.3, 6, 7, 9.2 và Phụ lục A.
+Nguồn yêu cầu: [`Bo-sung-thuc-nghiem.md`](../v3.1/Bo-sung-thuc-nghiem.md), mục 1.3, 6, 7, 9.2 và Phụ lục A.
 
 ---
 
@@ -44,9 +44,21 @@ Nguồn yêu cầu: [`Bo-sung-thuc-nghiem.md`](Bo-sung-thuc-nghiem.md), mục 1.
 - **O-03:** compose dùng `PBFT_HEARTBEAT_INTERVAL_MS` / `PBFT_WATCHDOG_TIMEOUT_MS` / `PBFT_WATCHDOG_CHECK_INTERVAL_MS`. Heartbeat/watchdog/check mặc định 5000/15000/1000 ms — giá trị thực chạy ở docker2o (paper không ghi số), nên số liệu E6 cũ (watchdog 15 s) so trực tiếp được.
 - **O-04:** `INJECT_APPHASH_FAULT_MODE` đã được chuyển vào container.
 - **O-02:** khóa node lưu ở `/app/data/<id>/node-key.json`. Compose **không mount** `/app/data`, nên `docker kill` rồi `docker start` cùng container thì khóa còn; `docker compose down` hoặc xóa container thì mất.
-- **O-08:** nút khởi động lại tự lên view của cụm khi thấy ≥ f+1 validator ở view cao hơn (log `VIEW SYNC`).
+- **O-08:** nút khởi động lại tự lên view của cụm khi thấy ≥ f+1 validator ở view cao hơn. *Từ 2026-10-21 (O-18): không còn log `VIEW SYNC`; nút lấy NEW-VIEW từ peer — log `fetching NEW-VIEW from peers` rồi `entered view N with NEW-VIEW from …`.*
 - **O-15:** watchdog không còn đổi view lúc khởi động.
 - **O-06:** `.gitignore` đã cho phép `test/docker-cluster/package-lock.json`. Bạn cần `git add` file này trước khi clone sang máy khác.
+
+**Thay đổi 2026-10-21 / 22 ảnh hưởng tới lần chạy netem** (chi tiết: [`cap-nhat-paper-v3.1.md`](../v3.1/cap-nhat-paper-v3.1.md)):
+
+| Thay đổi | Cần làm / cần biết khi chạy |
+|---|---|
+| **Mã chưa commit** (NEW-VIEW, O-22, ghi atomic, §4.5.2) | Commit và push trước khi clone sang máy Linux; ghi `git rev-parse HEAD` vào hồ sơ lần chạy. Số liệu E6 cũ không so trực tiếp được với bản này |
+| **O-18 NEW-VIEW** | Backup vào view muộn hơn 1 bước truyền tin. Nhãn log `VIEW-CHANGE COMMITTED: view a → b` giữ nguyên nên `rq6-run.ps1`, `analyze-c4-experiment.ps1` vẫn đọc được. Mỗi node phải chạy cùng phiên bản (định dạng VIEW-CHANGE đổi) |
+| **NEW-VIEW mang khối** | NEW-VIEW chứa khối checkpoint và khối đang khoá (mỗi khối 1 bản). Gossip đi qua `bodyParser.json()` mặc định 100 KB. Khối lớn (tải cao) có thể làm NEW-VIEW vượt giới hạn → đổi view không xong. Sau mỗi lần chạy: `grep -i "too large\|PayloadTooLarge" logs/` |
+| **O-22** `consensus-state.json` ở `/app/data/<id>/` (compose không mount) | Kịch bản kill/restart phải dùng `docker kill` + `docker start` cùng container. `docker compose down` / xoá container → node mất khoá và phiếu đã ký (theo mô hình bài báo là node lỗi) |
+| **O-22 fsync mỗi phiếu** | Độ trễ commit phụ thuộc tốc độ đĩa → ghi loại đĩa (SSD/HDD, `lsblk -d -o name,rota`) vào hồ sơ máy |
+| **§4.5.2 / §6.1 (T-48, T-60)** | Node tham gia đổi view khi ≥ f+1 node khác đã gửi VIEW-CHANGE (log `F_PLUS_ONE_JOIN`); timer chờ NEW-VIEW và timer tiến triển nhân đôi T, không trần (log `next wait …ms`); không còn RE-FIRE / "Pause escalation" của watchdog. **Mới (T-60):** có giao dịch chờ mà Primary không commit trong 5 s → `REQUEST_TIMEOUT` (sớm hơn watchdog 15 s) — kịch bản kill Primary khi đang có tải sẽ đổi view nhanh hơn bản cũ; VIEW-CHANGE được gửi lại mỗi T (log `re-sending VIEW-CHANGE`). Giao dịch hợp đồng không thực thi được bị mempool từ chối (`Transaction not executable`). Thời điểm đổi view trong E6 khác bản cũ |
+| **Lưu trữ: SQLite (T-57, chốt 2026-10-24)** | Sổ cái ở `/app/data/<id>/chain.db` (`better-sqlite3`). Image phải build được `better-sqlite3` trên `node:22-alpine` — kiểm trước ở máy Windows (T-58); nếu cần, Dockerfile thêm `python3 make g++`. Không trộn số liệu với bản JSON. Kill/restart dùng `docker kill` + `docker start` để giữ `chain.db` và `consensus-state.json` |
 
 **Còn phải làm:**
 
@@ -75,5 +87,6 @@ Nguồn yêu cầu: [`Bo-sung-thuc-nghiem.md`](Bo-sung-thuc-nghiem.md), mục 1.
   - `uname -a`, `lscpu`, `free -g`
   - `docker version`, `docker compose version`, `tc -V`
   - `node -v` trong container
+  - Loại đĩa (`lsblk -d -o name,rota`) — O-22 ghi đồng bộ mỗi phiếu
 - Commit mã nguồn đã dùng (`git rev-parse HEAD`) và toàn bộ cấu hình của lần chạy (env, netem, tải)
 - Đầu ra preflight PF-1…PF-4 của từng lần chạy

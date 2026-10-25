@@ -65,6 +65,29 @@ class ExecutionEngine {
     }
 
     /**
+     * v3.1 (O-28): kiểm một giao dịch với trạng thái đã commit (dry-run). Gọi bởi composition root (PBFTNode) khi
+     * giao dịch vào mempool và khi kiểm lại mempool sau mỗi khối. Không thuộc interface L2→L3 (C3).
+     * Tương đương: CheckTx / recheck của mempool CometBFT.
+     * @param {Object} tx
+     * @returns {Promise<{ ok: boolean, reason?: string }>}
+     */
+    async checkTransaction(tx) {
+        return this.contractEngine.checkTransaction(tx);
+    }
+
+    /**
+     * v3.1 (O-28): chọn giao dịch thực thi được cho khối mới (chạy thử tuần tự, bỏ giao dịch lỗi). Gọi bởi PBFTNode
+     * khi Primary dựng khối, trước PBFTService.propose() → processProposal() của khối không còn ném lỗi vì một giao
+     * dịch hỏng. Tương đương: PrepareProposal của CometBFT.
+     * @param {Object[]} transactions
+     * @param {number} [limit]
+     * @returns {Promise<{ accepted: Object[], rejected: Array<{ tx: Object, reason: string }> }>}
+     */
+    async selectExecutableTransactions(transactions, limit) {
+        return this.contractEngine.selectExecutable(transactions, limit);
+    }
+
+    /**
      * Apply state changes vào BatteryStateStore và tính AppHash.
      * Gọi sau khi consensus finalize block (sau blockchain.addBlock()).
      *

@@ -3,6 +3,7 @@ const StealthService = require('./stealthService');
 const fs = require('fs').promises;
 const path = require('path');
 const { logInfo, logError, logWarning } = require('../utils/logger');
+const { writeFileAtomic } = require('../utils/helper'); // v3.1 (O-19): file ví chứa khóa riêng — ghi atomic
 
 /**
  * WalletService: Quản lý ví và ký giao dịch với node-specific storage
@@ -147,7 +148,7 @@ class WalletService {
 
       // Lưu wallet vào file riêng (global storage)
       const walletFile = path.join(this.walletsPath, `${walletName}.json`);
-      await fs.writeFile(walletFile, JSON.stringify(wallet, null, 2), 'utf8');
+      await writeFileAtomic(walletFile, JSON.stringify(wallet, null, 2));
 
       logInfo(`✅ Node ${this.nodeId}: Wallet '${walletName}' created successfully!`);
       logInfo(`📍 Address: ${address.substring(0, 20)}...`);
@@ -609,7 +610,7 @@ class WalletService {
       };
 
       const stealthFile = require('path').join(this.walletsPath, `${walletName}_stealth.json`);
-      await require('fs').promises.writeFile(stealthFile, JSON.stringify(stealthWallet, null, 2), 'utf8');
+      await writeFileAtomic(stealthFile, JSON.stringify(stealthWallet, null, 2));
 
       logInfo(`✅ Stealth wallet '${walletName}' created for node ${this.nodeId}`);
 
