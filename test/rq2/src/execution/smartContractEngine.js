@@ -16,6 +16,7 @@
  */
 
 const { logError } = require('../utils/logger');
+const { canonicalJSON } = require('../utils/blockHash');
 
 // ════════════════════════════════════════════════════════════════════
 // ContractError
@@ -69,6 +70,18 @@ class SmartContractEngine {
 
             if (!result.valid) {
                 throw new ContractError(result.reason);
+            }
+
+            // v3.1 (D1, 2026-11-02): stateChange phải tuần tự hóa chuẩn tắc được (cùng hàm với appHash), nếu
+            //   không finalizeBlock sẽ không tính được appHash. Kiểm ở đây — điểm chung của checkTransaction
+            //   (mempool), selectExecutable (dựng khối) và executeBlock (processProposal) — để giao dịch bị loại
+            //   trước khi bỏ phiếu, ở mọi node như nhau.
+            if (result.stateChange !== undefined) {
+                try {
+                    canonicalJSON(result.stateChange);
+                } catch (e) {
+                    throw new ContractError('NON_CANONICAL_STATE: ' + e.message);
+                }
             }
 
             return { success: true, stateChange: result.stateChange, events: result.events };

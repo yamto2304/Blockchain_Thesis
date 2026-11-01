@@ -218,7 +218,7 @@ Foundation/
 │   │   └── stealthService.js     ← ECDH OTA: generateOTA, scanTransactions, derivePrivKey
 │   └── utils/
 │       ├── logger.js             ← logInfo / logError / logWarning (timestamp prefix)
-│       ├── blockHash.js          ← computeBlockHash() – PBFT block hash (8 trường; v3.0: +lastAppHash, +evidence; v3.1 D2: −weightSnapshot, −weightSnapshotHeight)
+│       ├── blockHash.js          ← computeBlockHash() – PBFT block hash (8 trường; v3.0: +lastAppHash, +evidence; v3.1 D2: −weightSnapshot, −weightSnapshotHeight); canonicalJSON() – dạng chuẩn tắc cho appHash (v3.1 D1)
 │       └── helper.js             ← [v3.1] ghi file atomic (đồng bộ / hàng đợi theo file), đọc JSON có cách ly file hỏng
 ├── test/                           ← Toàn bộ test và thực nghiệm
 │   ├── unit/                       ← [v3.0] Unit test (node:test) — chạy bằng `npm test`, không cần Docker

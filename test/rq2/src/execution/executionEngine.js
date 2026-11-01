@@ -16,6 +16,7 @@
  */
 
 const { logInfo, logError } = require('../utils/logger');
+const { canonicalJSON } = require('../utils/blockHash');
 const crypto = require('crypto');
 
 class ExecutionEngine {
@@ -153,21 +154,20 @@ class ExecutionEngine {
 
     /**
      * Tính StateRoot từ toàn bộ battery state hiện tại.
-     * Deterministic: sort entries by batteryId → JSON.stringify → sha256 → hex.
+     * v3.1 (D1, 2026-11-02): appHash = SHA-256(canonicalJSON({ batteryId: battery })), băm trên byte UTF-8.
+     * Based on [paper-main.tex, AppHash Verification Protocol, eq. appHash(b)].
      *
-     * Nếu state rỗng (không có battery nào) → trả về sha256 của chuỗi "[]"
-     * để phân biệt với giá trị null (chưa tính).
+     * Chỉ băm stateStore.batteries: ownerIndex suy ra từ batteries, lastAppliedHeight chỉ chống áp dụng lặp.
+     * State rỗng → sha256 của chuỗi "{}" (khác null = chưa tính).
      *
-     * Spec v2.4: sort batteries by batteryId,
-     * serialize với JSON.stringify, hash với sha256.
+     * Trước D1 (v2.4): sort batteries by batteryId (localeCompare) → JSON.stringify(mảng) — khóa bên trong
+     * mỗi bản ghi giữ thứ tự chèn. Không tương thích với chuỗi cũ: xóa chain.db + consensus-state.json.
      *
      * @returns {string} hex string (64 chars, sha256)
      */
     _computeStateRoot() {
-        const sorted = Array.from(this.stateStore.batteries.entries())
-            .sort(([a], [b]) => a.localeCompare(b))
-            .map(([, battery]) => battery);
-        return crypto.createHash('sha256').update(JSON.stringify(sorted)).digest('hex');
+        const state = Object.fromEntries(this.stateStore.batteries);
+        return crypto.createHash('sha256').update(canonicalJSON(state), 'utf8').digest('hex');
     }
 }
 

@@ -224,6 +224,6 @@ Quyết định của user: T của timer "đang chờ yêu cầu" = `viewTimeou
 Yêu cầu: [`request-D-viec-phia-ma-nguon.md`](request-D-viec-phia-ma-nguon.md). Kết quả trả về: [`response-D-ket-qua-ma-nguon.md`](response-D-ket-qua-ma-nguon.md).
 
 - [x] **T-61** D2 — PoC-BFT tách khỏi luồng đồng thuận (user: không import / không inject, giữ mã): `PBFTNode` bỏ import / không tạo `CooperationService`; `StationNode` không inject vào `PBFTService`; `computeBlockHash` còn 8 trường (bỏ `weightSnapshot*`). Test mới `blockHash.fields.test.js` (2); `npm test` **150 / 150** (24 tệp); analyzer **46 module, 38 cạnh** (khớp bài báo), C1–C3 PASS; C4 19/19, DDR 1,000, FPR 0,000; `test/rq2/src` đồng bộ; cụm 4 node chạy bình thường.
-- [ ] **T-62** D1 — appHash canonical JSON: chờ file `request-C-apphash-canonical-json.md` trong repo.
+- [x] **T-62** D1 — appHash canonical JSON (2026-11-02): `canonicalJSON()` trong `src/utils/blockHash.js`; `_computeStateRoot` = sha256(canonicalJSON(batteries)); `SmartContractEngine.execute` loại `stateChange` không chuẩn tắc (`NON_CANONICAL_STATE`). Test mới `canonicalJSON.test.js` (6); `npm test` **156 / 156**; analyzer **46 module, 38 cạnh**, C1–C3 PASS, C4 19/19, DDR 1,000, FPR 0,000; `test/rq2/src` đồng bộ. Chưa: đo lại chi phí `_computeStateRoot`, chạy lại cụm Docker (cần xóa `chain.db` + `consensus-state.json`).
 - [ ] **T-63** D3 — kiểm chuỗi khi khởi động (= T-54), sau D1.
 - [ ] **T-64** D4.6 — đo kích thước NEW-VIEW (khối 10 giao dịch), user chọn `limit` body-parser.

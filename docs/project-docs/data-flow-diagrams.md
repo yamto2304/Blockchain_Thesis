@@ -42,7 +42,7 @@ Tài liệu này mô tả chi tiết luồng dữ liệu (data flow) giữa các
 ║  │    processProposal(block) → { valid, contractResults }           │  ║
 ║  │    finalizeBlock(block, contractResults) → { appHash }           │  ║
 ║  │    rebuildState(blocks)   ← sau restart                          │  ║
-║  │    _computeStateRoot()    ← sha256(sorted battery state)         │  ║
+║  │    _computeStateRoot()    ← sha256(canonicalJSON(batteries))     │  ║
 ║  ├──────────────────────────────────────────────────────────────────┤  ║
 ║  │  SmartContractEngine  ContractRegistry                           │  ║
 ║  │  BatteryStateStore    BatteryNFT                                 │  ║

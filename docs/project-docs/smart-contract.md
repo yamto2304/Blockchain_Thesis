@@ -178,7 +178,8 @@ measuredAt: number                   depositStatus state machine
 | `pbftService.js`: `contractEngine` → `executionInterface` (duck type) | Consensus Layer không biết implementation của Execution Layer — tách qua interface |
 | `blockchain.js`: xóa `batteryStateStore`, xóa `applyStateChange` loop | Core Layer không phụ thuộc Execution Layer |
 | `block.js`: thêm `appHash = null` | Post-execution metadata, set bởi ExecutionEngine sau mỗi block |
-| `executionEngine._computeStateRoot()`: sha256(sorted battery state) | AppHash deterministic — phát hiện state divergence giữa các node |
+| `executionEngine._computeStateRoot()`: sha256(canonicalJSON({ batteryId: battery })) (v3.1 D1) | AppHash deterministic, không phụ thuộc thứ tự chèn khóa — phát hiện state divergence giữa các node |
+| `smartContractEngine.execute()`: `stateChange` phải qua được `canonicalJSON` (v3.1 D1) | Giá trị không chuẩn tắc (NaN, ±Infinity, undefined trong mảng, Map/Set/Date/BigInt…) → `ContractError NON_CANONICAL_STATE`, loại ở mempool / dựng khối / processProposal, trước khi bỏ phiếu |
 | `pbftService.test.js`: mock `executionInterface` thay `contractEngine` | Consensus tests độc lập hoàn toàn với Execution logic |
 
 ---
@@ -241,7 +242,7 @@ SAU KHI ĐỦ 2f+1 PREPARE + COMMIT  [v2.4]
     → executionEngine.finalizeBlock(              // L3: apply state + tính appHash
           block, block.contractResults)
         → for each result: stateStore.applyStateChange(result.stateChange)
-        → block.appHash = _computeStateRoot()     // sha256(sorted battery state)
+        → block.appHash = _computeStateRoot()     // sha256(canonicalJSON(batteries)) — v3.1 D1
     // state chỉ update SAU KHI block được 2f+1 nodes xác nhận
     // L1 Blockchain không còn gọi bất kỳ battery state method nào
 ```

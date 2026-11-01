@@ -1346,3 +1346,21 @@ Cơ sở: CometBFT `spec/consensus/evidence.md` cho phần evidence ("evidence i
 - Ghi rõ trong luận văn/paper là phần mở rộng ngoài round-robin của paper.
 - Chạy lại Exp 5 thì diễn biến view change sau mỗi lần tiêm lỗi AppHash sẽ khác: tiêm lỗi → evidence `BAD_APPHASH` → node bị jail.
 - Phần dư trong `cooperationService.js` (`electWeightedPrimaryIndex`, `setStrikeCountProvider`) từ thời docker2o hiện không được runtime dùng. Dọn hoặc tái sử dụng tùy thiết kế mới.
+
+## [v3.1] D1 — appHash theo canonical JSON (2026-11-02)
+
+**Trước:** `_computeStateRoot` sắp bản ghi pin theo `batteryId` bằng `localeCompare` rồi `JSON.stringify(mảng)` → khóa bên trong mỗi bản ghi giữ thứ tự chèn, thứ tự phụ thuộc locale, `NaN` thành `null`, `undefined` bị bỏ ngầm. Lệch với `paper-main.tex` (AppHash Verification Protocol: "Keys are sorted lexicographically…").
+
+**Sau:**
+- `canonicalJSON()` trong `src/utils/blockHash.js` (không tạo module mới → vẫn 46 module, 38 cạnh liên tầng). `computeBlockHash` không đổi.
+- `_computeStateRoot` = `sha256(canonicalJSON(Object.fromEntries(stateStore.batteries)))`. Chỉ băm `batteries` (`ownerIndex` suy ra từ `batteries`; `lastAppliedHeight` chỉ chống áp dụng lặp). State rỗng → sha256 của `"{}"` (trước: `"[]"`).
+- `SmartContractEngine.execute` gọi `canonicalJSON(stateChange)`; lỗi → `ContractError('NON_CANONICAL_STATE: …')`. Vì `execute` là điểm chung của `checkTransaction`, `selectExecutable`, `executeBlock` nên giao dịch bị loại ở mempool, khi dựng khối và ở `processProposal`, trước khi bỏ phiếu, ở mọi node như nhau. Khóa có giá trị `undefined` vẫn được bỏ qua (không ném lỗi) để không đổi hành vi với giao dịch thiếu trường tùy chọn.
+
+**Gotchas:**
+- Không dựng object đã sắp rồi `JSON.stringify`: JS luôn xếp khóa dạng số nguyên (`"9"`, `"10"`) lên trước theo thứ tự số. `canonicalJSON` tự ghép chuỗi.
+- **Không tương thích dữ liệu cũ:** appHash mọi khối đổi → xóa `data/<id>/chain.db` và `consensus-state.json` của mọi node trước khi chạy bản mới.
+- Số đo chi phí `_computeStateRoot` trước D1 (vd. `test/experiments/e4-overhead-pipeline.js` S1) đo trên hàm cũ → cần đo lại (chưa đo).
+
+**Ngoài phạm vi (user quyết định 2026-11-02):** lỗi khác phát sinh trong `finalizeBlock` (bug, phần cứng…) vẫn rơi vào nhánh catch trả `appHash: null`; khối được lưu với appHash rỗng và backup bỏ qua đối chiếu ở khối kế tiếp (`pbftService.js` — điều kiện `localAppHash !== null`). Mức độ: Thấp (với dữ liệu hợp lệ, đường này không còn do `canonicalJSON` gây ra). Trạng thái: không fix — thuộc hướng nghiên cứu khác.
+
+**Test:** `test/unit/canonicalJSON.test.js` (6).
