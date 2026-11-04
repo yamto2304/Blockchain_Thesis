@@ -1,0 +1,111 @@
+﻿{
+    "runDir":  "C:\\Users\\Hoang Tuan\\Desktop\\MasterThesis\\Blockchain\\Foundation\\test\\docker-cluster\\results\\c4-extended\\20261104_003833",
+    "fprByGroup":  [
+                       {
+                           "delayMs":  5,
+                           "lossPct":  1,
+                           "repeats":  1,
+                           "blocksChecked":  40,
+                           "falsePositives":  0,
+                           "fpr":  0,
+                           "honestChainHeightMean":  41,
+                           "honestChainHeightMin":  41,
+                           "perRepeat":  [
+                                             {
+                                                 "repeat":  1,
+                                                 "blocksChecked":  40,
+                                                 "falsePositives":  0,
+                                                 "fpr":  0,
+                                                 "honestChainHeight":  41
+                                             }
+                                         ]
+                       }
+                   ],
+    "ddr":  null,
+    "ddrInputs":  {
+                      "detected":  null,
+                      "injected":  null
+                  },
+    "ddrByGroup":  [
+                       {
+                           "delayMs":  5,
+                           "lossPct":  1,
+                           "injected":  1,
+                           "detected":  1,
+                           "ddr":  1,
+                           "pipelineLatencies":  [
+                                                     2955
+                                                 ],
+                           "mechanismLatencies":  [
+                                                      0.75
+                                                  ],
+                           "networkRecoveryTimes":  [
+                                                        0
+                                                    ],
+                           "recovered":  0,
+                           "stalled":  1,
+                           "recoveryTimes":  [
+
+                                             ],
+                           "recoveryTimeMeanMs":  null
+                       }
+                   ],
+    "recoverySummary":  {
+                            "recoveredCount":  0,
+                            "stalledCount":  null
+                        },
+    "pipelineLatency":  {
+                            "n":  1,
+                            "meanMs":  2955,
+                            "stdMs":  0,
+                            "minMs":  2955,
+                            "maxMs":  2955,
+                            "samples":  [
+                                            2955
+                                        ]
+                        },
+    "mechanismLatency":  {
+                             "n":  4,
+                             "meanMs":  0.75,
+                             "stdMs":  0.43,
+                             "minMs":  0,
+                             "maxMs":  1,
+                             "samples":  [
+                                             1,
+                                             1,
+                                             0,
+                                             1
+                                         ]
+                         },
+    "networkRecoveryTime":  {
+                                "n":  1,
+                                "meanMs":  0,
+                                "stdMs":  0,
+                                "minMs":  0,
+                                "maxMs":  0,
+                                "samples":  [
+                                                0
+                                            ]
+                            },
+    "perRunDetection":  [
+                            {
+                                "dir":  "injected_rep1",
+                                "delayMs":  5,
+                                "lossPct":  1,
+                                "injected":  true,
+                                "detected":  true,
+                                "pipelineLatencyMs":  2955,
+                                "mechanismLatencyMs":  0.75,
+                                "mechanismLatencySampleCount":  4,
+                                "injectEpoch":  1793727704642,
+                                "detectEpoch":  1793727707597,
+                                "detectBlock":  null,
+                                "networkRecoveryTimeMs":  0,
+                                "networkRecoveryBlock":  null,
+                                "networkRecoveryMilestone":  "view_change_committed",
+                                "honestChainHeight":  41,
+                                "recovered":  false,
+                                "recoveryTimeMs":  null
+                            }
+                        ]
+}

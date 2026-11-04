@@ -1,0 +1,239 @@
+{
+  "criterion": "C1",
+  "modules": 46,
+  "interLayerEdges": 38,
+  "c1a_violations": 0,
+  "c1a_violation_details": [],
+  "c1b_violations": 0,
+  "c1b_violation_details": [],
+  "edges": [
+    {
+      "from": "node/blockchainNode.js",
+      "fromLayer": 5,
+      "to": "core/index.js",
+      "toLayer": 1
+    },
+    {
+      "from": "node/blockchainNode.js",
+      "fromLayer": 5,
+      "to": "network/broadcast/protocols/gossip/gossipService.js",
+      "toLayer": 0
+    },
+    {
+      "from": "node/blockchainNode.js",
+      "fromLayer": 5,
+      "to": "core/sortedMempool.js",
+      "toLayer": 1
+    },
+    {
+      "from": "node/blockchainNode.js",
+      "fromLayer": 5,
+      "to": "core/blockchainStorage.js",
+      "toLayer": 1
+    },
+    {
+      "from": "node/blockchainNode.js",
+      "fromLayer": 5,
+      "to": "service/walletService.js",
+      "toLayer": 4
+    },
+    {
+      "from": "node/lightNode.js",
+      "fromLayer": 5,
+      "to": "core/index.js",
+      "toLayer": 1
+    },
+    {
+      "from": "node/lightNode.js",
+      "fromLayer": 5,
+      "to": "network/broadcast/protocols/gossip/gossipService.js",
+      "toLayer": 0
+    },
+    {
+      "from": "node/lightNode.js",
+      "fromLayer": 5,
+      "to": "service/walletService.js",
+      "toLayer": 4
+    },
+    {
+      "from": "node/lightNode.js",
+      "fromLayer": 5,
+      "to": "core/merkle.js",
+      "toLayer": 1
+    },
+    {
+      "from": "node/miningNode.js",
+      "fromLayer": 5,
+      "to": "core/blockchain.js",
+      "toLayer": 1
+    },
+    {
+      "from": "node/miningNode.js",
+      "fromLayer": 5,
+      "to": "core/blockchainStorage.js",
+      "toLayer": 1
+    },
+    {
+      "from": "node/miningNode.js",
+      "fromLayer": 5,
+      "to": "core/sortedMempool.js",
+      "toLayer": 1
+    },
+    {
+      "from": "node/miningNode.js",
+      "fromLayer": 5,
+      "to": "core/block.js",
+      "toLayer": 1
+    },
+    {
+      "from": "node/miningNode.js",
+      "fromLayer": 5,
+      "to": "core/transaction.js",
+      "toLayer": 1
+    },
+    {
+      "from": "node/miningNode.js",
+      "fromLayer": 5,
+      "to": "network/broadcast/protocols/gossip/gossipService.js",
+      "toLayer": 0
+    },
+    {
+      "from": "node/miningNode.js",
+      "fromLayer": 5,
+      "to": "service/walletService.js",
+      "toLayer": 4
+    },
+    {
+      "from": "node/pbftNode.js",
+      "fromLayer": 5,
+      "to": "consensus/pbftService.js",
+      "toLayer": 2
+    },
+    {
+      "from": "node/pbftNode.js",
+      "fromLayer": 5,
+      "to": "service/cryptoService.js",
+      "toLayer": 4
+    },
+    {
+      "from": "node/pbftNode.js",
+      "fromLayer": 5,
+      "to": "execution/contractRegistry.js",
+      "toLayer": 3
+    },
+    {
+      "from": "node/pbftNode.js",
+      "fromLayer": 5,
+      "to": "execution/smartContractEngine.js",
+      "toLayer": 3
+    },
+    {
+      "from": "node/pbftNode.js",
+      "fromLayer": 5,
+      "to": "execution/contracts/batteryNFTContract.js",
+      "toLayer": 3
+    },
+    {
+      "from": "node/pbftNode.js",
+      "fromLayer": 5,
+      "to": "execution/contracts/batterySchema.js",
+      "toLayer": 3
+    },
+    {
+      "from": "node/pbftNode.js",
+      "fromLayer": 5,
+      "to": "execution/batteryNFT.js",
+      "toLayer": 3
+    },
+    {
+      "from": "node/pbftNode.js",
+      "fromLayer": 5,
+      "to": "execution/executionEngine.js",
+      "toLayer": 3
+    },
+    {
+      "from": "node/pbftNode.js",
+      "fromLayer": 5,
+      "to": "execution/batteryStateStore.js",
+      "toLayer": 3
+    },
+    {
+      "from": "node/stationNode.js",
+      "fromLayer": 5,
+      "to": "service/cooperationService.js",
+      "toLayer": 4
+    },
+    {
+      "from": "node/stationNode.js",
+      "fromLayer": 5,
+      "to": "execution/batteryNFT.js",
+      "toLayer": 3
+    },
+    {
+      "from": "node/stationNode.js",
+      "fromLayer": 5,
+      "to": "core/transaction.js",
+      "toLayer": 1
+    },
+    {
+      "from": "routes/battery.js",
+      "fromLayer": 5,
+      "to": "execution/batteryNFT.js",
+      "toLayer": 3
+    },
+    {
+      "from": "routes/battery.js",
+      "fromLayer": 5,
+      "to": "core/transaction.js",
+      "toLayer": 1
+    },
+    {
+      "from": "routes/blockchain.js",
+      "fromLayer": 5,
+      "to": "core/index.js",
+      "toLayer": 1
+    },
+    {
+      "from": "routes/gossip.js",
+      "fromLayer": 5,
+      "to": "network/broadcast/protocols/gossip/gossipService.js",
+      "toLayer": 0
+    },
+    {
+      "from": "routes/mining.js",
+      "fromLayer": 5,
+      "to": "core/transaction.js",
+      "toLayer": 1
+    },
+    {
+      "from": "routes/station.js",
+      "fromLayer": 5,
+      "to": "core/transaction.js",
+      "toLayer": 1
+    },
+    {
+      "from": "routes/station.js",
+      "fromLayer": 5,
+      "to": "execution/batteryNFT.js",
+      "toLayer": 3
+    },
+    {
+      "from": "routes/wallet.js",
+      "fromLayer": 5,
+      "to": "service/walletService.js",
+      "toLayer": 4
+    },
+    {
+      "from": "routes/wallet.js",
+      "fromLayer": 5,
+      "to": "service/stealthService.js",
+      "toLayer": 4
+    },
+    {
+      "from": "routes/wallet.js",
+      "fromLayer": 5,
+      "to": "service/cryptoService.js",
+      "toLayer": 4
+    }
+  ]
+}

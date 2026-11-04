@@ -1,0 +1,20 @@
+﻿{
+    "repeat":  1,
+    "killNodeId":  1,
+    "killedWasPrimary":  true,
+    "lastBlockBeforeKill":  5,
+    "lastBlockAfterKillFirst":  10,
+    "recoverySeconds":  0.0710349,
+    "viewChangeSeconds":  0.055859799999999994,
+    "viewChangeLatencyFromLog":  null,
+    "meanTpsBaseline":  0.6050000000000002,
+    "meanTpsPostKill":  0.15882352941176475,
+    "viewChangeStarts":  13,
+    "viewChangeCommits":  8,
+    "watchdogFires":  0,
+    "heartbeatsSent":  44,
+    "doubleCommitViolations":  [
+
+                               ],
+    "txSent":  57
+}

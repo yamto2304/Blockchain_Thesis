@@ -1,0 +1,220 @@
+{
+  "criterion": "C4",
+  "scenarios": 19,
+  "divergence": 13,
+  "clean": 6,
+  "DDR": 1,
+  "FPR": 0,
+  "allCorrect": true,
+  "results": [
+    {
+      "id": "S01",
+      "axis": "control",
+      "name": "match-single-record",
+      "expectDivergence": false,
+      "primaryAppHash": "c9f8ca3c7937ba53…",
+      "backupAppHash": "c9f8ca3c7937ba53…",
+      "rejected": false,
+      "outcome": "TN (clean accepted)",
+      "correct": true
+    },
+    {
+      "id": "S02",
+      "axis": "control",
+      "name": "match-multi-record",
+      "expectDivergence": false,
+      "primaryAppHash": "3b5c179cd7398dac…",
+      "backupAppHash": "3b5c179cd7398dac…",
+      "rejected": false,
+      "outcome": "TN (clean accepted)",
+      "correct": true
+    },
+    {
+      "id": "S03",
+      "axis": "control",
+      "name": "genesis-skip (lastAppHash=null)",
+      "expectDivergence": false,
+      "primaryAppHash": "3b5c179cd7398dac…",
+      "backupAppHash": "842ed65687fe5f1f…",
+      "rejected": false,
+      "outcome": "TN (clean accepted)",
+      "correct": true
+    },
+    {
+      "id": "S04",
+      "axis": "control",
+      "name": "empty-state-match",
+      "expectDivergence": false,
+      "primaryAppHash": "44136fa355b3678a…",
+      "backupAppHash": "44136fa355b3678a…",
+      "rejected": false,
+      "outcome": "TN (clean accepted)",
+      "correct": true
+    },
+    {
+      "id": "S05",
+      "axis": "control",
+      "name": "insertion-order-independence",
+      "expectDivergence": false,
+      "primaryAppHash": "3b5c179cd7398dac…",
+      "backupAppHash": "3b5c179cd7398dac…",
+      "rejected": false,
+      "outcome": "TN (clean accepted)",
+      "correct": true
+    },
+    {
+      "id": "S06",
+      "axis": "control",
+      "name": "idempotent-reapply-same-change",
+      "expectDivergence": false,
+      "primaryAppHash": "3b5c179cd7398dac…",
+      "backupAppHash": "3b5c179cd7398dac…",
+      "rejected": false,
+      "outcome": "TN (clean accepted)",
+      "correct": true
+    },
+    {
+      "id": "S07",
+      "axis": "cycleCount",
+      "name": "cycleCount +1",
+      "expectDivergence": true,
+      "primaryAppHash": "3b5c179cd7398dac…",
+      "backupAppHash": "bb480a4c9b9ae1d1…",
+      "rejected": true,
+      "outcome": "TP (divergence rejected)",
+      "correct": true
+    },
+    {
+      "id": "S08",
+      "axis": "cycleCount",
+      "name": "cycleCount tampered to 999",
+      "expectDivergence": true,
+      "primaryAppHash": "3b5c179cd7398dac…",
+      "backupAppHash": "7e16dbc8a96e3791…",
+      "rejected": true,
+      "outcome": "TP (divergence rejected)",
+      "correct": true
+    },
+    {
+      "id": "S09",
+      "axis": "healthScore",
+      "name": "healthScore delta",
+      "expectDivergence": true,
+      "primaryAppHash": "3b5c179cd7398dac…",
+      "backupAppHash": "28043afdc422f2a4…",
+      "rejected": true,
+      "outcome": "TP (divergence rejected)",
+      "correct": true
+    },
+    {
+      "id": "S10",
+      "axis": "healthScore",
+      "name": "healthScore float precision drift",
+      "expectDivergence": true,
+      "primaryAppHash": "3b5c179cd7398dac…",
+      "backupAppHash": "0bae67633d80b818…",
+      "rejected": true,
+      "outcome": "TP (divergence rejected)",
+      "correct": true
+    },
+    {
+      "id": "S11",
+      "axis": "ownerNodeId",
+      "name": "owner reassigned (RENT)",
+      "expectDivergence": true,
+      "primaryAppHash": "3b5c179cd7398dac…",
+      "backupAppHash": "d2bb381f9375fa1c…",
+      "rejected": true,
+      "outcome": "TP (divergence rejected)",
+      "correct": true
+    },
+    {
+      "id": "S12",
+      "axis": "ownerNodeId",
+      "name": "owner set vs null",
+      "expectDivergence": true,
+      "primaryAppHash": "3b5c179cd7398dac…",
+      "backupAppHash": "b81592a56453a771…",
+      "rejected": true,
+      "outcome": "TP (divergence rejected)",
+      "correct": true
+    },
+    {
+      "id": "S13",
+      "axis": "membership",
+      "name": "phantom extra battery on backup",
+      "expectDivergence": true,
+      "primaryAppHash": "3b5c179cd7398dac…",
+      "backupAppHash": "a97a519e1b31bed8…",
+      "rejected": true,
+      "outcome": "TP (divergence rejected)",
+      "correct": true
+    },
+    {
+      "id": "S14",
+      "axis": "membership",
+      "name": "dropped battery on backup",
+      "expectDivergence": true,
+      "primaryAppHash": "3b5c179cd7398dac…",
+      "backupAppHash": "5d5a3fc705a6e399…",
+      "rejected": true,
+      "outcome": "TP (divergence rejected)",
+      "correct": true
+    },
+    {
+      "id": "S15",
+      "axis": "status",
+      "name": "depositStatus active vs slashed",
+      "expectDivergence": true,
+      "primaryAppHash": "3b5c179cd7398dac…",
+      "backupAppHash": "0714c7b6e5f2869d…",
+      "rejected": true,
+      "outcome": "TP (divergence rejected)",
+      "correct": true
+    },
+    {
+      "id": "S16",
+      "axis": "status",
+      "name": "currentStation divergence",
+      "expectDivergence": true,
+      "primaryAppHash": "3b5c179cd7398dac…",
+      "backupAppHash": "d2e798b42d36917a…",
+      "rejected": true,
+      "outcome": "TP (divergence rejected)",
+      "correct": true
+    },
+    {
+      "id": "S17",
+      "axis": "membership",
+      "name": "id swap causing serialization shift",
+      "expectDivergence": true,
+      "primaryAppHash": "3b5c179cd7398dac…",
+      "backupAppHash": "e8b68dc6b5dca8ea…",
+      "rejected": true,
+      "outcome": "TP (divergence rejected)",
+      "correct": true
+    },
+    {
+      "id": "S18",
+      "axis": "capacity",
+      "name": "nominalCapacity divergence",
+      "expectDivergence": true,
+      "primaryAppHash": "3b5c179cd7398dac…",
+      "backupAppHash": "b5982c364a430379…",
+      "rejected": true,
+      "outcome": "TP (divergence rejected)",
+      "correct": true
+    },
+    {
+      "id": "S19",
+      "axis": "multi-field",
+      "name": "simultaneous multi-field divergence",
+      "expectDivergence": true,
+      "primaryAppHash": "3b5c179cd7398dac…",
+      "backupAppHash": "1820e9a1521e90fb…",
+      "rejected": true,
+      "outcome": "TP (divergence rejected)",
+      "correct": true
+    }
+  ]
+}

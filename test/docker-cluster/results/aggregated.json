@@ -1,38 +1,38 @@
 ﻿{
     "vehicular-stressed":  {
-                               "p50":  16,
-                               "min":  11,
-                               "samples":  11,
-                               "mean":  17.64,
-                               "p95":  33,
-                               "p99":  33,
-                               "max":  33
+                               "p50":  84,
+                               "min":  75,
+                               "samples":  2,
+                               "mean":  79.5,
+                               "p95":  84,
+                               "p99":  84,
+                               "max":  84
                            },
     "vehicular-ideal":  {
-                            "p50":  17,
-                            "min":  12,
-                            "samples":  11,
-                            "mean":  17.82,
-                            "p95":  28,
-                            "p99":  28,
-                            "max":  28
+                            "p50":  78,
+                            "min":  73,
+                            "samples":  2,
+                            "mean":  75.5,
+                            "p95":  78,
+                            "p99":  78,
+                            "max":  78
                         },
     "baseline":  {
-                     "p50":  13,
-                     "min":  11,
-                     "samples":  11,
-                     "mean":  16.73,
-                     "p95":  28,
-                     "p99":  28,
-                     "max":  28
+                     "p50":  97,
+                     "min":  84,
+                     "samples":  2,
+                     "mean":  90.5,
+                     "p95":  97,
+                     "p99":  97,
+                     "max":  97
                  },
     "vehicular-realistic":  {
-                                "p50":  17,
-                                "min":  13,
-                                "samples":  11,
-                                "mean":  17.45,
-                                "p95":  25,
-                                "p99":  25,
-                                "max":  25
+                                "p50":  98,
+                                "min":  80,
+                                "samples":  2,
+                                "mean":  89,
+                                "p95":  98,
+                                "p99":  98,
+                                "max":  98
                             }
 }

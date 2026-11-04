@@ -1111,6 +1111,20 @@ class PBFTService {
         this.startViewChange(undefined, target, reason);
     }
 
+    /**
+     * Based on [Castro & Liskov 1999, §4.4] (docs/refer-docs/bfs.pdf): backup bắt đầu đổi view sang v+1 thì "stops accepting
+     * messages (other than checkpoint, view-change, and new-view messages)". true khi node đang nghi ngờ Primary
+     * (_viewChangeInFlight) và đã gửi VIEW-CHANGE cho view > view hiện tại → bỏ PRE-PREPARE / PREPARE / COMMIT của view hiện tại.
+     * 2026-11-04: trước đây vẫn nhận. Cụm Docker (6a): node gửi VIEW-CHANGE (bị mất trên đường), rồi một PREPARE đến muộn của
+     * view cũ đưa node tới PREPARED → _viewChangeInFlight = false → không gửi lại VIEW-CHANGE (§6.1) → Primary của view mới
+     * không gom đủ phiếu → cụm kẹt. Nghi ngờ bị huỷ (HEARTBEAT khi báo động giả WATCHDOG_SILENCE) hoặc vào view mới
+     * (_enterView) → cờ tắt, nhận lại bình thường.
+     * @returns {boolean}
+     */
+    _leftCurrentView() {
+        return this._viewChangeInFlight && this._highestViewChangeSent > this.view;
+    }
+
     async onPrePrepare(message, senderPubKey, myPrivKey) {
         // v3.x ADDITION: t_receipt — mốc "block receipt", đo NGAY khi hàm nhận message,
         // trước mọi guard (view/duplicate/signature/appHash). Dùng để tính
@@ -1131,6 +1145,10 @@ class PBFTService {
         // Kiểm tra view number
         if (view !== this.view) {
             return { accepted: false, reason: `View mismatch: expected ${this.view}, got ${view}` };
+        }
+        // Based on [Castro & Liskov 1999, §4.4]: đã gửi VIEW-CHANGE thì không nhận thông điệp của view cũ (2026-11-04)
+        if (this._leftCurrentView()) {
+            return { accepted: false, reason: `VIEW-CHANGE to view ${this._highestViewChangeSent} already sent — PRE-PREPARE of view ${view} ignored` };
         }
 
         // 2026-10-17 fix: chỉ Primary của view hiện tại mới được gửi PRE-PREPARE
@@ -1375,6 +1393,10 @@ class PBFTService {
             return { accepted: false, reason: `Buffered future-view PREPARE (view ${view} > ${this.view})` };
         }
         if (view !== this.view) return { accepted: false, reason: `View mismatch: ${view} !== ${this.view}` };
+        // Based on [Castro & Liskov 1999, §4.4]: đã gửi VIEW-CHANGE thì không nhận thông điệp của view cũ (2026-11-04)
+        if (this._leftCurrentView()) {
+            return { accepted: false, reason: `VIEW-CHANGE to view ${this._highestViewChangeSent} already sent — PREPARE of view ${view} ignored` };
+        }
 
         // Xác thực TRƯỚC khi ghi messageLog (2026-10-17)
         const auth = this._authenticate({ type: 'PREPARE', view, sequence, blockHash }, senderId, signature, senderPubKey);
@@ -1493,6 +1515,10 @@ class PBFTService {
             return { accepted: false, reason: `Buffered future-view COMMIT (view ${view} > ${this.view})` };
         }
         if (view !== this.view) return { accepted: false, reason: `View mismatch: ${view} !== ${this.view}` };
+        // Based on [Castro & Liskov 1999, §4.4]: đã gửi VIEW-CHANGE thì không nhận thông điệp của view cũ (2026-11-04)
+        if (this._leftCurrentView()) {
+            return { accepted: false, reason: `VIEW-CHANGE to view ${this._highestViewChangeSent} already sent — COMMIT of view ${view} ignored` };
+        }
 
         // Xác thực TRƯỚC khi ghi messageLog (2026-10-17)
         const auth = this._authenticate({ type: 'COMMIT', view, sequence, blockHash }, senderId, signature, senderPubKey);

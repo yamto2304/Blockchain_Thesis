@@ -1,0 +1,2 @@
+﻿"Timestamp_UTC","Timestamp_Local","TrialIndex","KilledContainer","PreKillPrimary","RecoverySeconds","RecoveryTimedOut","SettleSecondsTimeout","ViewChangeOccurred","ViewChangeCount","ViewChangeTimeoutInduced","ViewChangeFailureInduced","NewPrimary","DoubleCommitDetected","DoubleCommitDetails","Survivors"
+"2026-11-03T20:17:22Z","2026-11-04 03:17:22.280","1","pbft-node1","pbft-node1",,"True","180","True","3","3","0","pbft-node2","False","","pbft-node2;pbft-node3;pbft-node4"

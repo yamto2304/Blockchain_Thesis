@@ -1,0 +1,445 @@
+{
+  "seed": 1793717748845,
+  "byClass": {
+    "upward-edge": {
+      "n": 10,
+      "detected": 10,
+      "rate": 1,
+      "attributed": 10
+    },
+    "unauthorised-commit-caller": {
+      "n": 10,
+      "detected": 10,
+      "rate": 1,
+      "attributed": 10
+    },
+    "cross-boundary-import": {
+      "n": 10,
+      "detected": 10,
+      "rate": 1,
+      "attributed": 10
+    }
+  },
+  "rows": [
+    {
+      "n": 1,
+      "class": "upward-edge",
+      "file": "service/cryptoService.js",
+      "target": "routes/station.js",
+      "fromLayer": 4,
+      "toLayer": 5,
+      "expectedCheck": "C1a",
+      "fired": [
+        "C1a"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 2,
+      "class": "upward-edge",
+      "file": "service/cryptoService.js",
+      "target": "routes/health.js",
+      "fromLayer": 4,
+      "toLayer": 5,
+      "expectedCheck": "C1a",
+      "fired": [
+        "C1a"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 3,
+      "class": "upward-edge",
+      "file": "consensus/pbftService.js",
+      "target": "service/cryptoService.js",
+      "fromLayer": 2,
+      "toLayer": 4,
+      "expectedCheck": "C1a",
+      "fired": [
+        "C1a"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 4,
+      "class": "upward-edge",
+      "file": "execution/index.js",
+      "target": "routes/mine.js",
+      "fromLayer": 3,
+      "toLayer": 5,
+      "expectedCheck": "C1a",
+      "fired": [
+        "C1a"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 5,
+      "class": "upward-edge",
+      "file": "service/cryptoService.js",
+      "target": "routes/blockchain.js",
+      "fromLayer": 4,
+      "toLayer": 5,
+      "expectedCheck": "C1a",
+      "fired": [
+        "C1a"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 6,
+      "class": "upward-edge",
+      "file": "execution/batteryStateStore.js",
+      "target": "service/stealthService.js",
+      "fromLayer": 3,
+      "toLayer": 4,
+      "expectedCheck": "C1a",
+      "fired": [
+        "C1a"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 7,
+      "class": "upward-edge",
+      "file": "core/index.js",
+      "target": "routes/mining.js",
+      "fromLayer": 1,
+      "toLayer": 5,
+      "expectedCheck": "C1a",
+      "fired": [
+        "C1a"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 8,
+      "class": "upward-edge",
+      "file": "service/stealthService.js",
+      "target": "routes/gossip.js",
+      "fromLayer": 4,
+      "toLayer": 5,
+      "expectedCheck": "C1a",
+      "fired": [
+        "C1a"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 9,
+      "class": "upward-edge",
+      "file": "service/cooperationService.js",
+      "target": "cli/mining-cli.js",
+      "fromLayer": 4,
+      "toLayer": 5,
+      "expectedCheck": "C1a",
+      "fired": [
+        "C1a"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 10,
+      "class": "upward-edge",
+      "file": "execution/contracts/batterySchema.js",
+      "target": "service/cryptoService.js",
+      "fromLayer": 3,
+      "toLayer": 4,
+      "expectedCheck": "C1a",
+      "fired": [
+        "C1a"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 11,
+      "class": "unauthorised-commit-caller",
+      "file": "execution/contracts/batteryNFTContract.js",
+      "target": null,
+      "expectedCheck": "C2",
+      "fired": [
+        "C2"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 12,
+      "class": "unauthorised-commit-caller",
+      "file": "routes/pbft.js",
+      "target": null,
+      "expectedCheck": "C2",
+      "fired": [
+        "C2"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 13,
+      "class": "unauthorised-commit-caller",
+      "file": "execution/contractRegistry.js",
+      "target": null,
+      "expectedCheck": "C2",
+      "fired": [
+        "C2"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 14,
+      "class": "unauthorised-commit-caller",
+      "file": "routes/battery.js",
+      "target": null,
+      "expectedCheck": "C2",
+      "fired": [
+        "C2"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 15,
+      "class": "unauthorised-commit-caller",
+      "file": "execution/batteryStateStore.js",
+      "target": null,
+      "expectedCheck": "C2",
+      "fired": [
+        "C2"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 16,
+      "class": "unauthorised-commit-caller",
+      "file": "core/merkle.js",
+      "target": null,
+      "expectedCheck": "C2",
+      "fired": [
+        "C2"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 17,
+      "class": "unauthorised-commit-caller",
+      "file": "routes/station.js",
+      "target": null,
+      "expectedCheck": "C2",
+      "fired": [
+        "C2"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 18,
+      "class": "unauthorised-commit-caller",
+      "file": "consensus/pbftService.js",
+      "target": null,
+      "expectedCheck": "C2",
+      "fired": [
+        "C2"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 19,
+      "class": "unauthorised-commit-caller",
+      "file": "execution/smartContractEngine.js",
+      "target": null,
+      "expectedCheck": "C2",
+      "fired": [
+        "C2"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 20,
+      "class": "unauthorised-commit-caller",
+      "file": "service/cooperationService.js",
+      "target": null,
+      "expectedCheck": "C2",
+      "fired": [
+        "C2"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 21,
+      "class": "cross-boundary-import",
+      "file": "consensus/pbftService.js",
+      "target": "execution/batteryNFT.js",
+      "fromLayer": 2,
+      "toLayer": 3,
+      "expectedCheck": "C3a",
+      "fired": [
+        "C1a",
+        "C1b",
+        "C3a"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 22,
+      "class": "cross-boundary-import",
+      "file": "consensus/pbftService.js",
+      "target": "execution/contracts/batteryNFTContract.js",
+      "fromLayer": 2,
+      "toLayer": 3,
+      "expectedCheck": "C3a",
+      "fired": [
+        "C1a",
+        "C1b",
+        "C3a"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 23,
+      "class": "cross-boundary-import",
+      "file": "consensus/pbftService.js",
+      "target": "execution/smartContractEngine.js",
+      "fromLayer": 2,
+      "toLayer": 3,
+      "expectedCheck": "C3a",
+      "fired": [
+        "C1a",
+        "C1b",
+        "C3a"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 24,
+      "class": "cross-boundary-import",
+      "file": "consensus/pbftService.js",
+      "target": "execution/index.js",
+      "fromLayer": 2,
+      "toLayer": 3,
+      "expectedCheck": "C3a",
+      "fired": [
+        "C1a",
+        "C1b",
+        "C3a"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 25,
+      "class": "cross-boundary-import",
+      "file": "consensus/pbftService.js",
+      "target": "execution/batteryNFT.js",
+      "fromLayer": 2,
+      "toLayer": 3,
+      "expectedCheck": "C3a",
+      "fired": [
+        "C1a",
+        "C1b",
+        "C3a"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 26,
+      "class": "cross-boundary-import",
+      "file": "consensus/pbftService.js",
+      "target": "execution/batteryNFT.js",
+      "fromLayer": 2,
+      "toLayer": 3,
+      "expectedCheck": "C3a",
+      "fired": [
+        "C1a",
+        "C1b",
+        "C3a"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 27,
+      "class": "cross-boundary-import",
+      "file": "consensus/pbftService.js",
+      "target": "execution/executionEngine.js",
+      "fromLayer": 2,
+      "toLayer": 3,
+      "expectedCheck": "C3a",
+      "fired": [
+        "C1a",
+        "C1b",
+        "C3a"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 28,
+      "class": "cross-boundary-import",
+      "file": "consensus/pbftService.js",
+      "target": "execution/contractRegistry.js",
+      "fromLayer": 2,
+      "toLayer": 3,
+      "expectedCheck": "C3a",
+      "fired": [
+        "C1a",
+        "C1b",
+        "C3a"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 29,
+      "class": "cross-boundary-import",
+      "file": "consensus/pbftService.js",
+      "target": "execution/smartContractEngine.js",
+      "fromLayer": 2,
+      "toLayer": 3,
+      "expectedCheck": "C3a",
+      "fired": [
+        "C1a",
+        "C1b",
+        "C3a"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    },
+    {
+      "n": 30,
+      "class": "cross-boundary-import",
+      "file": "consensus/pbftService.js",
+      "target": "execution/smartContractEngine.js",
+      "fromLayer": 2,
+      "toLayer": 3,
+      "expectedCheck": "C3a",
+      "fired": [
+        "C1a",
+        "C1b",
+        "C3a"
+      ],
+      "detected": true,
+      "singleSourceAttribution": true
+    }
+  ]
+}

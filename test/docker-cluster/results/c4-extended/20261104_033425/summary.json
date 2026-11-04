@@ -1,0 +1,2027 @@
+﻿[
+    {
+        "delayMs":  5,
+        "lossPct":  1,
+        "repeat":  1,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  173,
+        "blocksChecked":  39,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  39,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  1,
+        "repeat":  2,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  175,
+        "blocksChecked":  38,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  1,
+        "repeat":  3,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  173,
+        "blocksChecked":  38,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  1,
+        "repeat":  4,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  174,
+        "blocksChecked":  38,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  1,
+        "repeat":  5,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  183,
+        "blocksChecked":  38,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  2,
+        "repeat":  1,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  169,
+        "blocksChecked":  38,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  2,
+        "repeat":  2,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  163,
+        "blocksChecked":  38,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  2,
+        "repeat":  3,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  167,
+        "blocksChecked":  38,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  2,
+        "repeat":  4,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  165,
+        "blocksChecked":  38,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  2,
+        "repeat":  5,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  164,
+        "blocksChecked":  38,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  3,
+        "repeat":  1,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  154,
+        "blocksChecked":  39,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  39,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  3,
+        "repeat":  2,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  147,
+        "blocksChecked":  38,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  3,
+        "repeat":  3,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  155,
+        "blocksChecked":  38,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  3,
+        "repeat":  4,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  151,
+        "blocksChecked":  37,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  3,
+        "repeat":  5,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  152,
+        "blocksChecked":  38,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  1,
+        "repeat":  1,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  156,
+        "blocksChecked":  38,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  1,
+        "repeat":  2,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  154,
+        "blocksChecked":  38,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  1,
+        "repeat":  3,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  150,
+        "blocksChecked":  38,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  1,
+        "repeat":  4,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  157,
+        "blocksChecked":  38,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  1,
+        "repeat":  5,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  152,
+        "blocksChecked":  38,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  2,
+        "repeat":  1,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  140,
+        "blocksChecked":  36,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  2,
+        "repeat":  2,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  138,
+        "blocksChecked":  37,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  2,
+        "repeat":  3,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  142,
+        "blocksChecked":  37,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  2,
+        "repeat":  4,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  142,
+        "blocksChecked":  36,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  36,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  2,
+        "repeat":  5,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  144,
+        "blocksChecked":  37,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  3,
+        "repeat":  1,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  132,
+        "blocksChecked":  36,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  36,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  3,
+        "repeat":  2,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  130,
+        "blocksChecked":  37,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  3,
+        "repeat":  3,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  131,
+        "blocksChecked":  36,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  36,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  3,
+        "repeat":  4,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  136,
+        "blocksChecked":  37,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  3,
+        "repeat":  5,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  140,
+        "blocksChecked":  37,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  1,
+        "repeat":  1,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  132,
+        "blocksChecked":  36,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  36,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  1,
+        "repeat":  2,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  133,
+        "blocksChecked":  37,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  1,
+        "repeat":  3,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  130,
+        "blocksChecked":  37,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  1,
+        "repeat":  4,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  129,
+        "blocksChecked":  37,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  1,
+        "repeat":  5,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  131,
+        "blocksChecked":  37,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  2,
+        "repeat":  1,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  119,
+        "blocksChecked":  37,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  2,
+        "repeat":  2,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  119,
+        "blocksChecked":  36,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  36,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  2,
+        "repeat":  3,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  121,
+        "blocksChecked":  37,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  2,
+        "repeat":  4,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  118,
+        "blocksChecked":  37,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  2,
+        "repeat":  5,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  124,
+        "blocksChecked":  37,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  3,
+        "repeat":  1,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  115,
+        "blocksChecked":  36,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  36,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  3,
+        "repeat":  2,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  116,
+        "blocksChecked":  37,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  3,
+        "repeat":  3,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  113,
+        "blocksChecked":  36,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  36,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  3,
+        "repeat":  4,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  117,
+        "blocksChecked":  37,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  3,
+        "repeat":  5,
+        "injectAtBlock":  null,
+        "durationMinutes":  2,
+        "txSent":  114,
+        "blocksChecked":  36,
+        "naturalOrInjectedMismatches":  0,
+        "divergenceLogCount":  0,
+        "mismatchDetails":  [
+
+                            ],
+        "honestChainHeight":  36,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  1,
+        "repeat":  1,
+        "injectAtBlock":  5,
+        "durationMinutes":  2,
+        "txSent":  176,
+        "blocksChecked":  6,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_3304bb93ac0f6de263426af351d59ff7d704068af10f14333be1f1c8"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  5
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  1,
+        "repeat":  2,
+        "injectAtBlock":  8,
+        "durationMinutes":  2,
+        "txSent":  181,
+        "blocksChecked":  9,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_8ce26c2ab131fd9a369e2f856dc6eb6e4fdc024037e680eb34226554"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  8
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  1,
+        "repeat":  3,
+        "injectAtBlock":  11,
+        "durationMinutes":  2,
+        "txSent":  181,
+        "blocksChecked":  12,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_17dc873dbc73e01cc388a236a7b0ffc363cdcf1e24936df64a1b08d6"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  11
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  1,
+        "repeat":  4,
+        "injectAtBlock":  14,
+        "durationMinutes":  2,
+        "txSent":  177,
+        "blocksChecked":  15,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_7f7ebe85291474c15902a2b2d8046e5826b196ed5717ca7c11b70f2c"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  14
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  1,
+        "repeat":  5,
+        "injectAtBlock":  17,
+        "durationMinutes":  2,
+        "txSent":  176,
+        "blocksChecked":  18,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_6ecf4d94f7e4fe659c26541274e2ef83f0cb96eec125b13bcff9fcd4"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  17
+                                }
+                            ],
+        "honestChainHeight":  36,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  2,
+        "repeat":  1,
+        "injectAtBlock":  5,
+        "durationMinutes":  2,
+        "txSent":  160,
+        "blocksChecked":  6,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_3304bb93ac0f6de263426af351d59ff7d704068af10f14333be1f1c8"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  5
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  2,
+        "repeat":  2,
+        "injectAtBlock":  8,
+        "durationMinutes":  2,
+        "txSent":  169,
+        "blocksChecked":  9,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_8ce26c2ab131fd9a369e2f856dc6eb6e4fdc024037e680eb34226554"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  8
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  2,
+        "repeat":  3,
+        "injectAtBlock":  11,
+        "durationMinutes":  2,
+        "txSent":  166,
+        "blocksChecked":  12,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_17dc873dbc73e01cc388a236a7b0ffc363cdcf1e24936df64a1b08d6"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  11
+                                }
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  2,
+        "repeat":  4,
+        "injectAtBlock":  14,
+        "durationMinutes":  2,
+        "txSent":  166,
+        "blocksChecked":  15,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_7f7ebe85291474c15902a2b2d8046e5826b196ed5717ca7c11b70f2c"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  14
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  2,
+        "repeat":  5,
+        "injectAtBlock":  17,
+        "durationMinutes":  2,
+        "txSent":  166,
+        "blocksChecked":  18,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_6ecf4d94f7e4fe659c26541274e2ef83f0cb96eec125b13bcff9fcd4"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  17
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  3,
+        "repeat":  1,
+        "injectAtBlock":  5,
+        "durationMinutes":  2,
+        "txSent":  159,
+        "blocksChecked":  6,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_3304bb93ac0f6de263426af351d59ff7d704068af10f14333be1f1c8"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  5
+                                }
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  3,
+        "repeat":  2,
+        "injectAtBlock":  8,
+        "durationMinutes":  2,
+        "txSent":  159,
+        "blocksChecked":  9,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_8ce26c2ab131fd9a369e2f856dc6eb6e4fdc024037e680eb34226554"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  8
+                                }
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  3,
+        "repeat":  3,
+        "injectAtBlock":  11,
+        "durationMinutes":  2,
+        "txSent":  161,
+        "blocksChecked":  12,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_17dc873dbc73e01cc388a236a7b0ffc363cdcf1e24936df64a1b08d6"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  11
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  3,
+        "repeat":  4,
+        "injectAtBlock":  14,
+        "durationMinutes":  2,
+        "txSent":  151,
+        "blocksChecked":  15,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_7f7ebe85291474c15902a2b2d8046e5826b196ed5717ca7c11b70f2c"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  14
+                                }
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  5,
+        "lossPct":  3,
+        "repeat":  5,
+        "injectAtBlock":  17,
+        "durationMinutes":  2,
+        "txSent":  151,
+        "blocksChecked":  18,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_6ecf4d94f7e4fe659c26541274e2ef83f0cb96eec125b13bcff9fcd4"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  17
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  1,
+        "repeat":  1,
+        "injectAtBlock":  5,
+        "durationMinutes":  2,
+        "txSent":  155,
+        "blocksChecked":  6,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_3304bb93ac0f6de263426af351d59ff7d704068af10f14333be1f1c8"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  5
+                                }
+                            ],
+        "honestChainHeight":  36,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  1,
+        "repeat":  2,
+        "injectAtBlock":  8,
+        "durationMinutes":  2,
+        "txSent":  159,
+        "blocksChecked":  9,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_8ce26c2ab131fd9a369e2f856dc6eb6e4fdc024037e680eb34226554"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  8
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  1,
+        "repeat":  3,
+        "injectAtBlock":  11,
+        "durationMinutes":  2,
+        "txSent":  153,
+        "blocksChecked":  12,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_17dc873dbc73e01cc388a236a7b0ffc363cdcf1e24936df64a1b08d6"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  11
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  1,
+        "repeat":  4,
+        "injectAtBlock":  14,
+        "durationMinutes":  2,
+        "txSent":  158,
+        "blocksChecked":  15,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_7f7ebe85291474c15902a2b2d8046e5826b196ed5717ca7c11b70f2c"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  14
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  1,
+        "repeat":  5,
+        "injectAtBlock":  17,
+        "durationMinutes":  2,
+        "txSent":  156,
+        "blocksChecked":  18,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_6ecf4d94f7e4fe659c26541274e2ef83f0cb96eec125b13bcff9fcd4"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  17
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  2,
+        "repeat":  1,
+        "injectAtBlock":  5,
+        "durationMinutes":  2,
+        "txSent":  145,
+        "blocksChecked":  6,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_3304bb93ac0f6de263426af351d59ff7d704068af10f14333be1f1c8"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  5
+                                }
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  2,
+        "repeat":  2,
+        "injectAtBlock":  8,
+        "durationMinutes":  2,
+        "txSent":  146,
+        "blocksChecked":  9,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_8ce26c2ab131fd9a369e2f856dc6eb6e4fdc024037e680eb34226554"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  8
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  2,
+        "repeat":  3,
+        "injectAtBlock":  11,
+        "durationMinutes":  2,
+        "txSent":  145,
+        "blocksChecked":  12,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_17dc873dbc73e01cc388a236a7b0ffc363cdcf1e24936df64a1b08d6"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  11
+                                }
+                            ],
+        "honestChainHeight":  36,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  2,
+        "repeat":  4,
+        "injectAtBlock":  14,
+        "durationMinutes":  2,
+        "txSent":  145,
+        "blocksChecked":  15,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_7f7ebe85291474c15902a2b2d8046e5826b196ed5717ca7c11b70f2c"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  14
+                                }
+                            ],
+        "honestChainHeight":  36,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  2,
+        "repeat":  5,
+        "injectAtBlock":  17,
+        "durationMinutes":  2,
+        "txSent":  144,
+        "blocksChecked":  18,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_6ecf4d94f7e4fe659c26541274e2ef83f0cb96eec125b13bcff9fcd4"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  17
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  3,
+        "repeat":  1,
+        "injectAtBlock":  5,
+        "durationMinutes":  2,
+        "txSent":  136,
+        "blocksChecked":  6,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_3304bb93ac0f6de263426af351d59ff7d704068af10f14333be1f1c8"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  5
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  3,
+        "repeat":  2,
+        "injectAtBlock":  8,
+        "durationMinutes":  2,
+        "txSent":  136,
+        "blocksChecked":  9,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_8ce26c2ab131fd9a369e2f856dc6eb6e4fdc024037e680eb34226554"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  8
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  3,
+        "repeat":  3,
+        "injectAtBlock":  11,
+        "durationMinutes":  2,
+        "txSent":  138,
+        "blocksChecked":  12,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_17dc873dbc73e01cc388a236a7b0ffc363cdcf1e24936df64a1b08d6"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  11
+                                }
+                            ],
+        "honestChainHeight":  36,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  3,
+        "repeat":  4,
+        "injectAtBlock":  14,
+        "durationMinutes":  2,
+        "txSent":  139,
+        "blocksChecked":  15,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_7f7ebe85291474c15902a2b2d8046e5826b196ed5717ca7c11b70f2c"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  14
+                                }
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  15,
+        "lossPct":  3,
+        "repeat":  5,
+        "injectAtBlock":  17,
+        "durationMinutes":  2,
+        "txSent":  132,
+        "blocksChecked":  18,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_6ecf4d94f7e4fe659c26541274e2ef83f0cb96eec125b13bcff9fcd4"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  17
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  1,
+        "repeat":  1,
+        "injectAtBlock":  5,
+        "durationMinutes":  2,
+        "txSent":  137,
+        "blocksChecked":  6,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_3304bb93ac0f6de263426af351d59ff7d704068af10f14333be1f1c8"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  5
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  1,
+        "repeat":  2,
+        "injectAtBlock":  8,
+        "durationMinutes":  2,
+        "txSent":  133,
+        "blocksChecked":  9,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_8ce26c2ab131fd9a369e2f856dc6eb6e4fdc024037e680eb34226554"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  8
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  1,
+        "repeat":  3,
+        "injectAtBlock":  11,
+        "durationMinutes":  2,
+        "txSent":  135,
+        "blocksChecked":  12,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_17dc873dbc73e01cc388a236a7b0ffc363cdcf1e24936df64a1b08d6"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  11
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  1,
+        "repeat":  4,
+        "injectAtBlock":  14,
+        "durationMinutes":  2,
+        "txSent":  132,
+        "blocksChecked":  15,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_7f7ebe85291474c15902a2b2d8046e5826b196ed5717ca7c11b70f2c"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  14
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  1,
+        "repeat":  5,
+        "injectAtBlock":  17,
+        "durationMinutes":  2,
+        "txSent":  132,
+        "blocksChecked":  18,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_6ecf4d94f7e4fe659c26541274e2ef83f0cb96eec125b13bcff9fcd4"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  17
+                                }
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  2,
+        "repeat":  1,
+        "injectAtBlock":  5,
+        "durationMinutes":  2,
+        "txSent":  129,
+        "blocksChecked":  6,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_3304bb93ac0f6de263426af351d59ff7d704068af10f14333be1f1c8"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  5
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  2,
+        "repeat":  2,
+        "injectAtBlock":  8,
+        "durationMinutes":  2,
+        "txSent":  124,
+        "blocksChecked":  9,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_8ce26c2ab131fd9a369e2f856dc6eb6e4fdc024037e680eb34226554"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  8
+                                }
+                            ],
+        "honestChainHeight":  36,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  2,
+        "repeat":  3,
+        "injectAtBlock":  11,
+        "durationMinutes":  2,
+        "txSent":  127,
+        "blocksChecked":  12,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_17dc873dbc73e01cc388a236a7b0ffc363cdcf1e24936df64a1b08d6"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  11
+                                }
+                            ],
+        "honestChainHeight":  38,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  2,
+        "repeat":  4,
+        "injectAtBlock":  14,
+        "durationMinutes":  2,
+        "txSent":  124,
+        "blocksChecked":  15,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_7f7ebe85291474c15902a2b2d8046e5826b196ed5717ca7c11b70f2c"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  14
+                                }
+                            ],
+        "honestChainHeight":  36,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  2,
+        "repeat":  5,
+        "injectAtBlock":  17,
+        "durationMinutes":  2,
+        "txSent":  125,
+        "blocksChecked":  18,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_6ecf4d94f7e4fe659c26541274e2ef83f0cb96eec125b13bcff9fcd4"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  17
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  3,
+        "repeat":  1,
+        "injectAtBlock":  5,
+        "durationMinutes":  2,
+        "txSent":  116,
+        "blocksChecked":  6,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_3304bb93ac0f6de263426af351d59ff7d704068af10f14333be1f1c8"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  5
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  3,
+        "repeat":  2,
+        "injectAtBlock":  8,
+        "durationMinutes":  2,
+        "txSent":  122,
+        "blocksChecked":  9,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  3,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_8ce26c2ab131fd9a369e2f856dc6eb6e4fdc024037e680eb34226554"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  8
+                                }
+                            ],
+        "honestChainHeight":  36,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  3,
+        "repeat":  3,
+        "injectAtBlock":  11,
+        "durationMinutes":  2,
+        "txSent":  113,
+        "blocksChecked":  12,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_17dc873dbc73e01cc388a236a7b0ffc363cdcf1e24936df64a1b08d6"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  11
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  3,
+        "repeat":  4,
+        "injectAtBlock":  14,
+        "durationMinutes":  2,
+        "txSent":  123,
+        "blocksChecked":  15,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_7f7ebe85291474c15902a2b2d8046e5826b196ed5717ca7c11b70f2c"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  14
+                                }
+                            ],
+        "honestChainHeight":  36,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    },
+    {
+        "delayMs":  30,
+        "lossPct":  3,
+        "repeat":  5,
+        "injectAtBlock":  17,
+        "durationMinutes":  2,
+        "txSent":  119,
+        "blocksChecked":  18,
+        "naturalOrInjectedMismatches":  1,
+        "divergenceLogCount":  4,
+        "mismatchDetails":  [
+                                {
+                                    "hashes":  {
+                                                   "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                                   "http://localhost:5001":  "corrupted_6ecf4d94f7e4fe659c26541274e2ef83f0cb96eec125b13bcff9fcd4"
+                                               },
+                                    "mismatch":  true,
+                                    "index":  17
+                                }
+                            ],
+        "honestChainHeight":  37,
+        "honestChainRespondingNodes":  4,
+        "recovered":  false,
+        "recoveryTimeMs":  null
+    }
+]

@@ -1,0 +1,27 @@
+﻿{
+    "delayMs":  30,
+    "lossPct":  1,
+    "repeat":  2,
+    "injectAtBlock":  8,
+    "durationMinutes":  2,
+    "txSent":  133,
+    "blocksChecked":  9,
+    "naturalOrInjectedMismatches":  1,
+    "divergenceLogCount":  4,
+    "mismatchDetails":  [
+                            {
+                                "hashes":  {
+                                               "http://localhost:5003":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                               "http://localhost:5004":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                               "http://localhost:5002":  "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                                               "http://localhost:5001":  "corrupted_8ce26c2ab131fd9a369e2f856dc6eb6e4fdc024037e680eb34226554"
+                                           },
+                                "mismatch":  true,
+                                "index":  8
+                            }
+                        ],
+    "honestChainHeight":  37,
+    "honestChainRespondingNodes":  4,
+    "recovered":  false,
+    "recoveryTimeMs":  null
+}

@@ -1,0 +1,45 @@
+﻿{
+    "trials":  1,
+    "stalledTrials":  1,
+    "doubleCommitTrials":  0,
+    "recoverySecondsStats":  {
+                                 "n":  0,
+                                 "meanMs":  null,
+                                 "stdMs":  null
+                             },
+    "viewChangeCountStats":  {
+                                 "n":  1,
+                                 "mean":  3,
+                                 "std":  0
+                             },
+    "viewChangeTimeoutStats":  {
+                                   "n":  1,
+                                   "mean":  3,
+                                   "std":  0
+                               },
+    "viewChangeFailureStats":  {
+                                   "n":  1,
+                                   "mean":  0,
+                                   "std":  0
+                               },
+    "perTrial":  [
+                     {
+                         "Timestamp_UTC":  "2026-11-03T20:17:22Z",
+                         "Timestamp_Local":  "2026-11-04 03:17:22.280",
+                         "TrialIndex":  1,
+                         "KilledContainer":  "pbft-node1",
+                         "PreKillPrimary":  "pbft-node1",
+                         "RecoverySeconds":  null,
+                         "RecoveryTimedOut":  true,
+                         "SettleSecondsTimeout":  180,
+                         "ViewChangeOccurred":  true,
+                         "ViewChangeCount":  3,
+                         "ViewChangeTimeoutInduced":  3,
+                         "ViewChangeFailureInduced":  0,
+                         "NewPrimary":  "pbft-node2",
+                         "DoubleCommitDetected":  false,
+                         "DoubleCommitDetails":  "",
+                         "Survivors":  "pbft-node2;pbft-node3;pbft-node4"
+                     }
+                 ]
+}

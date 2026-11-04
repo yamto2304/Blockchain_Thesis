@@ -196,6 +196,60 @@ test('§6.1: nghi ngờ bị huỷ bởi HEARTBEAT hợp lệ (báo động gi�
     assert.equal(sentVC(sent, 1).length, 1);
 });
 
+// ─── §4.4: đã gửi VIEW-CHANGE thì không nhận thông điệp của view cũ (2026-11-04, cụm Docker 6a) ─────────────────
+
+const ppHash = computeBlockHash({ index: 1, previousHash: 'G', transactions: [{ hash: 'tx-L' }], timestamp: 1 });
+function signedVote(type, view, senderId, blockHash = ppHash) {
+    const payload = { type, view, sequence: 1, blockHash };
+    return { ...payload, senderId, signature: sign(payload, senderId) };
+}
+
+test('§4.4: đã gửi VIEW-CHANGE → PRE-PREPARE / PREPARE / COMMIT của view cũ bị bỏ, cờ đổi view giữ nguyên', async () => {
+    const { svc } = makeService('3');
+    svc._suspectPrimary('REQUEST_TIMEOUT', 1);
+    const block = { index: 1, previousHash: 'G', transactions: [{ hash: 'tx-L' }], timestamp: 1 };
+    const pp = { ...signedVote('PRE-PREPARE', 0, '1'), block };
+    const rPP = await svc.onPrePrepare(pp, keys['1'].publicKey, keys['3'].privateKey);
+    const rP = svc.onPrepare(signedVote('PREPARE', 0, '2'), keys['2'].publicKey, keys['3'].privateKey);
+    const rC = svc.onCommit(signedVote('COMMIT', 0, '4'), keys['4'].publicKey);
+    for (const r of [rPP, rP, rC]) {
+        assert.equal(r.accepted, false);
+        assert.match(r.reason, /VIEW-CHANGE to view 1 already sent/);
+    }
+    assert.equal(svc._viewChangeInFlight, true);
+});
+
+test('§4.4 + §6.1: VIEW-CHANGE bị mất, PREPARE đến muộn của view cũ không chặn được việc gửi lại VIEW-CHANGE', async (t) => {
+    // Tái hiện 6a (results/fault-tolerance/20261104_010156): node đã nhận PRE-PREPARE, hết giờ → gửi VIEW-CHANGE,
+    // rồi PREPARE muộn của view cũ tới trước hạn gửi lại (trước fix: đạt PREPARED → tắt cờ đổi view → không gửi lại)
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { svc, sent } = makeService('3');
+    const block = { index: 1, previousHash: 'G', transactions: [{ hash: 'tx-L' }], timestamp: 1 };
+    assert.equal((await svc.onPrePrepare({ ...signedVote('PRE-PREPARE', 0, '1'), block }, keys['1'].publicKey, keys['3'].privateKey)).accepted, true);
+    svc._suspectPrimary('ROUND_TIMEOUT', 1);
+    assert.equal(sentVC(sent, 1).length, 1);
+    for (const id of ['1', '2', '4']) svc.onPrepare(signedVote('PREPARE', 0, id), keys[id].publicKey, keys['3'].privateKey);
+    t.mock.timers.tick(svc.viewTimeout);
+    assert.equal(sentVC(sent, 1).length, 2, 'vẫn gửi lại VIEW-CHANGE sau T');
+});
+
+test('§4.4: nghi ngờ bị huỷ bởi HEARTBEAT (báo động giả WATCHDOG_SILENCE) → nhận lại thông điệp của view hiện tại', () => {
+    const { svc } = makeService('3');
+    svc._suspectPrimary('WATCHDOG_SILENCE', 1);
+    assert.equal(svc.onPrepare(signedVote('PREPARE', 0, '2'), keys['2'].publicKey, keys['3'].privateKey).accepted, false);
+    assert.equal(svc.onHeartbeat(signedHeartbeat(0, '1'), keys['1'].publicKey).accepted, true);
+    assert.equal(svc.onPrepare(signedVote('PREPARE', 0, '2'), keys['2'].publicKey, keys['3'].privateKey).accepted, true);
+});
+
+test('§4.4: đã gửi VIEW-CHANGE cho view 2 rồi vào view 1 bằng NEW-VIEW → tham gia view 1 bình thường', () => {
+    const { nv } = newViewFrom('2', 1, ['3', '4']);
+    const { svc } = makeService('1');
+    svc._suspectPrimary('NEW_VIEW_TIMEOUT', 2);
+    assert.equal(svc.onNewView(nv, keys['2'].publicKey).accepted, true);
+    assert.equal(svc.view, 1);
+    assert.equal(svc.onPrepare(signedVote('PREPARE', 1, '3'), keys['3'].publicKey, keys['1'].privateKey).accepted, true);
+});
+
 test('E2: NEW-VIEW mà V không có VIEW-CHANGE của chính Primary bị từ chối', () => {
     const { primary, nv } = newViewFrom('2', 1, ['1', '3']);
     const noPrimary = JSON.parse(JSON.stringify(nv));

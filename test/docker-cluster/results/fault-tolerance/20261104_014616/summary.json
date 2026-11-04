@@ -1,0 +1,102 @@
+﻿[
+    {
+        "repeat":  1,
+        "killNodeId":  1,
+        "killedWasPrimary":  true,
+        "lastBlockBeforeKill":  10,
+        "lastBlockAfterKillFirst":  12,
+        "recoverySeconds":  11.1914078,
+        "viewChangeSeconds":  11.1795785,
+        "viewChangeLatencyFromLog":  null,
+        "meanTpsBaseline":  1.0162790697674415,
+        "meanTpsPostKill":  0.20121951219512166,
+        "viewChangeStarts":  3,
+        "viewChangeCommits":  3,
+        "watchdogFires":  0,
+        "heartbeatsSent":  90,
+        "doubleCommitViolations":  [
+
+                                   ],
+        "txSent":  125
+    },
+    {
+        "repeat":  2,
+        "killNodeId":  2,
+        "killedWasPrimary":  false,
+        "lastBlockBeforeKill":  10,
+        "lastBlockAfterKillFirst":  11,
+        "recoverySeconds":  5.556646,
+        "viewChangeSeconds":  null,
+        "viewChangeLatencyFromLog":  null,
+        "meanTpsBaseline":  1.0545454545454547,
+        "meanTpsPostKill":  0.19999999999999973,
+        "viewChangeStarts":  8,
+        "viewChangeCommits":  3,
+        "watchdogFires":  0,
+        "heartbeatsSent":  93,
+        "doubleCommitViolations":  [
+
+                                   ],
+        "txSent":  126
+    },
+    {
+        "repeat":  3,
+        "killNodeId":  1,
+        "killedWasPrimary":  true,
+        "lastBlockBeforeKill":  10,
+        "lastBlockAfterKillFirst":  12,
+        "recoverySeconds":  11.2019477,
+        "viewChangeSeconds":  11.189559599999999,
+        "viewChangeLatencyFromLog":  null,
+        "meanTpsBaseline":  1.0666666666666662,
+        "meanTpsPostKill":  0.20487804878048752,
+        "viewChangeStarts":  3,
+        "viewChangeCommits":  3,
+        "watchdogFires":  0,
+        "heartbeatsSent":  91,
+        "doubleCommitViolations":  [
+
+                                   ],
+        "txSent":  124
+    },
+    {
+        "repeat":  4,
+        "killNodeId":  3,
+        "killedWasPrimary":  false,
+        "lastBlockBeforeKill":  10,
+        "lastBlockAfterKillFirst":  11,
+        "recoverySeconds":  5.5604872,
+        "viewChangeSeconds":  null,
+        "viewChangeLatencyFromLog":  null,
+        "meanTpsBaseline":  1.1574468085106377,
+        "meanTpsPostKill":  0.19512195121951184,
+        "viewChangeStarts":  0,
+        "viewChangeCommits":  0,
+        "watchdogFires":  0,
+        "heartbeatsSent":  92,
+        "doubleCommitViolations":  [
+
+                                   ],
+        "txSent":  129
+    },
+    {
+        "repeat":  5,
+        "killNodeId":  1,
+        "killedWasPrimary":  true,
+        "lastBlockBeforeKill":  10,
+        "lastBlockAfterKillFirst":  12,
+        "recoverySeconds":  11.1828905,
+        "viewChangeSeconds":  11.171537299999999,
+        "viewChangeLatencyFromLog":  null,
+        "meanTpsBaseline":  1.0760869565217386,
+        "meanTpsPostKill":  0.2097560975609753,
+        "viewChangeStarts":  3,
+        "viewChangeCommits":  3,
+        "watchdogFires":  0,
+        "heartbeatsSent":  91,
+        "doubleCommitViolations":  [
+
+                                   ],
+        "txSent":  128
+    }
+]

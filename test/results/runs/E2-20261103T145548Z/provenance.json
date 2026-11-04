@@ -1,0 +1,89 @@
+{
+  "runId": "E2-20261103T145548Z",
+  "experimentId": "E2",
+  "startedAt": "2026-11-03T14:55:48.846Z",
+  "source": {
+    "commit": "4b57f3e496351997862b159df818f63122d72961",
+    "branch": "complete-thesis-after-paper",
+    "dirty": true,
+    "dirtyFileCount": 62
+  },
+  "machine": {
+    "documented": "docs/environment/moi-truong-trien-khai.md §2 (Bảng cấu hình phần cứng)",
+    "measured": {
+      "cpuModel": "12th Gen Intel(R) Core(TM) i5-12600K",
+      "logicalCpus": 16,
+      "totalMemGiB": 31.7,
+      "platform": "win32",
+      "osRelease": "10.0.22000",
+      "arch": "x64",
+      "node": "v22.23.4"
+    }
+  },
+  "config": {
+    "syntheticBaseline": "6 modules: network/core/consensus/execution/service/node + 1 clean L2 test (generated)",
+    "realSrc": "test\\rq2\\src",
+    "realTests": "test\\unit",
+    "mutants": [
+      "M1 (synthetic)",
+      "M2 (synthetic)",
+      "M3 (synthetic)",
+      "M4 (synthetic)",
+      "M5 (synthetic)",
+      "M6 (real)"
+    ],
+    "m7": "shelved until PoC-BFT is complete (Bảng 3 note)",
+    "campaignSize": {
+      "value": 30,
+      "source": "Bo-sung-thuc-nghiem.md §3.2 S4 (≥ 30)",
+      "split": "10 per class"
+    },
+    "detectionTarget": {
+      "value": 0.9,
+      "source": "Bo-sung-thuc-nghiem.md §3.2, Bảng 12"
+    },
+    "seed": {
+      "value": 1793717748845,
+      "source": "Date.now() (no seed given)"
+    }
+  },
+  "command": "test\\experiments\\e2-mutation-soundness.js",
+  "finishedAt": "2026-11-03T14:55:50.705Z",
+  "summary": {
+    "diagonal": "6/6",
+    "m7": "shelved",
+    "syntheticBaselineClean": true,
+    "realBaselineFPR": {
+      "C1toC4": 0,
+      "preexistingC5": 0
+    },
+    "crossFiringMismatches": [],
+    "campaign": {
+      "size": 30,
+      "detected": 30,
+      "rate": 1,
+      "target": 0.9,
+      "byClass": {
+        "upward-edge": {
+          "n": 10,
+          "detected": 10,
+          "rate": 1,
+          "attributed": 10
+        },
+        "unauthorised-commit-caller": {
+          "n": 10,
+          "detected": 10,
+          "rate": 1,
+          "attributed": 10
+        },
+        "cross-boundary-import": {
+          "n": 10,
+          "detected": 10,
+          "rate": 1,
+          "attributed": 10
+        }
+      },
+      "seed": 1793717748845
+    }
+  }
+}

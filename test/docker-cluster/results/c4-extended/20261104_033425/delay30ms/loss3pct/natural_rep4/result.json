@@ -1,0 +1,18 @@
+﻿{
+    "delayMs":  30,
+    "lossPct":  3,
+    "repeat":  4,
+    "injectAtBlock":  null,
+    "durationMinutes":  2,
+    "txSent":  117,
+    "blocksChecked":  37,
+    "naturalOrInjectedMismatches":  0,
+    "divergenceLogCount":  0,
+    "mismatchDetails":  [
+
+                        ],
+    "honestChainHeight":  37,
+    "honestChainRespondingNodes":  4,
+    "recovered":  false,
+    "recoveryTimeMs":  null
+}
